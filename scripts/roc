@@ -1,0 +1,78 @@
+#!/bin/bash
+### BEGIN INIT INFO
+# Provides:          roc
+# Required-Start:    $local_fs $network $remote_fs docker
+# Required-Stop:     $local_fs $network $remote_fs docker
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: RoCBot Docker Compose service
+### END INIT INFO
+set -eu
+umask 077
+project=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+# INSTALL_ROOT
+# shellcheck source=env.sh
+source "$project/scripts/env.sh"
+log=$ROC_LOG_DIR/roc.log
+marker=$project/.manual-stop
+action=${1-}
+case "$action" in
+    logs) exec tail -n 100 -F -- "$log" ;;
+    start|stop|status|restart) ;;
+    *) echo "Usage: $0 {start|stop|restart|status|logs}" >&2; exit 2 ;;
+esac
+auto=false
+if [[ ${0##*/} =~ ^[SK][0-9]+roc$ || ${ROC_BOOT:-} == 1 ]]; then
+    auto=true
+fi
+report() {
+    local line
+    line="$(TZ="$ROC_TZ" date '+%F %T') [$1] [-] [init] world=- operation=$action result=$2"
+    echo "$line"
+    # Never create a root-owned file in the daemon's directory.
+    if [[ -f $log && ! -L $log ]]; then
+        echo "$line" >> "$log" || :
+    fi
+}
+exec 9>"$project/.service.lock"
+flock -w 90 9 || exit 1
+if [[ $action == start && $auto == true && -e $marker ]]; then
+    report INFO manually_stopped
+    exit 0
+fi
+command -v docker >/dev/null || exit 5
+if [[ $auto == true && $action == start ]]; then
+    for ((i=0;i<30;i++)); do
+        if docker info >/dev/null 2>&1; then break; fi
+        sleep 1
+    done
+fi
+docker info >/dev/null 2>&1 || { report ERROR docker_unavailable; exit 4; }
+status_service() {
+    local id state
+    id=$(compose ps -a -q roc) || { report ERROR compose_error; return 4; }
+    [[ -n $id ]] || { report INFO stopped; return 3; }
+    state=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id") || return 4
+    case "$state" in
+        'running healthy') report INFO healthy ;;
+        'exited '*|'created '*|'dead '*) report INFO stopped; return 3 ;;
+        *) report WARNING "${state// /_}"; return 1 ;;
+    esac
+}
+start_service() {
+    [[ -f $ROC_CONFIG && -f $ROC_SECRETS ]] || { report ERROR missing_config; return 6; }
+    compose up -d --wait --wait-timeout 80 --no-build --pull never "$@" roc || { report ERROR start_failed; return 1; }
+    rm -f -- "$marker"
+    status_service
+}
+stop_service() {
+    compose stop -t 35 roc || { report ERROR stop_failed; return 1; }
+    if [[ $auto == false && $action == stop ]]; then touch "$marker"; fi
+    report INFO stopped
+}
+case "$action" in
+    start) start_service ;;
+    stop) stop_service ;;
+    restart) stop_service; start_service --force-recreate ;;
+    status) status_service ;;
+esac

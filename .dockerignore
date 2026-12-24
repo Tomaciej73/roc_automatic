@@ -1,0 +1,10 @@
+**
+!VERSION
+!requirements*.txt
+!pyproject.toml
+!ACC.example.ini
+!src/
+!src/**
+!tests/
+!tests/**
+**/__pycache__/

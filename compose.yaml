@@ -1,0 +1,43 @@
+services:
+  roc:
+    image: rocbot:${ROC_VERSION}
+    build:
+      context: .
+      args:
+        VERSION: ${ROC_VERSION}
+    user: "${ROC_UID}:${ROC_GID}"
+    restart: unless-stopped
+    stop_grace_period: 35s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ROC_TZ: ${ROC_TZ}
+      ROC_LOG_BYTES: ${ROC_LOG_BYTES}
+      ROC_ARCHIVES: ${ROC_ARCHIVES}
+      ROC_RETENTION_DAYS: ${ROC_RETENTION_DAYS}
+      ROC_LOG_DIR: ${ROC_MOUNT}/var/log
+      ROC_DATA_DIR: ${ROC_MOUNT}/var/data
+      ROC_CONFIG: ${ROC_MOUNT}/ACC.ini
+      ROC_SECRETS: /run/secrets/passwords
+    secrets: [passwords]
+    volumes:
+      - type: bind
+        source: ${ROC_LOG_DIR}
+        target: ${ROC_MOUNT}/var/log
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROC_DATA_DIR}
+        target: ${ROC_MOUNT}/var/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROC_CONFIG}
+        target: ${ROC_MOUNT}/ACC.ini
+        read_only: true
+        bind:
+          create_host_path: false
+secrets:
+  passwords:
+    file: ${ROC_SECRETS}

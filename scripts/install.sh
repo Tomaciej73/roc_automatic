@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+(( EUID == 0 )) || { echo "Uruchom jako root" >&2; exit 4; }
+source_dir=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+project=$(realpath -m "${1:-$source_dir}")
+[[ $project != / && $project != *$'\n'* ]] || exit 2
+if [[ $project != "$source_dir" ]]; then
+    mkdir -p "$project"
+    cd "$source_dir"
+    for file in .env ACC.ini; do
+        if [[ -f $file && ! -f $project/$file ]]; then cp -- "$file" "$project/"; fi
+    done
+    cp -R -- Dockerfile compose.yaml .dockerignore requirements*.txt README.md ACC.example.ini VERSION docs src scripts tests pyproject.toml "$project/"
+fi
+# shellcheck source=env.sh
+source "$project/scripts/env.sh"
+[[ $ROC_UID != 0 && $ROC_GID != 0 ]] || exit 6
+for dir in "$ROC_LOG_DIR" "$ROC_DATA_DIR"; do
+    [[ $(realpath -m "$dir") != / && $(realpath -m "$dir") != "$project" ]] || exit 6
+    mkdir -p -- "$dir"
+    chown "$ROC_UID:$ROC_GID" "$dir"
+    chmod 700 "$dir"
+done
+if [[ ! -e $ROC_LOG_DIR/roc.log ]]; then
+    install -o "$ROC_UID" -g "$ROC_GID" -m 600 /dev/null "$ROC_LOG_DIR/roc.log"
+fi
+mkdir -p -- "$(dirname "$ROC_CONFIG")" "$(dirname "$ROC_SECRETS")"
+if [[ ! -e $ROC_CONFIG ]]; then cp ACC.example.ini "$ROC_CONFIG"; fi
+if [[ ! -e $ROC_SECRETS ]]; then echo '{}' > "$ROC_SECRETS"; fi
+chown "root:$ROC_GID" "$ROC_CONFIG" "$ROC_SECRETS"
+chmod 640 "$ROC_CONFIG" "$ROC_SECRETS"
+compose config -q
+if [[ $ROC_VERSION == *-pre.* ]]; then
+    compose build roc
+else
+    scripts/release.sh "$ROC_VERSION"
+fi
+target=/etc/init.d/roc
+if [[ ! -d /etc/init.d ]]; then install -d -m 755 /etc/init.d; fi
+temp=$(mktemp "$target.XXXXXX")
+trap 'rm -f -- "$temp"' EXIT
+while IFS= read -r line; do
+    if [[ $line == '# INSTALL_ROOT' ]]; then printf 'project=%q\n' "$project"; else echo "$line"; fi
+done < scripts/roc > "$temp"
+chmod 755 "$temp"
+mv -f -- "$temp" "$target"
+update-rc.d roc defaults
+if [[ -d /run/systemd/system ]]; then
+    mkdir -p /etc/systemd/system/roc.service.d
+    printf '[Unit]\nRequires=docker.service\nAfter=docker.service\n[Service]\nEnvironment=ROC_BOOT=1\n' > /etc/systemd/system/roc.service.d/docker.conf
+    systemctl daemon-reload
+fi
+echo "Zarejestrowano $target. Konfiguracja w $project. Po konfiguracji wykonaj $target start."

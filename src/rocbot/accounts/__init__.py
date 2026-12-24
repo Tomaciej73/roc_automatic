@@ -1,0 +1,83 @@
+import asyncio
+import time
+
+from pydantic import ValidationError
+
+from rocbot.config import validation_details
+from rocbot.logging import event, failure
+from rocbot.policies import next_sync
+from rocbot.providers import GameProvider
+from rocbot.storage import identity
+from rocbot.tasks import run_modules
+from rocbot.validation import Pause, Temporary, snapshot
+
+
+class Runner:
+    def __init__(self, account, provider: GameProvider, store):
+        self.a = account
+        self.key = identity(account)
+        self.provider = provider
+        self.store = store
+        self.lock = asyncio.Lock()
+
+    async def cycle(self):
+        if self.lock.locked():
+            event(self.a, "scheduler", "cycle", "duplicate", level="WARNING")
+            return None
+        async with self.lock:
+            a = self.a
+            start = time.monotonic()
+            event(a, "scheduler", "cycle", "started")
+            self.store.begin(self.key, a.min_interval)
+            reason = None
+            due = None
+            try:
+                data = await self.provider.sync()
+                state = snapshot(data, a)
+                event(a, "validation", "snapshot", "validated", level="DEBUG")
+                self.store.save(self.key, state)
+                event(
+                    a,
+                    "accounts",
+                    "sync",
+                    "validated",
+                    city=state.city,
+                    count=len(state.buildings),
+                    elapsed=time.monotonic() - start,
+                )
+                ends = await run_modules(a, self.key, self.provider, state, self.store)
+                due = next_sync(a, state, time.time(), ends)
+            except Temporary as exc:
+                count = self.store.failures(self.key)
+                delay = max(exc.delay, a.min_interval, min(a.max_backoff, 60 * 2 ** min(15, count)))
+                due = time.time() + delay
+                reason = "temporary"
+                event(
+                    a,
+                    "scheduler",
+                    "sync",
+                    "backoff",
+                    level="WARNING",
+                    wait_s=delay,
+                    attempt=count + 1,
+                )
+            except Pause as exc:
+                reason = str(exc)
+                failure(a, "accounts", "pause", exc, reason=reason)
+            except ValidationError as exc:
+                reason = "validation"
+                failure(a, "validation", "pause", exc, fields=validation_details(exc))
+            except Exception as exc:
+                reason = "internal_error"
+                failure(a, "accounts", "pause", exc)
+            self.store.finish(self.key, due, reason)
+            event(
+                a,
+                "scheduler",
+                "cycle",
+                "paused" if due is None else "backoff" if reason else "scheduled",
+                elapsed=time.monotonic() - start,
+                next_sync=due,
+                reason=reason,
+            )
+            return due
