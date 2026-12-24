@@ -1,4 +1,4 @@
-"""Single event loop, short synchronous transactions. No transaction crosses an await."""
+"""Jedna pętla zdarzeń i krótkie transakcje kończone przed każdym await."""
 
 import hashlib
 import sqlite3
@@ -65,7 +65,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
         if version > len(MIGRATIONS):
-            raise RuntimeError("newer schema")
+            raise RuntimeError("Baza danych wymaga nowszej wersji programu")
         for i, migration in enumerate(MIGRATIONS[version:], version + 1):
             self.db.executescript(f"BEGIN IMMEDIATE;{migration} PRAGMA user_version={i}; COMMIT;")
 
@@ -98,7 +98,7 @@ class Store:
             ], None
 
     def begin(self, key, interval):
-        # A hard crash during a cycle must not turn restart into a tight poll loop.
+        # Po awarii w trakcie cyklu zachowaj odstęp przed kolejnym odczytem.
         with self.db:
             now = time.time()
             self.db.execute("UPDATE pending SET due=? WHERE account=?", (now + interval, key))
@@ -177,7 +177,7 @@ class Store:
                 (result.model_dump_json(), key, offer.request_id, offer.model_dump_json()),
             ).rowcount
             if changed != 1:
-                raise RuntimeError("intent mismatch")
+                raise RuntimeError("Potwierdzenie nie pasuje do zapisanej operacji")
             self._history(key, offer.operation, result.outcome, result.model_dump_json())
             if result.outcome != "confirmed":
                 self.db.execute(

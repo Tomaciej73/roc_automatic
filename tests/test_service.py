@@ -88,7 +88,7 @@ def test_rotation(tmp_path, account, monkeypatch):
         archives = list(tmp_path.glob("*.gz"))
         assert len(archives) == 2
         assert all(b"rotate" in gzip.open(f).read() for f in archives)
-        assert "count=11" in (tmp_path / "roc.log").read_text()
+        assert "liczba=11" in (tmp_path / "roc.log").read_text()
     finally:
         LOG.removeHandler(handler)
         handler.close()
@@ -106,7 +106,7 @@ def test_exception_and_debug(tmp_path, account):
         except ValueError as exc:
             failure(a, "test", "exception", exc)
         logs = (tmp_path / "roc.log").read_text()
-        assert "trace=" in logs and "visible" in logs and "hidden" not in logs
+        assert "ślad_stosu=" in logs and "visible" in logs and "hidden" not in logs
         assert "veryprivate" not in logs and "ValueError" in logs
     finally:
         LOG.removeHandler(handler)
@@ -151,7 +151,7 @@ def test_startup_error(tmp_path):
     )
     assert result.returncode == 1
     log = (tmp_path / "roc.log").read_text()
-    assert "CRITICAL" in log and "veryprivate" not in log
+    assert "BŁĄD KRYTYCZNY" in log and "veryprivate" not in log
 
 
 def test_process_restart_signal_and_health(tmp_path):
@@ -170,7 +170,7 @@ def test_process_restart_signal_and_health(tmp_path):
             proc.terminate()
             assert proc.wait(timeout=10) == 0
         assert not healthy(tmp_path)
-    assert (tmp_path / "roc.log").read_text().count("result=stopped") == 2
+    assert (tmp_path / "roc.log").read_text().count("wynik=zatrzymano") == 2
 
 
 async def test_schedule_and_recovery(tmp_path, monkeypatch, provider):

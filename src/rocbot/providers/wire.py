@@ -1,7 +1,7 @@
-"""Narrow protobuf reader for the subset documented in docs/contract.md.
+"""Odczyt części protokołu protobuf opisanej w docs/contract.md.
 
-Length-delimited views keep the design download from being copied for each layer.
-Never evaluate expressions or load pickle data supplied by a server.
+Widoki bufora pozwalają uniknąć kopiowania definicji na każdym poziomie.
+Nie wykonuj wyrażeń ani nie odczytuj obiektów pickle pochodzących z serwera.
 """
 
 import re

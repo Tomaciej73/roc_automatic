@@ -29,7 +29,7 @@ class Schedule:
             "plan",
             "queued",
             pending=len(self.clock.get_jobs()),
-            next_sync=date.isoformat(),
+            next_sync=date.timestamp(),
         )
 
     async def launch(self, runner):

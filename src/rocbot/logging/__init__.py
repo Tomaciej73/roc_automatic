@@ -1,4 +1,4 @@
-"""One writer for structured events and the two process file descriptors."""
+"""Wspólny dziennik zdarzeń i obu strumieni wyjściowych procesu."""
 
 import gzip
 import logging
@@ -14,11 +14,13 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from rocbot import pl
+
 LOG = logging.getLogger("rocbot")
 LOG.propagate = False
 LOG.setLevel(logging.DEBUG)
 SENSITIVE = re.compile(
-    r"passw|secret|token|cookie|authorization|bearer|session[ _-]?(?:id|key|=)|api[-_]?key|https?://|private key|pwd\s*[=:]",
+    r"hasł[oae]\s*[=:]|sekret\s*[=:]|autoryzacja\s*[=:]|passw|secret|token|cookie|authorization|bearer|session[ _-]?(?:id|key|=)|api[-_]?key|https?://|private key|pwd\s*[=:]",
     re.I,
 )
 _masks = set()
@@ -32,10 +34,34 @@ def mask(value):
 def clean(value):
     text = str(value)
     if SENSITIVE.search(text):
-        return "[REDACTED]"
+        return "[UKRYTO]"
     for secret in tuple(_masks):
-        text = text.replace(secret, "[REDACTED]")
+        text = text.replace(secret, "[UKRYTO]")
     return "".join(c if c.isprintable() else " " for c in text[:4096])
+
+
+def _value(name, value):
+    if value is None:
+        return "brak danych"
+    if name == "reason":
+        return pl.reason(value)
+    if name == "city":
+        return pl.CITIES.get(value, value)
+    if name == "battle":
+        return {"won": "zwycięstwo", "lost": "porażka", "draw": "remis"}.get(
+            value, "nierozstrzygnięta"
+        )
+    if name == "selection":
+        return pl.OPTIONS.get(value, "spełniono wymagania").replace("_", " ")
+    if name in ("end", "next_sync", "next_free") and isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, LocalTime.zone).isoformat(timespec="seconds")
+    if isinstance(value, dict):
+        return ", ".join(f"{k}={v}" for k, v in value.items()) or "brak"
+    if isinstance(value, tuple):
+        return ", ".join(value)
+    if isinstance(value, float):
+        return f"{value:.2f}".replace(".", ",")
+    return value
 
 
 def event(account, module, op, result, *, level="INFO", elapsed=None, **details):
@@ -45,10 +71,16 @@ def event(account, module, op, result, *, level="INFO", elapsed=None, **details)
     world = getattr(account, "world", "-")
     if elapsed is not None:
         details["ms"] = round(elapsed * 1000, 1)
-    fields = " ".join(f"{name}={clean(value)}" for name, value in details.items())
+    fields = " ".join(
+        f"{pl.FIELDS.get(name, name)}={clean(_value(name, value))}"
+        for name, value in details.items()
+    )
+    component = pl.COMPONENTS.get(module, module)
+    operation = pl.OPERATIONS.get(op, op)
+    outcome = pl.RESULTS.get(result, result)
     LOG.log(
         getattr(logging, level),
-        f"[{aid}] [{module}] world={world} operation={op} result={result} {fields}".rstrip(),
+        f"[{aid}] [{component}] świat={world} operacja={operation} wynik={outcome} {fields}".rstrip(),
     )
 
 
@@ -58,7 +90,7 @@ def failure(account, module, op, error, level="ERROR", **details):
             f"{Path(x.filename).name}:{x.lineno}:{x.name}"
             for x in traceback.extract_tb(error.__traceback__)
         )
-    event(account, module, op, type(error).__name__, level=level, **details)
+    event(account, module, op, pl.error_name(type(error).__name__), level=level, **details)
 
 
 class Archive(RotatingFileHandler):
@@ -98,19 +130,47 @@ class Archive(RotatingFileHandler):
 class LocalTime(logging.Formatter):
     zone = UTC
 
+    def format(self, record):
+        record.poziom = pl.LEVELS.get(record.levelname, "KOMUNIKAT")
+        return super().format(record)
+
     def formatTime(self, record, datefmt=None):
         return datetime.fromtimestamp(record.created, self.zone).strftime("%Y-%m-%d %H:%M:%S")
+
+
+class Framework(logging.Handler):
+    """Nie przekazujemy treści z bibliotek, które mogą dołączać nagłówki i adresy URL."""
+
+    def emit(self, record):
+        source = record.name.partition(".")[0]
+        module = {
+            "apscheduler": "harmonogram APScheduler",
+            "asyncio": "asyncio",
+            "httpx": "HTTPX",
+            "httpcore": "HTTP",
+        }.get(source, "biblioteka zewnętrzna")
+        level = "ERROR" if record.levelno >= logging.ERROR else "WARNING"
+        if record.exc_info and record.exc_info[1]:
+            failure(None, module, "obsługa zdarzenia", record.exc_info[1], level=level)
+        else:
+            event(
+                None,
+                module,
+                "obsługa zdarzenia",
+                "błąd biblioteki" if level == "ERROR" else "ostrzeżenie biblioteki",
+                level=level,
+            )
 
 
 def configure(folder):
     folder.mkdir(parents=True, exist_ok=True)
     logging.raiseExceptions = False
-    logging.basicConfig(handlers=[logging.NullHandler()], force=True)
+    logging.basicConfig(handlers=[Framework(logging.WARNING)], force=True)
     fallback = logging.FileHandler(folder / "roc.log", encoding="utf-8")
-    fmt = LocalTime("%(asctime)s [%(levelname)s] %(message)s")
+    fmt = LocalTime("%(asctime)s [%(poziom)s] %(message)s")
     fallback.setFormatter(fmt)
     LOG.addHandler(fallback)
-    fmt.zone = ZoneInfo(os.environ.get("ROC_TZ", "UTC"))
+    LocalTime.zone = ZoneInfo(os.environ.get("ROC_TZ", "UTC"))
     handler = Archive(folder)
     handler.setFormatter(fmt)
     LOG.removeHandler(fallback)
@@ -125,7 +185,7 @@ def _read(fd, name, level):
             if len(line) == 8192:
                 while len(line) == 8192 and not line.endswith(b"\n"):
                     line = stream.readline(8192)
-                text = "[TRUNCATED]"
+                text = "[SKRÓCONO]"
             else:
                 text = line.decode("utf-8", "replace").rstrip()
             event(None, "process", name, "captured", level=level, text=text)

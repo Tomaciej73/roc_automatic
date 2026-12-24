@@ -1,4 +1,4 @@
-"""Configuration has no way to select the test provider or set an arbitrary URL."""
+"""Konfiguracja nie pozwala podmienić serwera ani włączyć dostawcy testowego."""
 
 import json
 import os
@@ -16,22 +16,44 @@ from pydantic import (
     model_validator,
 )
 
+from rocbot import pl
+
 ROOT = Path(__file__).resolve().parents[3]
 ID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$")]
 Amount = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
-MODULES = (
-    "StatisticsManager",
-    "CityOptimizer",
-    "ResourceCollector",
-    "WorkerManager",
-    "ProductionManager",
-    "ConstructionManager",
-    "ResearchManager",
-    "ArmyManager",
-    "CombatManager",
-    "RewardManager",
-    "BonusCodeManager",
-)
+MODULES = tuple(pl.MODULES)
+ALIAS = Annotated[
+    str, Field(pattern=r"^[a-zA-Z0-9_ąćęłńóśźżĄĆĘŁŃÓŚŹŻ][a-zA-Z0-9_.:ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{0,127}$")
+]
+KEYS = {label: key for key, label in pl.OPTIONS.items()}
+MODULE_NAMES = {label: key for key, label in pl.MODULES.items()}
+CITY_NAMES = {label.casefold(): key for key, label in pl.CITIES.items()}
+
+
+class Issue(ValueError):
+    """Wyłącznie stałe opisy błędów, bez treści otrzymanych od użytkownika."""
+
+
+def options(section):
+    values = {}
+    for key, value in section.items():
+        key = KEYS.get(key, key)
+        if key in values:
+            raise Issue("powtórzono ustawienie w dwóch językach")
+        if key in {"debug", "enabled", "allow_gems", "allow_purchases", "rewards"}:
+            value = {"tak": True, "nie": False}.get(value.casefold(), value)
+        elif key == "modules" and value:
+            value = tuple(
+                MODULE_NAMES.get(v.strip().casefold(), v.strip()) for v in value.split(",")
+            )
+        elif key == "city":
+            value = CITY_NAMES.get(value.casefold(), value)
+        elif key == "provider" and value.casefold() == "eu_tylko_odczyt":
+            value = "eu_readonly"
+        values[key] = value
+    return values
+
+
 type CityName = Literal["City_Capital", "City_Egypt", "City_Arabia", "City_Mayas"]
 
 
@@ -46,16 +68,18 @@ class Settings(BaseModel):
     @model_validator(mode="after")
     def limits(self) -> Self:
         if self.min_interval > min(self.sync_interval, self.max_backoff):
-            raise ValueError("interval")
+            raise Issue(
+                "minimalny odstęp przekracza odstęp synchronizacji lub maksymalne opóźnienie"
+            )
         return self
 
 
 class Account(Settings):
-    id: ID
+    id: ALIAS
     enabled: bool = False
-    world: ID
+    world: ALIAS
     username: str = Field(min_length=1, max_length=256, repr=False)
-    password_secret: ID
+    password_secret: ALIAS
     provider: Literal["eu_readonly"] = "eu_readonly"
     city: CityName = "City_Capital"
     modules: tuple[ID, ...] = ("StatisticsManager",)
@@ -90,7 +114,7 @@ class Account(Settings):
             else tuple(value)
         )
         if len(set(items)) != len(items):
-            raise ValueError("duplicates")
+            raise Issue("powtórzona pozycja na liście")
         return items
 
     @field_validator("spending", mode="before")
@@ -100,14 +124,16 @@ class Account(Settings):
 
     @model_validator(mode="after")
     def safe(self) -> Self:
-        if self.allow_gems or self.allow_purchases or set(self.modules) - set(MODULES):
-            raise ValueError("unsafe or unknown option")
+        if self.allow_gems or self.allow_purchases:
+            raise Issue("zakupy i wydawanie klejnotów są zabronione")
+        if set(self.modules) - set(MODULES):
+            raise Issue("nieznany moduł")
         if self.enabled and (
-            "CHANGE_ME" in (self.world, self.username)
+            bool({"CHANGE_ME", "UZUPELNIJ", "UZUPEŁNIJ"}.intersection((self.world, self.username)))
             or not self.username.isprintable()
             or not self.username.strip()
         ):
-            raise ValueError("account incomplete")
+            raise Issue("uzupełnij użytkownika i świat gry")
         return self
 
 
@@ -123,69 +149,91 @@ class Paths:
         self.secrets = path("ROC_SECRETS", "secrets/passwords.json")
 
 
+VALIDATION = {
+    "missing": "brak wymaganej wartości",
+    "extra_forbidden": "nieznane ustawienie lub pole",
+    "greater_than": "wartość musi przekraczać dolną granicę",
+    "greater_than_equal": "wartość poniżej minimum",
+    "less_than": "przekroczono dopuszczalny zakres",
+    "less_than_equal": "wartość powyżej maksimum",
+    "string_pattern_mismatch": "nieprawidłowy format identyfikatora",
+    "string_type": "oczekiwano tekstu",
+    "string_too_short": "tekst jest za krótki",
+    "string_too_long": "tekst jest za długi",
+    "too_short": "za mało elementów",
+    "too_long": "za dużo elementów",
+    "bool_parsing": "wpisz tak lub nie",
+    "bool_type": "oczekiwano wartości logicznej",
+    "int_parsing": "wpisz liczbę całkowitą",
+    "int_type": "oczekiwano liczby całkowitej",
+    "literal_error": "niedozwolona wartość",
+    "dict_type": "oczekiwano obiektu",
+    "list_type": "oczekiwano listy",
+    "model_type": "nieprawidłowa struktura danych",
+}
+
+
 def validation_details(exc: Exception) -> str:
-    if isinstance(exc, ValidationError):
-        # Never include input, ctx, URLs, unknown dictionary keys or exception text.
-        known = set(Account.model_fields) | {
-            "buildings",
-            "resources",
-            "workers",
-            "offers",
-            "production",
-            "uid",
-            "cost",
-            "end",
-            "operation",
-            "quantity",
-            "result",
-            "target",
-            "level",
-            "culture",
-            "duration",
-            "name",
-            "code",
-            "available",
-            "request_id",
-            "outcome",
-        }
-        return ",".join(
-            ".".join(str(p) if isinstance(p, int) or p in known else "?" for p in err["loc"])
-            + "/"
-            + err["type"]
-            for err in exc.errors(include_input=False, include_context=False)[:6]
+    if isinstance(exc, Issue):
+        return str(exc)
+    if not isinstance(exc, ValidationError):
+        return pl.error_name(type(exc).__name__)
+    details = []
+    # Nie wypisujemy surowych wartości, kluczy użytkownika ani opisów z bibliotek.
+    for err in exc.errors(include_input=False, include_url=False)[:6]:
+        path = ".".join(
+            str(p) if isinstance(p, int) else pl.OPTIONS.get(p, pl.FIELDS.get(p, "?"))
+            for p in err["loc"]
         )
-    return type(exc).__name__
+        cause = err.get("ctx", {}).get("error")
+        explanation = (
+            str(cause)
+            if isinstance(cause, Issue)
+            else VALIDATION.get(err["type"], "nieprawidłowa wartość")
+        )
+        details.append(f"{path} ({explanation})" if path else explanation)
+    return ", ".join(details)
 
 
 def read_config(file: Path):
     ini = ConfigParser(interpolation=None, delimiters=("=",))
-    with file.open(encoding="utf-8") as src:
+    with file.open(encoding="utf-8-sig") as src:
         ini.read_file(src)
-    if ini.defaults() or any(
-        not s.startswith("account:") and s != "global" for s in ini.sections()
+    global_sections = [s for s in ini.sections() if s in ("ogólne", "global")]
+    if (
+        ini.defaults()
+        or len(global_sections) > 1
+        or any(
+            not s.startswith(("account:", "konto:")) and s not in global_sections
+            for s in ini.sections()
+        )
     ):
-        raise Error("unknown section")
-    base = Settings.model_validate(dict(ini["global"]) if "global" in ini else {})
+        raise Error("Nieznana lub powtórzona sekcja")
+    base = Settings.model_validate(options(ini[global_sections[0]]) if global_sections else {})
     accounts = []
     errors = {}
     seen = set()
-    for index, section in enumerate(ini.sections()):
-        if section == "global":
+    aliases = set()
+    for index, section in enumerate(ini.sections(), 1):
+        if section in global_sections:
             continue
-        label = section.removeprefix("account:")
+        label = section.split(":", 1)[1]
+        if label in aliases:
+            raise Error("Powtórzony identyfikator konta")
+        aliases.add(label)
         try:
-            values = dict(ini[section])
+            values = options(ini[section])
             if "id" in values:
-                raise ValueError("reserved")
+                raise Issue("identyfikator konta podaj w nagłówku sekcji")
             account = Account.model_validate({**base.model_dump(), **values, "id": label})
             if account.enabled:
                 key = account.username.casefold()
                 if key in seen:
-                    raise ValueError("duplicate login")
+                    raise Issue("ten użytkownik ma już włączone konto")
                 seen.add(key)
                 accounts.append(account)
-        except (ValidationError, ValueError) as exc:
-            errors[f"section_{index}"] = validation_details(exc)
+        except ValueError as exc:
+            errors[index] = validation_details(exc)
     return base, accounts, errors
 
 
@@ -193,5 +241,5 @@ def password(file: Path, account: Account) -> SecretStr:
     values = json.loads(file.read_text(encoding="utf-8"))
     value = values.get(account.password_secret) if isinstance(values, dict) else None
     if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
-        raise ValueError("missing secret")
+        raise Issue("brak hasła lub niedozwolony format hasła")
     return SecretStr(value)

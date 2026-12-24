@@ -1,10 +1,10 @@
-"""Internal models. Unknown game data stays None. Offers and receipts are test contracts only."""
+"""Wewnętrzne modele danych. None oznacza brak danych. Propozycje i potwierdzenia są używane w testach."""
 
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from rocbot.config import ID, Amount, CityName
+from rocbot.config import ID, Amount, CityName, Issue
 
 type Moment = Annotated[int, Field(gt=0, lt=253402300800)]
 type Goods = dict[ID, Amount]
@@ -54,16 +54,16 @@ class Offer(Model):
     @model_validator(mode="after")
     def complete(self) -> Self:
         if self.operation in ("produce", "collect", "upgrade", "train") and not self.uid:
-            raise ValueError("building required")
+            raise Issue("brak identyfikatora budynku")
         if (
             self.operation in ("produce", "upgrade", "build", "train", "research")
             and self.duration is None
         ):
-            raise ValueError("duration required")
+            raise Issue("brak czasu trwania")
         if self.operation in ("build", "upgrade") and not self.level:
-            raise ValueError("level required")
+            raise Issue("brak poziomu budynku")
         if self.operation == "train" and not self.quantity:
-            raise ValueError("quantity required")
+            raise Issue("brak liczby jednostek")
         return self
 
 
@@ -82,15 +82,15 @@ class Snapshot(Model):
         if len(by_id) != len(self.buildings) or len({o.request_id for o in self.offers}) != len(
             self.offers
         ):
-            raise ValueError("duplicate id")
+            raise Issue("powtórzony identyfikator")
         for p in self.production or []:
             if p.uid not in by_id:
-                raise ValueError("production building")
+                raise Issue("brak budynku wskazanego w produkcji")
         for o in self.offers:
             if o.uid is not None and o.uid not in by_id:
-                raise ValueError("unknown building")
+                raise Issue("nieznany budynek")
             if o.operation == "upgrade" and o.level <= by_id[o.uid].level:
-                raise ValueError("invalid level")
+                raise Issue("nieprawidłowy docelowy poziom budynku")
         return self
 
 
@@ -106,15 +106,15 @@ class Receipt(Model):
     @model_validator(mode="after")
     def complete(self) -> Self:
         if self.outcome in ("expired", "already_used") and self.operation != "bonus":
-            raise ValueError("invalid outcome")
+            raise Issue("wynik nie pasuje do rodzaju operacji")
         if self.outcome == "confirmed":
             if self.operation in ("collect", "reward", "battle", "bonus") and self.gained is None:
-                raise ValueError("missing gain")
+                raise Issue("brak danych o uzyskanych zasobach")
             if (
                 self.operation in ("produce", "upgrade", "build", "train", "research")
                 and self.end is None
             ):
-                raise ValueError("missing end")
+                raise Issue("brak terminu zakończenia")
             if self.operation == "battle" and (self.battle is None or self.losses is None):
-                raise ValueError("missing battle")
+                raise Issue("brak wyniku bitwy lub liczby strat")
         return self

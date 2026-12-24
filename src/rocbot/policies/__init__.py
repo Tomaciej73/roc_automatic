@@ -1,4 +1,4 @@
-"""Conservative local policy. One accepted intent per snapshot."""
+"""Reguły bezpieczeństwa dopuszczają jedną zmianę na odczyt stanu."""
 
 from rocbot.models import Offer, Snapshot
 

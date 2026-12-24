@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-(( EUID == 0 )) || { echo "Uruchom jako root" >&2; exit 4; }
+(( EUID == 0 )) || { echo "Uruchom instalator z uprawnieniami administratora." >&2; exit 4; }
 source_dir=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 project=$(realpath -m "${1:-$source_dir}")
 [[ $project != / && $project != *$'\n'* ]] || exit 2
@@ -15,9 +15,9 @@ if [[ $project != "$source_dir" ]]; then
 fi
 # shellcheck source=env.sh
 source "$project/scripts/env.sh"
-[[ $ROC_UID != 0 && $ROC_GID != 0 ]] || exit 6
+[[ $ROC_UID != 0 && $ROC_GID != 0 ]] || { echo "Użyj osobnego użytkownika i grupy usługi." >&2; exit 6; }
 for dir in "$ROC_LOG_DIR" "$ROC_DATA_DIR"; do
-    [[ $(realpath -m "$dir") != / && $(realpath -m "$dir") != "$project" ]] || exit 6
+    [[ $(realpath -m "$dir") != / && $(realpath -m "$dir") != "$project" ]] || { echo "Wskaż osobne katalogi na dane i dzienniki." >&2; exit 6; }
     mkdir -p -- "$dir"
     chown "$ROC_UID:$ROC_GID" "$dir"
     chmod 700 "$dir"
@@ -30,9 +30,11 @@ if [[ ! -e $ROC_CONFIG ]]; then cp ACC.example.ini "$ROC_CONFIG"; fi
 if [[ ! -e $ROC_SECRETS ]]; then echo '{}' > "$ROC_SECRETS"; fi
 chown "root:$ROC_GID" "$ROC_CONFIG" "$ROC_SECRETS"
 chmod 640 "$ROC_CONFIG" "$ROC_SECRETS"
-compose config -q
+echo "Sprawdzam konfigurację Docker Compose."
+compose config -q || { echo "Błąd konfiguracji Docker Compose." >&2; exit 6; }
 if [[ $ROC_VERSION == *-pre.* ]]; then
-    compose build roc
+    echo "Buduję obraz RoCBot $ROC_VERSION."
+    compose build --quiet roc || { echo "Budowanie obrazu nie powiodło się." >&2; exit 1; }
 else
     scripts/release.sh "$ROC_VERSION"
 fi
@@ -45,10 +47,11 @@ while IFS= read -r line; do
 done < scripts/roc > "$temp"
 chmod 755 "$temp"
 mv -f -- "$temp" "$target"
+echo "Rejestruję usługę w systemie."
 update-rc.d roc defaults
 if [[ -d /run/systemd/system ]]; then
     mkdir -p /etc/systemd/system/roc.service.d
     printf '[Unit]\nRequires=docker.service\nAfter=docker.service\n[Service]\nEnvironment=ROC_BOOT=1\n' > /etc/systemd/system/roc.service.d/docker.conf
     systemctl daemon-reload
 fi
-echo "Zarejestrowano $target. Konfiguracja w $project. Po konfiguracji wykonaj $target start."
+echo "Zarejestrowano usługę $target. Po uzupełnieniu konfiguracji w $project wykonaj $target uruchom."

@@ -1,17 +1,17 @@
 #!/bin/bash
-# A disposable Compose project with no accounts, separate storage and no game traffic.
+# Jednorazowy projekt Compose z wyłączonymi kontami i własnym katalogiem danych.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 image=${1:-rocbot:$(cat VERSION)}
 [[ $image =~ ^rocbot:[A-Za-z0-9_.-]+$ ]] || exit 2
 work=$(mktemp -d "$PWD/.smoke.XXXXXX")
 cleanup() {
-    if [[ -f $work/var/log/roc.log ]]; then tail -10 "$work/var/log/roc.log"; fi
-    if [[ -f $work/.env ]]; then (cd "$work" && docker compose -p "rocsmoke$$" down --timeout 15) || :; fi
+    if [[ -f $work/var/dziennik-Łódź/roc.log ]]; then tail -10 "$work/var/dziennik-Łódź/roc.log"; fi
+    if [[ -f $work/.env ]]; then (cd "$work" && docker compose -p "rocsmoke$$" down --timeout 15 >/dev/null 2>&1) || :; fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-mkdir -p "$work"/{var/data,var/log,scripts,secrets}
+mkdir -p "$work"/{var/data,var/dziennik-Łódź,scripts,secrets}
 cp scripts/{roc,env.sh} "$work/scripts/"
 cp compose.yaml "$work/"
 cp ACC.example.ini "$work/ACC.ini"
@@ -23,7 +23,7 @@ if docker info --format '{{json .SecurityOptions}}' | grep -q rootless; then
 fi
 sed -e "s/^ROC_UID=.*/ROC_UID=$uid/" -e "s/^ROC_GID=.*/ROC_GID=$gid/" \
     -e "s/^ROC_VERSION=.*/ROC_VERSION=${image#*:}/" -e "s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=rocsmoke$$/" \
-    -e 's|^ROC_LOG_DIR=.*|ROC_LOG_DIR=./var/log|' -e 's|^ROC_DATA_DIR=.*|ROC_DATA_DIR=./var/data|' \
+    -e 's|^ROC_LOG_DIR=.*|ROC_LOG_DIR=./var/dziennik-Łódź|' -e 's|^ROC_DATA_DIR=.*|ROC_DATA_DIR=./var/data|' \
     -e 's|^ROC_CONFIG=.*|ROC_CONFIG=./ACC.ini|' -e 's|^ROC_SECRETS=.*|ROC_SECRETS=./secrets/passwords.json|' .env > "$work/.env"
 cd "$work"
 unset COMPOSE_PROJECT_NAME ROC_LOG_DIR ROC_DATA_DIR ROC_CONFIG ROC_SECRETS ROC_VERSION ROC_UID ROC_GID ROC_BOOT ROC_MOUNT
@@ -35,23 +35,23 @@ expect_stopped() {
 }
 expect_stopped
 "$service" start
-"$service" status
+"$service" stan | grep -q "usługa działa poprawnie"
 cid=$(docker compose ps -q roc)
-"$service" start
+"$service" uruchom
 [[ $(docker compose ps -q roc) == "$cid" ]]
 [[ $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$cid") == unless-stopped ]]
 db=var/data/roc.sqlite3
 [[ -s $db ]]
 inode=$(stat -c %i "$db")
-# Invalidate only the disposable config, preserving its bind-mounted inode.
-echo 'malformed' > ACC.ini
+# Zmień zawartość testowego pliku bez podmiany zamontowanego węzła.
+echo 'błędna konfiguracja' > ACC.ini
 docker restart "$cid" >/dev/null
 for ((i=0;i<30;i++)); do
     if (( $(docker inspect -f '{{.RestartCount}}' "$cid") > 0 )); then break; fi
     sleep 1
 done
 (( $(docker inspect -f '{{.RestartCount}}' "$cid") > 0 ))
-grep -q 'CRITICAL' var/log/roc.log
+grep -q 'BŁĄD KRYTYCZNY' var/dziennik-Łódź/roc.log
 if "$service" status; then exit 1; fi
 cat ../ACC.example.ini > ACC.ini
 for ((i=0;i<40;i++)); do
@@ -65,11 +65,11 @@ done
 rc=0
 timeout 2 "$service" logs > dump || rc=$?
 [[ $rc == 124 ]]
-grep -q 'operation=startup result=ready' dump
+grep -q 'operacja=uruchomienie wynik=gotowość' dump
 "$service" stop
 expect_stopped
 ROC_BOOT=1 "$service" start
 expect_stopped
-"$service" stop
-[[ $(grep -c 'operation=shutdown result=stopped' var/log/roc.log) -ge 3 ]]
-echo "Compose / init.d OK"
+"$service" zatrzymaj
+[[ $(grep -c 'operacja=zatrzymanie wynik=zatrzymano' var/dziennik-Łódź/roc.log) -ge 3 ]]
+echo "Testy Docker Compose i skryptu init.d zakończyły się pomyślnie."

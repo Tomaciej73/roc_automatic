@@ -1,4 +1,4 @@
-"""EU reads only. No user-configurable host, arbitrary call or write endpoint."""
+"""Tylko odczyt w regionie UE. Użytkownik nie może zmienić serwera ani zlecić dowolnej operacji."""
 
 import asyncio
 import re
@@ -18,7 +18,7 @@ PORTAL = "https://eu-play.riseofcultures.com"
 GAME = "https://eu0.riseofcultures.com"
 _DESIGN_LOCK = asyncio.Lock()
 READS = frozenset({"startup", "city", "gamedesign"})
-# Metadata observed in client.py. No challenge solver or alternate login route.
+# Metadane z client.py. Dodatkowa weryfikacja przerywa logowanie.
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36"

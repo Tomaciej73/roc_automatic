@@ -2,7 +2,7 @@ from rocbot.models import Receipt, Snapshot
 
 
 class Pause(Exception):
-    """Only constant, developer-defined reasons may be logged."""
+    """W dzienniku wolno zapisać wyłącznie zdefiniowane w kodzie przyczyny."""
 
 
 class ProtocolError(Pause):

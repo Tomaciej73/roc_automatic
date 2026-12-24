@@ -61,6 +61,7 @@ async def serve(stop=None, factory=ReadOnly):
                 fields=fields,
             )
         event(settings, "config", "validate", "loaded", level="DEBUG", enabled=len(accounts))
+        event(None, "service", "startup", "read_only" if accounts else "idle")
         store = Store(paths.data / "roc.sqlite3")
         stack.callback(store.close)
         clock = Schedule()

@@ -1,4 +1,4 @@
-"""No network or account access from healthcheck."""
+"""Kontrola działania usługi bez dostępu do sieci ani danych kont."""
 
 import fcntl
 import os

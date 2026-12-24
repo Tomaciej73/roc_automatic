@@ -77,7 +77,7 @@ class Runner:
                 "cycle",
                 "paused" if due is None else "backoff" if reason else "scheduled",
                 elapsed=time.monotonic() - start,
-                next_sync=due,
-                reason=reason,
+                **({"next_sync": due} if due is not None else {}),
+                **({"reason": reason} if reason else {}),
             )
             return due

@@ -1,4 +1,4 @@
-"""Policies select only provider-advertised offers. No construction of game requests."""
+"""Reguły wybierają tylko propozycje dostawcy. Nie tworzą żądań do gry."""
 
 from collections import defaultdict
 from itertools import combinations
@@ -67,7 +67,7 @@ class BonusCodeManager(Manager):
 class WorkerManager(Manager):
     def analyze(self, a, state, store, key):
         if state.workers is None:
-            return "NOT_SUPPORTED", {}
+            return "NOT_SUPPORTED", {"reason": "unknown_workers"}
         return "analyzed", dict(
             available=state.workers,
             reserve=a.worker_reserve,
@@ -89,13 +89,13 @@ class StatisticsManager(Manager):
 
 
 class CityOptimizer(Manager):
-    """Estimate one same-footprint swap that increases count at full culture."""
+    """Oszacuj wpływ zamiany dwóch budynków o tych samych wymiarach na premię kultury."""
 
     def analyze(self, a, state, store, key):
         groups = defaultdict(list)
         targets = [b for b in state.buildings if b.full_at]
         if not targets:
-            return "NOT_SUPPORTED", {}
+            return "NOT_SUPPORTED", {"reason": "unknown_thresholds"}
         for b in targets:
             if b.swappable and b.width and b.height:
                 groups[b.width, b.height].append(b)
@@ -108,8 +108,8 @@ class CityOptimizer(Manager):
                 if after - before > best:
                     best = after - before
                     stats.update(suggest_swap=(x.uid, y.uid), estimated_gain=best)
-                    # A single swap cannot lift two deficient buildings to full:
-                    # that would require each threshold to exceed the other.
+                    # Jedna zamiana może dać pełną premię najwyżej jednemu budynkowi.
+                    # Inaczej oba progi musiałyby być jednocześnie wyższe od siebie.
                     if best == 1:
                         return "estimate", stats
         return "estimate", stats
@@ -181,7 +181,14 @@ async def run_modules(a, key, provider, state, store):
             event(a, name, "task", result, elapsed=monotonic() - started, **info)
             continue
         if not provider.capabilities.intersection(manager.operations):
-            event(a, name, "task", "NOT_SUPPORTED", elapsed=monotonic() - started)
+            event(
+                a,
+                name,
+                "task",
+                "NOT_SUPPORTED",
+                reason="provider_read_only",
+                elapsed=monotonic() - started,
+            )
             continue
         if changed:
             event(a, name, "task", "await_fresh_snapshot", level="DEBUG")
@@ -222,7 +229,7 @@ async def run_modules(a, key, provider, state, store):
                 uid=o.uid,
                 selection=manager.priority or "eligible",
             )
-            # A crash, timeout or invalid receipt leaves the committed intent unresolved.
+            # Po awarii, przekroczeniu limitu czasu lub błędnym potwierdzeniu zapis czeka na uzgodnienie.
             try:
                 raw = await provider.execute(o)
             except (TimeoutError, Temporary) as exc:
