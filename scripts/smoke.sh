@@ -28,6 +28,9 @@ sed -e "s/^ROC_UID=.*/ROC_UID=$uid/" -e "s/^ROC_GID=.*/ROC_GID=$gid/" \
 cd "$work"
 unset COMPOSE_PROJECT_NAME ROC_LOG_DIR ROC_DATA_DIR ROC_CONFIG ROC_SECRETS ROC_VERSION ROC_UID ROC_GID ROC_BOOT ROC_MOUNT
 service=./scripts/roc
+rc=0
+usage=$("$service" 2>&1) || rc=$?
+[[ $rc == 2 && $usage == *"{start|stop|restart|status|logs}"* ]]
 expect_stopped() {
     local rc=0
     "$service" status || rc=$?
@@ -35,9 +38,9 @@ expect_stopped() {
 }
 expect_stopped
 "$service" start
-"$service" stan | grep -q "usługa działa poprawnie"
+"$service" status | grep -q "usługa działa poprawnie"
 cid=$(docker compose ps -q roc)
-"$service" uruchom
+"$service" start
 [[ $(docker compose ps -q roc) == "$cid" ]]
 [[ $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$cid") == unless-stopped ]]
 db=var/data/roc.sqlite3
@@ -70,6 +73,6 @@ grep -q 'operacja=uruchomienie wynik=gotowość' dump
 expect_stopped
 ROC_BOOT=1 "$service" start
 expect_stopped
-"$service" zatrzymaj
+"$service" stop
 [[ $(grep -c 'operacja=zatrzymanie wynik=zatrzymano' var/dziennik-Łódź/roc.log) -ge 3 ]]
 echo "Testy Docker Compose i skryptu init.d zakończyły się pomyślnie."

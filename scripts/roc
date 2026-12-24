@@ -23,7 +23,7 @@ case "${1-}" in
     stop|zatrzymaj) action=stop; operation=zatrzymanie ;;
     status|stan) action=status; operation="sprawdzenie stanu" ;;
     restart|uruchom-ponownie) action=restart; operation="ponowne uruchomienie" ;;
-    *) echo "Sposób użycia: $0 {uruchom|zatrzymaj|uruchom-ponownie|stan|logi}" >&2; exit 2 ;;
+    *) echo "Sposób użycia: $0 {start|stop|restart|status|logs}" >&2; exit 2 ;;
 esac
 auto=false
 if [[ ${0##*/} =~ ^[SK][0-9]+roc$ || ${ROC_BOOT:-} == 1 ]]; then

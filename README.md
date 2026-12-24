@@ -56,9 +56,9 @@ Instalator przygotowuje katalogi, tworzy brakujące ACC.ini i plik sekretów, sp
 3. Skonfiguruj ACC.ini i sekrety. Pozostawienie wszystkich kont wyłączonych uruchomi usługę bez ruchu do gry. Po zapisaniu plików uruchom usługę.
 
 ```bash
-/etc/init.d/roc uruchom
-/etc/init.d/roc stan
-/etc/init.d/roc logi
+/etc/init.d/roc start
+/etc/init.d/roc status
+/etc/init.d/roc logs
 ```
 
 ## ACC.ini i Docker Secrets
@@ -101,18 +101,18 @@ Wzór konfiguracji włącza tylko moduły `statystyki` i `optymalizacja miasta` 
 ## Usługa i harmonogram
 
 ```bash
-/etc/init.d/roc uruchom
-/etc/init.d/roc zatrzymaj
-/etc/init.d/roc uruchom-ponownie
-/etc/init.d/roc stan
-/etc/init.d/roc logi
+/etc/init.d/roc start
+/etc/init.d/roc stop
+/etc/init.d/roc restart
+/etc/init.d/roc status
+/etc/init.d/roc logs
 ```
 
-Działają również standardowe polecenia SysV `start`, `stop`, `restart`, `status` i `logs`.
+Domyślne polecenia mają angielskie nazwy. Komunikaty pozostają po polsku. Dla zgodności z wersją 0.1.0-pre.2 skrypt akceptuje też polskie aliasy.
 
-Usługa pracuje w tle. Skrypt czeka na gotowość kontenera. Powtórzenie polecenia nie tworzy drugiej instancji. Polecenie `stan` zwraca 0 dla sprawnego procesu, 1 podczas uruchamiania lub po nieudanej kontroli działania, 3 dla zatrzymania i 4 przy niemożności ustalenia stanu Dockera. Błędne polecenie zwraca 2, brak narzędzia 5, a brak konfiguracji 6. `logi` śledzi plik przez tail -F. Ctrl+C kończy wyłącznie podgląd.
+Usługa pracuje w tle. Skrypt czeka na gotowość kontenera. Powtórzenie polecenia nie tworzy drugiej instancji. Polecenie `status` zwraca 0 dla sprawnego procesu, 1 podczas uruchamiania lub po nieudanej kontroli działania, 3 dla zatrzymania i 4 przy niemożności ustalenia stanu Dockera. Błędne polecenie zwraca 2, brak narzędzia 5, a brak konfiguracji 6. `logs` śledzi plik przez tail -F. Ctrl+C kończy wyłącznie podgląd.
 
-Docker stosuje `unless-stopped`. Ręczne `/etc/init.d/roc zatrzymaj` dodatkowo zapisuje znacznik .manual-stop, respektowany przy starcie systemu. Jawny start lub restart usuwa znacznik po poprawnym uruchomieniu. Do zarządzania usługą używaj powyższych poleceń. SIGTERM zatrzymuje przydzielanie pracy, daje zadaniom 8 sekund na domknięcie, anuluje pozostałe i zamyka klientów HTTP oraz bazę. Limit zatrzymania kontenera wynosi 35 sekund.
+Docker stosuje `unless-stopped`. Ręczne `/etc/init.d/roc stop` dodatkowo zapisuje znacznik .manual-stop, respektowany przy starcie systemu. Jawny start lub restart usuwa znacznik po poprawnym uruchomieniu. Do zarządzania usługą używaj powyższych poleceń. SIGTERM zatrzymuje przydzielanie pracy, daje zadaniom 8 sekund na domknięcie, anuluje pozostałe i zamyka klientów HTTP oraz bazę. Limit zatrzymania kontenera wynosi 35 sekund.
 
 APScheduler odtwarza jeden termin dla każdego włączonego konta. Przeterminowane zadanie rusza przy starcie, przyszły termin pozostaje w mocy. Kolejna synchronizacja uwzględnia potwierdzone końce produkcji i zwalnianie pracowników, jeśli dostawca udostępni te dane. Przekroczenie czasu odczytu gry może skutkować jednym ponowieniem przez Tenacity. Błędy przejściowe opóźniają kolejne cykle. Hasło i sesja nie trafiają do bazy.
 
@@ -149,7 +149,7 @@ Przykładowy komunikat po uruchomieniu bez aktywnych kont
 Przed aktualizacją wykonaj kopię. Poniższy przykład zakłada standardowe ścieżki, katalog instalacji /opt/rocbot i oddzielny katalog źródeł.
 
 ```bash
-/etc/init.d/roc zatrzymaj
+/etc/init.d/roc stop
 umask 077
 tar -C /opt/rocbot -czf "/root/roc-$(date +%F-%H%M%S).tar.gz" .env ACC.ini var/data var/log secrets
 ```
@@ -164,8 +164,8 @@ git switch main
 git pull --ff-only
 diff -u /opt/rocbot/.env .env
 ./scripts/install.sh /opt/rocbot
-/etc/init.d/roc uruchom
-/etc/init.d/roc stan
+/etc/init.d/roc start
+/etc/init.d/roc status
 ```
 
 ## Budowanie i weryfikacja lokalna

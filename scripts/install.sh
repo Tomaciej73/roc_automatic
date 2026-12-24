@@ -54,4 +54,4 @@ if [[ -d /run/systemd/system ]]; then
     printf '[Unit]\nRequires=docker.service\nAfter=docker.service\n[Service]\nEnvironment=ROC_BOOT=1\n' > /etc/systemd/system/roc.service.d/docker.conf
     systemctl daemon-reload
 fi
-echo "Zarejestrowano usługę $target. Po uzupełnieniu konfiguracji w $project wykonaj $target uruchom."
+echo "Zarejestrowano usługę $target. Po uzupełnieniu konfiguracji w $project wykonaj $target start."
