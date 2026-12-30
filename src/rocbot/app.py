@@ -62,11 +62,16 @@ async def serve(stop=None, factory=create_provider):
                 fields=fields,
             )
         event(settings, "config", "validate", "loaded", level="DEBUG", enabled=len(accounts))
-        event(None, "service", "startup", "active" if accounts else "idle")
+        invalid = bool(errors and not accounts)
+        if invalid:
+            event(None, "service", "startup", "no_valid_accounts", level="ERROR")
+        else:
+            event(None, "service", "startup", "active" if accounts else "idle")
         store = Store(paths.data / "roc.sqlite3")
         stack.callback(store.close)
         clock = Schedule()
         clock.clock.start(paused=True)
+        invalid_profiles = 0
         for a in accounts:
             due, reason = store.restore(a)
             if reason:
@@ -109,12 +114,18 @@ async def serve(stop=None, factory=create_provider):
                     if isinstance(exc, Issue)
                     else "missing_or_invalid_credentials_or_provider",
                 )
+                invalid_profiles += 1
                 store.finish(store.key_for(a), None, "configuration")
         stack.push_async_callback(clock.close)
         clock.clock.resume()
-        event(None, "service", "startup", "ready", pending=len(clock.clock.get_jobs()))
+        if accounts and invalid_profiles == len(accounts):
+            invalid = True
+            event(None, "service", "startup", "no_valid_accounts", level="ERROR")
+        if not invalid:
+            event(None, "service", "startup", "ready", pending=len(clock.clock.get_jobs()))
         while not stop.is_set():
-            heartbeat.touch()
+            if not invalid:
+                heartbeat.touch()
             try:
                 await asyncio.wait_for(stop.wait(), 10)
             except TimeoutError:

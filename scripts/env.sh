@@ -1,4 +1,10 @@
 # shellcheck shell=bash
+# Starsze instalacje mają kopię skryptu w /etc/init.d. Po git pull używaj
+# logiki z tego samego katalogu co compose.yaml, także przez dowiązania rc*.d.
+if [[ $(readlink -f "$0") == /etc/init.d/roc && -x $project/scripts/roc && ! $project/scripts/roc -ef /etc/init.d/roc ]]; then
+    if [[ ${0##*/} =~ ^[SK][0-9]+roc$ ]]; then export ROC_BOOT=1; fi
+    exec "$project/scripts/roc" "$@"
+fi
 # Odczytaj ustawienia Compose bez wykonywania pliku .env z uprawnieniami administratora.
 cd "$project" || { echo "Nie można otworzyć katalogu projektu." >&2; exit 6; }
 [[ -f .env ]] || { echo "Brak pliku .env" >&2; exit 6; }
@@ -17,4 +23,14 @@ done
 [[ $ROC_UID =~ ^[0-9]+$ && $ROC_GID =~ ^[0-9]+$ ]] || { echo "Identyfikatory użytkownika i grupy muszą być liczbami." >&2; exit 6; }
 compose() {
     docker compose --project-directory "$project" --env-file .env -f compose.yaml "$@"
+}
+
+project_version() {
+    local version
+    version=$(cat VERSION) || return 6
+    [[ $version =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || { echo "Niepoprawny plik VERSION." >&2; return 6; }
+    if [[ $ROC_VERSION != "$version" ]]; then
+        echo "W .env jest ROC_VERSION=$ROC_VERSION. Dla tej usługi używam VERSION=$version. Uzgodnij .env przed ręcznym docker compose up." >&2
+        export ROC_VERSION="$version"
+    fi
 }

@@ -1,20 +1,30 @@
 """Zamknięty zbiór wariantów potwierdzonych w HAR 1.153.0. Bez odtwarzania identyfikatorów sesji."""
 
 import hashlib
+import math
 import time
 from collections import defaultdict
 
 from rocbot.models import Offer, Receipt, Snapshot
-from rocbot.providers.wire import Fields, field, inventory, messages, startup, timestamp, workers
+from rocbot.providers.wire import (
+    Fields,
+    field,
+    inventory,
+    messages,
+    startup,
+    timestamp,
+    worker_rows,
+    workers,
+)
 from rocbot.validation import ProtocolError
 
 VERSION = "1.153.0"
 PATHS = {"collect": "production/collect-any-production", "produce": "production/queue"}
-# Tylko wznowienia identycznej, już działającej kolejki. Parametry z żądań i odpowiedzi.
-FARMS = {
-    "Production4_Building_BronzeAge_Farm_Rural_3": (3600, 3),
-    "Production2_Building_BronzeAge_Farm_Domestic_3": (7200, 4),
-}
+# Rozdzielamy potwierdzone rozpoczynanie od uzupełniania czynnej kolejki.
+DOMESTIC = "Production2_Building_BronzeAge_Farm_Domestic_3"
+STARTS = {DOMESTIC}
+# Lista wskazuje obsługiwane operacje. Parametry zlecenia pochodzą z miasta.
+FARMS = {DOMESTIC, "Production4_Building_BronzeAge_Farm_Rural_3"}
 RECIPES = {
     "Production1_Building_MinoanEra_Home_Small_1": "coins",
     "Production1_Building_BronzeAge_Home_Average_3": "coins",
@@ -34,7 +44,22 @@ def location(uid):
     )
 
 
-def body(offer, people, ts):
+def crew(offer, people):
+    if people is None:
+        raise ProtocolError("workers")
+    assigned = [person for person, building in people.items() if building == offer.uid]
+    if offer.workers:
+        if assigned or offer.recipe not in STARTS:
+            raise ProtocolError("workers")
+        assigned = [person for person, building in people.items() if building is None][
+            : offer.workers
+        ]
+    if not assigned or (offer.workers and len(assigned) != offer.workers):
+        raise ProtocolError("workers")
+    return assigned
+
+
+def body(offer, people, ts, *, selected_at=None):
     if offer.operation == "collect":
         return (
             b"".join(field(1, location(uid)) for uid in offer.batch)
@@ -44,10 +69,12 @@ def body(offer, people, ts):
         )
     if offer.operation != "produce" or offer.recipe not in FARMS:
         raise ProtocolError("NOT_SUPPORTED")
-    assigned = [uid for uid, building in people.items() if building == offer.uid]
-    if len(assigned) != FARMS[offer.recipe][1]:
-        raise ProtocolError("workers")
-    slot = field(1, location(offer.uid)) + field(2, offer.recipe.encode()) + field(3, ts)
+    assigned = crew(offer, people)
+    slot = (
+        field(1, location(offer.uid))
+        + field(2, offer.recipe.encode())
+        + field(3, selected_at or ts)
+    )
     slot += b"".join(field(4, field(1, w.encode())) for w in assigned) + field(5, b"")
     return field(1, ts) + field(2, slot)
 
@@ -64,6 +91,114 @@ def request_key(operation, target, jobs):
     return hashlib.sha256(repr((operation, target, signature)).encode()).hexdigest()
 
 
+def start_recipe(building):
+    if building.level and building.slots and not building.skin and not building.upgrading:
+        return next((r for r in STARTS if r.partition("_")[2] == building.name), None)
+    return None
+
+
+def active_farm(building, jobs, assigned, now):
+    """Obsada i czas wyłącznie z jednej, spójnej kolejki z bieżącego odczytu."""
+    if (
+        not jobs
+        or not assigned
+        or not building.level
+        or not building.slots
+        or len(jobs) > building.slots
+        or building.skin
+        or building.upgrading
+    ):
+        return None
+    jobs = sorted(jobs, key=lambda p: p.position)
+    first = jobs[0]
+    if (
+        first.recipe not in FARMS
+        or first.recipe.partition("_")[2] != building.name
+        or not first.duration
+        or first.duration > 31536000
+        or not first.start
+        or first.start > math.ceil(now)
+        or not first.end
+        or first.end <= now
+        or any(
+            p.position != i
+            or p.ready is not False
+            or not p.serial
+            or p.recipe != first.recipe
+            or p.duration != first.duration
+            or p.workers != assigned
+            or (i and p.start is not None)
+            for i, p in enumerate(jobs)
+        )
+    ):
+        return None
+    return first.recipe, first.duration, assigned, first.end
+
+
+def farm_profiles(state, by_building, now):
+    """Obserwacje z tego samego miasta, typu i poziomu. Bez pamięci między cyklami."""
+    active = {}
+    samples = defaultdict(set)
+    if state.assignments is None or state.production is None or state.stale:
+        return active, {}
+    for b in state.buildings:
+        jobs = by_building.get(b.uid)
+        if not jobs:
+            continue
+        row = active_farm(b, jobs, state.assignments.get(b.uid), now)
+        if row:
+            active[b.uid] = row
+        recipe = start_recipe(b)
+        if recipe and any(p.recipe == recipe for p in jobs):
+            # Sprzeczne parametry lub mieszana kolejka nie są wzorcem startu.
+            samples[b.name, b.level].add(row[:3] if row else None)
+    templates = {
+        key: next(iter(values))
+        for key, values in samples.items()
+        if len(values) == 1 and None not in values
+    }
+    return active, templates
+
+
+def queue_offers(state, account, building, jobs, active, templates):
+    uid = building.uid
+    if not building.slots or len(jobs) >= building.slots or state.assignments is None:
+        return
+    if jobs:
+        profile = active.get(uid)
+        if not profile:
+            return
+        recipe, duration, people, expires = profile
+        # Tylko zaobserwowane pozycje, bez dokupowania miejsc.
+        if len(jobs) != 2 and not (len(jobs) == 1 and recipe in STARTS):
+            return
+    else:
+        if not account.empty_farms or state.assignments.get(uid) or state.workers is None:
+            return
+        template = templates.get((building.name, building.level))
+        if not template or template[0] != start_recipe(building):
+            return
+        recipe, duration, people = template
+        if state.workers < people:
+            return
+        expires = None
+    target = "food" if jobs else (uid, recipe, state.resources["food"])
+    yield Offer(
+        operation="produce",
+        target="food",
+        uid=uid,
+        recipe=recipe,
+        request_id=request_key("produce", target, jobs),
+        cost={},
+        workers=0 if jobs else people,
+        duration=duration,
+        level=building.level,
+        expires_at=expires,
+        premium=False,
+        purchase=False,
+    )
+
+
 def offers(state, account, now):
     if (
         state.city != "City_Capital"
@@ -73,9 +208,12 @@ def offers(state, account, now):
         return []
     groups = defaultdict(list)
     queues = []
-    buildings = {b.uid: b for b in state.buildings}
-    for uid, jobs in jobs_by_building(state).items():
-        b = buildings[uid]
+    by_building = jobs_by_building(state)
+    active, templates = farm_profiles(state, by_building, now)
+    for b in state.buildings:
+        if b.upgrading:
+            continue
+        jobs = by_building[b.uid]
         for p in jobs:
             target = RECIPES.get(p.recipe)
             if (
@@ -90,35 +228,7 @@ def offers(state, account, now):
                     groups[target].append(p)
             elif p.ready and p.end and p.end <= now:
                 groups[target].append(p)
-        if b.slots != 3 or len(jobs) != 2 or not state.assignments:
-            continue
-        first, second = sorted(jobs, key=lambda p: p.position)
-        if first.recipe not in FARMS or not first.recipe.endswith("_" + b.name):
-            continue
-        duration, count = FARMS[first.recipe]
-        if (
-            (first.position, second.position) != (0, 1)
-            or second.recipe != first.recipe
-            or any(p.ready or not p.serial or p.duration != duration for p in jobs)
-        ):
-            continue
-        if not first.end or first.end <= now or second.start or state.assignments.get(uid) != count:
-            continue
-        queues.append(
-            Offer(
-                operation="produce",
-                target="food",
-                uid=uid,
-                recipe=first.recipe,
-                request_id=request_key("produce", "food", jobs),
-                cost={},
-                workers=0,
-                duration=duration,
-                expires_at=first.end,
-                premium=False,
-                purchase=False,
-            )
-        )
+        queues.extend(queue_offers(state, account, b, jobs, active, templates))
     result = []
     for target, jobs in sorted(groups.items()):
         batch = sorted({p.uid for p in jobs})
@@ -159,10 +269,11 @@ def prepare(data, design, account, now):
     return state.model_copy(update={"offers": planned, "deadlines": deadlines}), people
 
 
-def evidence(raw, offer, state, ts):
+def evidence(raw, offer, state, ts, *, people=None):
     """Odpowiedź bez niezależnej synchronizacji jest tylko dowodem wstępnym."""
     changes = {}
     updates = []
+    pushes = []
     voids = 0
     for name, payload in messages(raw):
         if name == "BuildingDTO":
@@ -173,6 +284,8 @@ def evidence(raw, offer, state, ts):
             changes[uid] = row
         elif name == "InventoryUpdateDTO":
             updates.append(inventory(payload))
+        elif name == "WorkersPush":
+            pushes.append(payload)
         elif name == "VoidResponse":
             voids += 1
         elif name not in ("PoolTaskDTO", "PlayerStatusIndicatorsDTO", "QuestlinesDTO"):
@@ -180,6 +293,18 @@ def evidence(raw, offer, state, ts):
     expected = set(offer.batch or [offer.uid])
     if voids != 1 or set(changes) != expected:
         raise ProtocolError("uncertain")
+    starting = offer.operation == "produce" and offer.workers > 0
+    if len(pushes) != int(starting):
+        raise ProtocolError("uncertain")
+    if starting:
+        if not state.total_workers or state.workers is None or state.workers < offer.workers:
+            raise ProtocolError("workers")
+        targets = {field(1, b.uid.encode()): b.uid for b in state.buildings}
+        roster, _ = worker_rows(Fields(pushes[0]).many(2), targets)
+        expected_roster = dict(people or {})
+        expected_roster.update(dict.fromkeys(crew(offer, people), offer.uid))
+        if roster != expected_roster or len(roster) != state.total_workers:
+            raise ProtocolError("uncertain")
     before = jobs_by_building(state)
     proof = {}
     for uid, row in changes.items():
@@ -210,12 +335,35 @@ def evidence(raw, offer, state, ts):
                     raise ProtocolError("uncertain")
         else:
             added = set(after) - set(previous)
-            if len(added) != 1 or len(after) != 3 or not previous.keys() <= after.keys():
+            if (
+                len(added) != 1
+                or row.number(11) != building.slots
+                or row.number(18) != building.level
+                or len(after) != len(previous) + 1
+                or not building.slots
+                or len(after) > building.slots
+                or starting != (not previous)
+                or not previous.keys() <= after.keys()
+                or 0 in added
+            ):
                 raise ProtocolError("uncertain")
+            for serial, job in previous.items():
+                current = after[serial]
+                if (
+                    current.text(2) != job.recipe
+                    or current.number(6) != job.position
+                    or current.number(14) != job.duration
+                    or current.number(7)
+                    or timestamp(current.one(3, default=b""), ceil=True) != job.start
+                ):
+                    raise ProtocolError("uncertain")
             last = after[added.pop()]
             if (
                 last.text(2) != offer.recipe
-                or last.number(6) != 2
+                or last.number(6) != len(previous)
+                or last.number(7) != 0
+                or (starting and bytes(last.one(3)) != ts)
+                or (not starting and timestamp(last.one(3, default=b"")) is not None)
                 or last.number(14) != offer.duration
             ):
                 raise ProtocolError("uncertain")
@@ -235,8 +383,14 @@ def evidence(raw, offer, state, ts):
         "buildings": proof,
         "balances": updates[0] if updates else {},
         "previous": state.resources,
-        "assigned": (state.assignments or {}).get(offer.uid),
-        "end": offer.expires_at,
+        "assigned": offer.workers or (state.assignments or {}).get(offer.uid),
+        "end": timestamp(ts, ceil=True) if starting else offer.expires_at,
+        "starting": starting,
+        "queue_slots": building.slots if offer.operation == "produce" else None,
+        "total_workers": state.total_workers if starting else None,
+        "queue_order": [p.one(1, 0) for p in sorted(entries, key=lambda x: x.number(6))]
+        if offer.operation == "produce"
+        else None,
     }
 
 
@@ -268,12 +422,30 @@ def verify(offer, proof, state):
         return Receipt(
             operation="collect", request_id=offer.request_id, outcome="confirmed", gained=gained
         )
+    building = next(b for b in state.buildings if b.uid == offer.uid)
+    if (offer.level is not None and building.level != offer.level) or (
+        proof.get("queue_slots") is not None and building.slots != proof["queue_slots"]
+    ):
+        return None
     if (state.assignments or {}).get(offer.uid) != proof["assigned"]:
         return None
-    # Koniec dodanego zlecenia jest prognozą z końca pierwszego i dwóch dalszych odcinków.
+    if proof.get("starting"):
+        if (
+            state.total_workers is None
+            or state.total_workers != proof["total_workers"]
+            or len(jobs[offer.uid]) != 1
+            or jobs[offer.uid][0].start != proof["end"]
+        ):
+            return None
+    if any(p.duration != offer.duration or p.recipe != offer.recipe for p in jobs[offer.uid]):
+        return None
+    if order := proof.get("queue_order"):
+        if sorted((p.position, p.serial) for p in jobs[offer.uid]) != list(enumerate(order)):
+            return None
+    remaining = len(jobs[offer.uid]) if proof.get("starting") else len(jobs[offer.uid]) - 1
     return Receipt(
         operation="produce",
         request_id=offer.request_id,
         outcome="confirmed",
-        end=proof["end"] + 2 * offer.duration,
+        end=proof["end"] + remaining * offer.duration,
     )

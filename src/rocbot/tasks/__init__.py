@@ -6,7 +6,7 @@ from itertools import combinations
 from time import monotonic, time
 
 from rocbot.logging import event
-from rocbot.policies import protected, refusal, reserve_workers
+from rocbot.policies import priority_rank, protected, refusal, reserve_workers
 from rocbot.providers import Pending
 from rocbot.tasks.layout import footprint, improvement
 from rocbot.validation import Temporary, receipt
@@ -19,7 +19,10 @@ class Manager:
     def select(self, a, state):
         candidates = [o for o in state.offers if o.operation in self.operations]
         if self.priority:
-            rank = {v: i for i, v in enumerate(getattr(a, self.priority))}
+            priority = getattr(a, self.priority)
+            if self.priority != "bonus_codes" and priority == ("AUTO",):
+                return candidates
+            rank = {v: i for i, v in enumerate(priority)}
             candidates = sorted(
                 (o for o in candidates if o.target in rank), key=lambda o: rank[o.target]
             )
@@ -48,7 +51,7 @@ class ProductionManager(Manager):
         urgency = a.weights.get(category, 0) * (1 + deficit) / (1 + cost)
         if not output:
             return (urgency, 0, not passive, b.bonus or 0, b.level or 0)
-        hourly = output * 3600 / o.duration * (1 + (b.bonus or 0) / 100)
+        hourly = output * (1 + (b.bonus or 0) / 100) * 3600 / o.duration
         effective = o.workers or (state.assignments or {}).get(o.uid, 0)
         return (
             urgency * hourly / max(1, effective),
@@ -60,27 +63,32 @@ class ProductionManager(Manager):
 
     def select(self, a, state):
         candidates = super().select(a, state)
+        durations = [m * 60 for m in a.production_minutes]
         return sorted(
             (
                 o
                 for o in candidates
                 if a.weights.get(o.target if o.target in ("food", "coins") else "goods", 0)
+                and (not durations or o.duration in durations)
             ),
-            key=lambda o: self.score(a, state, o),
+            key=lambda o: (
+                -(durations.index(o.duration) if durations else 0),
+                self.score(a, state, o),
+            ),
             reverse=True,
         )
 
 
 class ConstructionManager(Manager):
-    operations = ("build", "upgrade")
+    operations = ("build", "upgrade", "finish_upgrade")
     priority = "construction_priority"
 
     def select(self, a, state):
-        rank = {v: i for i, v in enumerate(a.construction_priority)}
-        return sorted(
-            super().select(a, state),
+        done = [o for o in state.offers if o.operation == "finish_upgrade" and a.finish_upgrades]
+        return done + sorted(
+            (o for o in super().select(a, state) if o.operation != "finish_upgrade"),
             key=lambda o: (
-                rank[o.target],
+                priority_rank(a.construction_priority, o.target),
                 -sum(o.output.values()) / o.duration,
                 sum(o.cost.values()),
             ),
@@ -93,8 +101,12 @@ class ResearchManager(Manager):
 
 
 class ArmyManager(Manager):
-    operations = ("train",)
+    operations = ("train", "collect_units")
     priority = "army_priority"
+
+    def select(self, a, state):
+        done = [o for o in state.offers if o.operation == "collect_units" and a.collect_units]
+        return done + [o for o in super().select(a, state) if o.operation == "train"]
 
 
 class CombatManager(Manager):
@@ -114,6 +126,21 @@ class BonusCodeManager(Manager):
     priority = "bonus_codes"
 
 
+class IncidentManager(Manager):
+    def analyze(self, a, state, store, key):
+        usable = (
+            None
+            if state.workers is None
+            else max(0, state.workers - reserve_workers(a, "incident"))
+        )
+        return "observed", dict(
+            incident_count=len(state.incidents) if state.incidents is not None else None,
+            usable=usable,
+            incident_workers=state.incident_workers if state.workers is not None else None,
+            reason="incident_read_only",
+        )
+
+
 class AllianceManager(Manager):
     operations = ("alliance",)
 
@@ -126,13 +153,18 @@ class AllianceManager(Manager):
 
 
 class TradeManager(Manager):
-    operations = ("trade",)
+    operations = ("trade", "collect_sale")
 
     def select(self, a, state):
         stock = state.resources or {}
         needs = protected(a, state)
         candidates = []
+        sales = []
         for o in super().select(a, state):
+            if o.operation == "collect_sale":
+                if a.collect_sales:
+                    sales.append(o)
+                continue
             if not a.trade_limits.get(o.trade_type, 0) or not o.cost or not o.output:
                 continue
             if (o.cost.keys() | o.output.keys()) - a.trade_rates.keys():
@@ -151,7 +183,7 @@ class TradeManager(Manager):
             gain = sum(v * a.trade_rates[k] for k, v in o.output.items())
             if gain >= cost > 0:
                 candidates.append((gain / cost, o))
-        return [o for _, o in sorted(candidates, key=lambda row: row[0], reverse=True)]
+        return sales + [o for _, o in sorted(candidates, key=lambda row: row[0], reverse=True)]
 
 
 class WorkerManager(Manager):
@@ -258,6 +290,7 @@ MANAGERS = {
         CombatManager,
         RewardManager,
         BonusCodeManager,
+        IncidentManager,
         AllianceManager,
         TradeManager,
     )
@@ -317,13 +350,28 @@ async def run_modules(a, key, provider, state, store):
                 result, info = manager.analyze(a, state, store, key)
             event(a, name, "task", result, elapsed=monotonic() - started, **info)
             continue
+        if (
+            manager.priority
+            and not getattr(a, manager.priority)
+            and not (name == "ArmyManager" and a.collect_units)
+            and not (name == "ConstructionManager" and a.finish_upgrades)
+        ):
+            event(
+                a,
+                name,
+                "task",
+                "skipped",
+                reason="missing_codes" if manager.priority == "bonus_codes" else "empty_priority",
+                selection=manager.priority,
+            )
+            continue
         if a.mode != "simulate" and not provider.capabilities.intersection(manager.operations):
             event(
                 a,
                 name,
                 "task",
                 "NOT_SUPPORTED",
-                reason="provider_read_only",
+                reason="daily_read_only" if name == "RewardManager" else "provider_read_only",
                 elapsed=monotonic() - started,
             )
             continue
@@ -361,6 +409,7 @@ async def run_modules(a, key, provider, state, store):
                     missing=missing,
                     available=state.workers,
                     required=o.workers,
+                    reserve=reserve_workers(a, o.operation),
                     target=o.target,
                 )
                 continue
@@ -377,6 +426,7 @@ async def run_modules(a, key, provider, state, store):
                     "simulated" if a.mode == "simulate" else "observed",
                     target=o.target,
                     workers=o.workers,
+                    duration=o.duration,
                     cost=o.cost,
                     quantity=o.quantity,
                 )
@@ -392,6 +442,8 @@ async def run_modules(a, key, provider, state, store):
                 "started",
                 target=o.target,
                 uid=o.uid,
+                duration=o.duration,
+                workers=o.workers,
                 selection=manager.priority or "eligible",
             )
             # Po awarii, przekroczeniu limitu czasu lub błędnym potwierdzeniu zapis czeka na uzgodnienie.

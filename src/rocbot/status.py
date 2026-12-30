@@ -18,8 +18,8 @@ def status(paths):
     def local(value):
         return datetime.fromtimestamp(value, zone).isoformat(timespec="seconds") if value else "-"
 
-    for section in errors:
-        print(f"Sekcja {section} ma błędną konfigurację.")
+    for detail in errors.values():
+        print(detail)
     if not accounts:
         print("Brak aktywnych kont")
         return

@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+from rocbot.har_events import TRACKED, Observations
 from rocbot.models import Snapshot
 from rocbot.providers import production, wire
 from rocbot.validation import ProtocolError
@@ -41,10 +42,36 @@ def normalize(raw, collect):
     raise ProtocolError("incomplete")
 
 
+def describe_queue(request, response, results):
+    """Raportuj obserwowane czasy także dla receptur, których bot nie wysyła."""
+    for raw in wire.Fields(request).many(2):
+        recipe = wire.Fields(raw).text(2, b"")
+        kind = (
+            "wiejska"
+            if "_Farm_Rural_" in recipe
+            else "domowa"
+            if "_Farm_Domestic_" in recipe
+            else None
+        )
+        if not kind:
+            continue
+        durations = {
+            entry.number(14)
+            for name, row in wire.messages(response)
+            if name == "BuildingDTO"
+            for entry in map(wire.Fields, wire.Fields(row).many(6))
+            if entry.text(2, b"") == recipe and entry.number(14)
+        }
+        if len(durations) == 1:
+            duration = durations.pop()
+            period = f"{duration // 60}_min" if duration % 60 == 0 else f"{duration}_s"
+            results[f"farma_{kind}_{period}"] += 1
+
+
 def check(path):
     with path.open(encoding="utf-8-sig") as src:
         entries = json.load(src)["log"]["entries"]
-    account = SimpleNamespace(city="City_Capital", coin_interval=600)
+    account = SimpleNamespace(city="City_Capital", coin_interval=600, empty_farms=True)
     results = Counter()
     state = None
     for entry in entries:
@@ -59,7 +86,17 @@ def check(path):
         ):
             continue
         endpoint = url.path[6:]
+        if endpoint in {
+            "daily-bonus/collect",
+            "incident/spawn",
+            "incident/seen",
+            "incident/solve",
+            "incident/sync",
+            "incident/collect",
+        }:
+            results[endpoint] += 1
         if endpoint == "startup":
+            observations = Observations(results)
             data = read_content(entry)
             state, people = production.prepare(data, None, account, 0)
             city = next(
@@ -86,33 +123,65 @@ def check(path):
             continue
         if state is None:
             continue
-        if endpoint == "trading/slots":
-            results["odczyty_handlu"] += 1
-            results["miejsca_handlowe"] = wire.trade_slots(read_content(entry))
-        if endpoint not in production.PATHS.values():
+        if endpoint not in TRACKED:
             continue
-        collect = endpoint == production.PATHS["collect"]
-        request = req["postData"]["text"].encode("latin1")
-        ts = bytes(wire.Fields(request).one(2 if collect else 1))
         response = read_content(entry)
-        matches = []
-        if collect or len(list(wire.Fields(request).many(2))) == 1:
-            for offer in production.offers(state, account, wire.timestamp(ts)):
-                if endpoint != production.PATHS[offer.operation]:
-                    continue
-                rebuilt = production.body(offer, people, ts)
-                if normalize(request, collect) == normalize(rebuilt, collect):
-                    production.evidence(response, offer, state, ts)
-                    matches.append(offer)
-        if len(matches) == 1:
-            results["odbiory" if collect else "uzupełnienia"] += 1
-        else:
-            results["nieobsługiwane_operacje_produkcji"] += 1
+        request = req.get("postData", {}).get("text", "").encode("latin1")
+        try:
+            observations.observe(endpoint, request, response, state)
+        except ProtocolError, KeyError, ValueError:
+            results["niepełne_dane_operacji"] += 1
+        if endpoint in production.PATHS.values():
+            collect = endpoint == production.PATHS["collect"]
+            ts = bytes(wire.Fields(request).one(2 if collect else 1))
+            if not collect:
+                describe_queue(request, response, results)
+            elif wire.Fields(request).text(4, b"") in {"food", "coins", "iron_pendant"}:
+                results["odbiór_" + wire.Fields(request).text(4)] += 1
+            matches = []
+            if (collect and 4 in wire.Fields(request).items) or (
+                not collect and len(list(wire.Fields(request).many(2))) == 1
+            ):
+                for offer in production.offers(
+                    state, account, wire.timestamp(ts, ceil=not collect)
+                ):
+                    if endpoint != production.PATHS[offer.operation]:
+                        continue
+                    selected = (
+                        wire.Fields(wire.Fields(request).one(2)).one(3) if offer.workers else None
+                    )
+                    rebuilt = production.body(
+                        offer, people, ts, selected_at=bytes(selected) if selected else None
+                    )
+                    try:
+                        if normalize(request, collect) == normalize(rebuilt, collect):
+                            production.evidence(response, offer, state, ts, people=people)
+                            matches.append(offer)
+                    except ProtocolError:
+                        continue
+            if len(matches) == 1:
+                action = (
+                    "odbiory"
+                    if collect
+                    else "starty_farm"
+                    if matches[0].workers
+                    else "uzupełnienia"
+                )
+                results[action] += 1
+            else:
+                results["poza_odbiorem_zasobów_i_zleceniami_farm"] += 1
         # Przejście do następnego stanu z przyrostowych odpowiedzi HAR.
-        for name, raw in wire.messages(response):
+        parts = wire.messages(response)
+        if not any(
+            n in {"BuildingDTO", "InventoryUpdateDTO", "InventoryDTO", "WorkersPush"}
+            for n, _ in parts
+        ):
+            continue
+        for name, raw in parts:
             if name == "BuildingDTO":
                 buildings[bytes(wire.Fields(raw).one(1))] = raw
-            elif name == "InventoryUpdateDTO":
+            elif name in {"InventoryDTO", "InventoryUpdateDTO"}:
+                # sync-resources zwraca jedynie wybrane salda.
                 balances.update(wire.inventory(raw))
             elif name == "WorkersPush":
                 city.items[5] = wire.Fields(raw).items[2]

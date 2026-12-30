@@ -39,8 +39,8 @@ class Runner:
                     raise Pause("login_limit")
                 data = await self.provider.sync()
                 state = snapshot(data, a)
-                snapshot_events(a, state)
-                self.store.save(self.key, state)
+                previous = self.store.save(self.key, state)
+                snapshot_events(a, state, previous)
                 event(
                     a,
                     "accounts",

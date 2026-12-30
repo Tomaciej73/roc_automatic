@@ -3,6 +3,19 @@
 from rocbot.models import Offer, Snapshot
 
 
+def farm_yield(account, building, seconds):
+    """Wartość orientacyjna z konfiguracji. Nie służy do rozliczania zbiorów."""
+    if not seconds or seconds % 60 or "_Farm_Rural_" not in building.name:
+        return None
+    return account.farm_yields.get(building.level, {}).get(seconds // 60)
+
+
+def priority_rank(priority, target):
+    if priority == ("AUTO",):
+        return 0
+    return priority.index(target) if target in priority else None
+
+
 def reserve_workers(a, operation):
     return (
         a.worker_reserve
@@ -23,12 +36,12 @@ def protected(a, state):
             o
             for o in state.offers
             if o.operation in operations
-            and o.target in priority
+            and priority_rank(priority, o.target) is not None
             and not o.premium
             and not o.purchase
         ]
         if options:
-            planned = min(options, key=lambda o: priority.index(o.target))
+            planned = min(options, key=lambda o: priority_rank(priority, o.target))
             for key, amount in planned.cost.items():
                 result[key] = result.get(key, 0) + amount
     return result
@@ -69,7 +82,14 @@ def refusal(a, s: Snapshot, o: Offer, now):
         return "incomplete"
     if (o.available_at and o.available_at > now) or (o.expires_at and o.expires_at <= now):
         return "expired_offer"
-    if o.operation in ("bonus", "collect", "reward") and (o.workers or any(o.cost.values())):
+    if o.operation in (
+        "bonus",
+        "collect",
+        "reward",
+        "collect_units",
+        "collect_sale",
+        "finish_upgrade",
+    ) and (o.workers or any(o.cost.values())):
         return "not_free"
     if o.workers and (s.workers is None or s.workers < o.workers + reserve_workers(a, o.operation)):
         return "workers"
@@ -109,6 +129,12 @@ def refusal(a, s: Snapshot, o: Offer, now):
     ):
         return "requirements"
     if o.operation in ("produce", "collect"):
+        if (
+            o.operation == "produce"
+            and a.production_minutes
+            and o.duration not in {minutes * 60 for minutes in a.production_minutes}
+        ):
+            return "requirements"
         if s.production is None:
             return "production_unknown"
         for uid in o.batch or [o.uid]:

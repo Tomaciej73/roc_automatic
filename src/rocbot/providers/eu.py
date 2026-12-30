@@ -12,12 +12,17 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt,
 
 from rocbot.logging import event, mask
 from rocbot.policies import refusal
-from rocbot.providers import Pending, production, wire
+from rocbot.providers import Pending, collections, production, wire
 from rocbot.validation import Pause, ProtocolError, SessionExpired, Temporary
 
 PORTAL = "https://eu-play.riseofcultures.com"
 GAME = "https://eu0.riseofcultures.com"
 _DESIGN_LOCK = asyncio.Lock()
+OPERATIONS = {
+    "collect": ("ResourceCollector", production.PATHS["collect"]),
+    "produce": ("ProductionManager", production.PATHS["produce"]),
+    **collections.OPERATIONS,
+}
 READS = frozenset({"startup", "city", "gamedesign", "trading/slots"})
 # Metadane z client.py. Dodatkowa weryfikacja przerywa logowanie.
 UA = (
@@ -73,9 +78,10 @@ class ReadOnly:
         self.session = None
         self.ready = False
         self.design = None
-        self.design_checked = False
+        self.current = None
+        self.people = None
+        self.book = None
         self.previous = 0
-        self.full_sync = True
         self.last_full = 0
         mask(account.username)
         for code in account.bonus_codes:
@@ -291,17 +297,102 @@ class ReadOnly:
         self.session = None
         self.ready = False
         self.design = None
-        self.design_checked = False
-        self.full_sync = True
+        self.current = None
+        self.people = None
         self.last_full = 0
+        self.book = None
         self.http.cookies.clear()
 
     def parse(self, data):
         return wire.startup(data, self.account.city, self.design)
 
+    async def _catalog(self):
+        # Katalog zależy od sesji i wersji. Po zmianie poziomu dane budynku
+        # pochodzą z bieżącego CityDTO, dobieramy definicję po aktualnej nazwie.
+        self.design = None
+        async with _DESIGN_LOCK:
+            try:
+                raw = await self._read("gamedesign")
+            except Pause as exc:
+                if str(exc) != "read_declined":
+                    raise
+                raw = b""
+            try:
+                self.design = await asyncio.to_thread(wire.definitions, raw)
+            except ProtocolError, ValueError:
+                event(
+                    self.account,
+                    "validation",
+                    "gamedesign",
+                    "skipped",
+                    level="WARNING",
+                    reason="missing_building_definitions",
+                )
+            else:
+                catalog = None
+                if self.account.debug:
+                    from rocbot.catalog import sample
+
+                    try:
+                        catalog = await asyncio.to_thread(sample, raw)
+                    except ProtocolError, ValueError:
+                        pass
+                event(
+                    self.account,
+                    "validation",
+                    "gamedesign",
+                    "BuildingDefinitionDTO",
+                    catalog=catalog,
+                    level="DEBUG",
+                    response_bytes=len(raw),
+                    count=len(self.design),
+                )
+
+    async def _trade_slots(self):
+        try:
+            raw = await self._read("trading/slots")
+        except Pause as exc:
+            if str(exc) != "read_declined":
+                raise
+        else:
+            try:
+                slots = wire.trade_slots(raw)
+            except ProtocolError:
+                pass
+            else:
+                event(
+                    self.account,
+                    "validation",
+                    "trading/slots",
+                    "validated",
+                    level="DEBUG",
+                    count=slots,
+                )
+                try:
+                    self.book = collections.slots(raw)
+                except ProtocolError, UnicodeDecodeError:
+                    # Sama liczba miejsc nie jest dowodem zakończonej sprzedaży.
+                    self.book = None
+                return slots
+        event(
+            self.account,
+            "validation",
+            "trading/slots",
+            "skipped",
+            level="WARNING",
+            reason="trade_slots_unknown",
+        )
+        return None
+
     async def sync(self):
+        # Nie pozostawiaj aktywnych ofert ani obsady po nieudanym odczycie.
+        self.current = None
+        self.people = None
+        self.last_full = 0
+        self.book = None
         try:
             if self.session is None:
+                self._reset()
                 event(self.account, "accounts", "login", "started")
                 started = time.monotonic()
                 try:
@@ -334,83 +425,58 @@ class ReadOnly:
                     client_version=self.version,
                     server=urlsplit(self.server).hostname,
                 )
-            if (
-                not self.ready
-                or self.full_sync
-                or time.monotonic() - self.last_full >= self.account.sync_interval
+            # Pełny odczyt przy każdym cyklu, również po wcześniejszym braku miasta.
+            data = await self._read("startup")
+            parts = wire.messages(data)
+            read_at = time.monotonic()
+            has_city = any(
+                n == "CityDTO"
+                and any(
+                    bytes(v) == self.account.city.encode()
+                    for k in (3, 2)
+                    for v in wire.Fields(raw).many(k)
+                )
+                for n, raw in parts
+            )
+            event(
+                self.account,
+                "validation",
+                "startup",
+                "Any",
+                level="DEBUG",
+                response_bytes=len(data),
+                messages=len(parts),
+                types=len({n for n, _ in parts}),
+            )
+            if isinstance(self, Verified) and not has_city:
+                raise ProtocolError("incomplete")
+            if not self.ready:
+                await self._catalog()
+            slots = None
+            if self.version == production.VERSION and (
+                not self.ready or "TradeManager" in self.account.modules
             ):
-                data = await self._read("startup")
-                parts = wire.messages(data)
-                self.last_full = time.monotonic()
-                self.full_sync = any(
-                    n == "CityDTO"
-                    and any(
-                        bytes(v) == self.account.city.encode()
-                        for k in (3, 2)
-                        for v in wire.Fields(raw).many(k)
-                    )
-                    for n, raw in parts
-                )
-                event(
-                    self.account,
-                    "validation",
-                    "startup",
-                    "Any",
-                    level="DEBUG",
-                    response_bytes=len(data),
-                    messages=len(parts),
-                    types=len({name for name, _ in parts}),
-                )
-                if not self.design_checked and "CityOptimizer" in self.account.modules:
-                    async with _DESIGN_LOCK:
-                        design_data = await self._read("gamedesign")
-                        try:
-                            self.design = await asyncio.to_thread(wire.definitions, design_data)
-                        except ProtocolError, ValueError:
-                            event(
-                                self.account,
-                                "CityOptimizer",
-                                "gamedesign",
-                                "skipped",
-                                level="WARNING",
-                                reason="missing_building_definitions",
-                            )
-                        else:
-                            event(
-                                self.account,
-                                "validation",
-                                "gamedesign",
-                                "BuildingDefinitionDTO",
-                                level="DEBUG",
-                                response_bytes=len(design_data),
-                                count=len(self.design),
-                            )
-                        self.design_checked = True
-                self.ready = True
-                if self.full_sync:
-                    result = self.parse(data)
-                    if (
-                        "TradeManager" in self.account.modules
-                        and self.version == production.VERSION
-                    ):
-                        slots = wire.trade_slots(await self._read("trading/slots"))
-                        event(
-                            self.account,
-                            "validation",
-                            "trading/slots",
-                            "validated",
-                            level="DEBUG",
-                            count=slots,
-                        )
-                        if isinstance(result, dict):
-                            result["trade_slots"] = slots
-                        else:
-                            result = result.model_copy(update={"trade_slots": slots})
-                    return result
-                if isinstance(self, Verified):
-                    raise ProtocolError("incomplete")
-            result = wire.city_state(await self._read("city"), self.account.city, self.design)
-            event(self.account, "validation", "city", "CityDTO", level="DEBUG")
+                slots = await self._trade_slots()
+            if has_city:
+                result = self.parse(data)
+            else:
+                # Oddzielna odpowiedź miasta nie daje prawa do zapisu.
+                city = await self._read("city")
+                result = wire.startup(data, self.account.city, self.design, fallback_city=city)
+                event(self.account, "validation", "city", "CityDTO", level="DEBUG")
+            self.ready = True
+            if has_city:
+                self.last_full = read_at
+            if slots is not None:
+                summary = self.book.summary() if self.book else {"trade_slots": slots}
+                if isinstance(result, dict):
+                    result.update(summary)
+                else:
+                    result = result.model_copy(update=summary)
+            if isinstance(self, Verified):
+                extra = list(collections.offers(result, self.account, self.book, time.time()))
+                result = result.model_copy(update={"offers": result.offers + extra})
+                self.current = result
             return result
         except SessionExpired:
             self._reset()
@@ -431,19 +497,18 @@ class ReadOnly:
         return None
 
     async def close(self):
-        self.session = None
+        self._reset()
         await self.http.aclose()
 
 
 class Verified(ReadOnly):
     """Obsługuje wyłącznie oferty utworzone z ostatniego pełnego odczytu."""
 
-    capabilities = frozenset(production.PATHS)
-    current = None
-    people = None
+    capabilities = frozenset(OPERATIONS)
 
     def parse(self, data):
         self.current = None
+        self.people = None
         if self.version != production.VERSION or self.account.city != "City_Capital":
             raise Pause("version")
         state, self.people = production.prepare(data, self.design, self.account, time.time())
@@ -460,8 +525,7 @@ class Verified(ReadOnly):
             or offer not in state.offers
             or self.version != production.VERSION
             or offer.operation not in self.capabilities
-            or {"collect": "ResourceCollector", "produce": "ProductionManager"}[offer.operation]
-            not in self.account.modules
+            or OPERATIONS[offer.operation][0] not in self.account.modules
         ):
             raise Pause("NOT_SUPPORTED")
         self.current = None
@@ -469,27 +533,42 @@ class Verified(ReadOnly):
         if delay > 0:
             await asyncio.sleep(delay)
         now = time.time()
+        extra = offer.operation in collections.OPERATIONS
+        fresh = (
+            collections.offers(state, self.account, self.book, now)
+            if extra
+            else production.offers(state, self.account, now)
+        )
         if (
             time.monotonic() - self.last_full > self.account.sync_interval
-            or offer not in production.offers(state, self.account, now)
+            or offer not in fresh
             or refusal(self.account, state, offer, now)
         ):
             return dict(request_id=offer.request_id, operation=offer.operation, outcome="rejected")
+        selected_at = production.stamp() if offer.workers else None
         ts = production.stamp()
         headers = self._headers()
         headers["x-request-id"] = str(uuid.uuid4())
         reply = await self._request(
             offer.operation,
             "POST",
-            self.server + "/game/" + production.PATHS[offer.operation],
+            self.server + "/game/" + OPERATIONS[offer.operation][1],
             headers=headers,
-            content=production.body(offer, self.people, ts),
+            content=collections.body(offer, ts, self.book)
+            if extra
+            else production.body(offer, self.people, ts, selected_at=selected_at),
         )
-        return Pending(production.evidence(reply.content, offer, state, ts))
+        if extra:
+            return Pending(
+                collections.evidence(reply.content, offer, state, self.book, self.people)
+            )
+        return Pending(production.evidence(reply.content, offer, state, ts, people=self.people))
 
     async def reconcile(self, request_id, *, offer=None, proof=None):
         if not offer or offer.request_id != request_id or proof is None or self.current is None:
             return None
+        if offer.operation in collections.OPERATIONS:
+            return collections.verify(offer, proof, self.current, self.book)
         return production.verify(offer, proof, self.current)
 
 

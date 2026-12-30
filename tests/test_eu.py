@@ -125,7 +125,8 @@ async def test_readonly(account):
         with pytest.raises(Pause, match="NOT_SUPPORTED"):
             await method("other")
     await client.close()
-    assert calls.count("/api/login") == 1 and len(ids) == 4
+    assert calls.count("/api/login") == 1 and len(ids) == 5
+    assert calls.count("/game/startup") == 2
 
 
 @pytest.mark.usefixtures("instant")

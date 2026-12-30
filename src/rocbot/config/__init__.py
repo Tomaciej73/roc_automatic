@@ -2,7 +2,9 @@
 
 import json
 import os
+import re
 from configparser import ConfigParser, Error
+from difflib import get_close_matches
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -27,6 +29,18 @@ ALIAS = Annotated[
 ]
 KEYS = {label: key for key, label in pl.OPTIONS.items()}
 MODULE_NAMES = {label: key for key, label in pl.MODULES.items()}
+SWITCHES = {"moduł_" + name.replace(" ", "_"): key for name, key in MODULE_NAMES.items()}
+SWITCHES.update(
+    {"walki": "CombatManager", "bonusy": "BonusCodeManager", "incydenty": "IncidentManager"}
+)
+KEYS["zakupy"] = "allow_purchases"
+PRIORITIES = {
+    "ProductionManager": "production_priority",
+    "ConstructionManager": "construction_priority",
+    "ResearchManager": "research_priority",
+    "ArmyManager": "army_priority",
+    "CombatManager": "battle_priority",
+}
 CITY_NAMES = {label.casefold(): key for key, label in pl.CITIES.items()}
 
 
@@ -34,18 +48,71 @@ class Issue(ValueError):
     """Wyłącznie stałe opisy błędów, bez treści otrzymanych od użytkownika."""
 
 
+class OptionIssue(Issue):
+    def __init__(self, key, message):
+        self.key = key
+        super().__init__(message)
+
+
+class ConfigError(Error):
+    """Oczyszczony opis błędu całego pliku."""
+
+
+def module_list(raw):
+    if raw.casefold() in {"all", "wszystkie"}:
+        return MODULES
+    result = []
+    for pos, entry in enumerate(raw.split(",") if raw else (), 1):
+        label = " ".join(entry.split())
+        name = MODULE_NAMES.get(label.casefold(), label)
+        if name not in MODULES:
+            suggestion = get_close_matches(label.casefold(), MODULE_NAMES, n=1, cutoff=0.65)
+            error = f"nieznany moduł na pozycji {pos}"
+            if not label:
+                error = f"pusta nazwa modułu na pozycji {pos}"
+            elif label.casefold() in {"all", "wszystkie"}:
+                error = "wpisz ALL samodzielnie albo podaj listę nazw"
+            elif re.fullmatch(r"[a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ _-]{1,40}", label):
+                error += f" „{label}”"
+            if suggestion:
+                error += f". Użyj „{suggestion[0]}”"
+            raise OptionIssue("modules", error)
+        if name in result:
+            raise OptionIssue("modules", f"powtórzona pozycja {pos} „{pl.MODULES[name]}”")
+        result.append(name)
+    return tuple(result)
+
+
 def options(section):
     values = {}
+    switches = {}
     for key, value in section.items():
+        if key in SWITCHES:
+            module = SWITCHES[key]
+            if module in switches:
+                raise OptionIssue(key, "powtórzony przełącznik modułu")
+            if value.casefold() not in {"tak", "nie"}:
+                raise OptionIssue(key, "wpisz TAK lub NIE")
+            switches[module] = value.casefold() == "tak"
+            continue
+        original = key
         key = KEYS.get(key, key)
         if key in values:
-            raise Issue("powtórzono ustawienie w dwóch językach")
-        if key in {"debug", "enabled", "allow_gems", "allow_purchases", "rewards"}:
+            raise OptionIssue(original, "powtórzono ustawienie w dwóch językach")
+        if key in {
+            "debug",
+            "enabled",
+            "allow_gems",
+            "allow_purchases",
+            "rewards",
+            "empty_farms",
+            "finish_upgrades",
+            "collect_units",
+            "collect_sales",
+        }:
             value = {"tak": True, "nie": False}.get(value.casefold(), value)
-        elif key == "modules" and value:
-            value = tuple(
-                MODULE_NAMES.get(v.strip().casefold(), v.strip()) for v in value.split(",")
-            )
+        elif key == "modules":
+            value = module_list(value)
         elif key == "city":
             value = CITY_NAMES.get(value.casefold(), value)
         elif key == "provider" and value.casefold() == "eu_tylko_odczyt":
@@ -57,6 +124,19 @@ def options(section):
                 value.casefold(), value
             )
         values[key] = value
+    if switches:
+        modules = list(values.get("modules", ()))
+        for module, enabled in switches.items():
+            if enabled:
+                if module not in modules:
+                    modules.append(module)
+                if module in PRIORITIES:
+                    values.setdefault(PRIORITIES[module], "AUTO")
+                if module == "RewardManager":
+                    values.setdefault("rewards", True)
+            elif module in modules:
+                modules.remove(module)
+        values["modules"] = tuple(modules)
     return values
 
 
@@ -110,6 +190,13 @@ class Account(Settings):
     city: CityName = "City_Capital"
     modules: tuple[ID, ...] = ("StatisticsManager",)
     production_priority: tuple[ID, ...] = ()
+    empty_farms: bool = False
+    collect_sales: bool = False
+    collect_units: bool = False
+    finish_upgrades: bool = False
+    production_minutes: tuple[Annotated[int, Field(ge=1, le=525600)], ...] = ()
+    # Poziom gospodarstwa wiejskiego -> minuty -> orientacyjny plon z ustawień.
+    farm_yields: dict[Annotated[int, Field(gt=0)], dict[Annotated[int, Field(gt=0)], Amount]] = {}
     worker_reserve: int = Field(0, ge=0, le=1000000)
     construction_priority: tuple[ID, ...] = ()
     research_priority: tuple[ID, ...] = ()
@@ -129,6 +216,7 @@ class Account(Settings):
     @field_validator(
         "modules",
         "production_priority",
+        "production_minutes",
         "construction_priority",
         "research_priority",
         "army_priority",
@@ -137,7 +225,13 @@ class Account(Settings):
         mode="before",
     )
     @classmethod
-    def list_value(cls, value):
+    def list_value(cls, value, info):
+        if (
+            info.field_name in PRIORITIES.values()
+            and isinstance(value, str)
+            and value.casefold() == "auto"
+        ):
+            return ("AUTO",)
         items = (
             tuple(x.strip() for x in value.split(","))
             if isinstance(value, str) and value
@@ -145,10 +239,17 @@ class Account(Settings):
         )
         if len(set(items)) != len(items):
             raise Issue("powtórzona pozycja na liście")
+        if (
+            info.field_name in PRIORITIES.values()
+            and any(str(x).casefold() == "auto" for x in items)
+            and items != ("AUTO",)
+        ):
+            raise Issue("wpisz AUTO samodzielnie albo podaj listę celów")
         return items
 
     @field_validator(
         "spending",
+        "farm_yields",
         "weights",
         "reserves",
         "goals",
@@ -166,11 +267,14 @@ class Account(Settings):
     @model_validator(mode="after")
     def safe(self) -> Self:
         if self.mode != "simulate" and (self.allow_gems or self.allow_purchases):
-            raise Issue("zakupy i wydawanie klejnotów są zabronione")
+            raise OptionIssue(
+                "allow_gems" if self.allow_gems else "allow_purchases",
+                "zakupy i wydawanie klejnotów są zabronione poza symulacją",
+            )
         if not sum(self.weights.values()):
-            raise Issue("co najmniej jedna waga musi być dodatnia")
+            raise OptionIssue("weights", "co najmniej jedna waga musi być dodatnia")
         if self.mode == "execute" and self.provider != "eu_verified":
-            raise Issue("wykonanie wymaga dostawcy eu_potwierdzone")
+            raise OptionIssue("provider", "wykonanie wymaga dostawcy eu_potwierdzone")
         if set(self.modules) - set(MODULES):
             raise Issue("nieznany moduł")
         if self.enabled and (
@@ -178,7 +282,10 @@ class Account(Settings):
             or not self.username.isprintable()
             or not self.username.strip()
         ):
-            raise Issue("uzupełnij użytkownika i świat gry")
+            raise OptionIssue(
+                "world" if self.world in {"CHANGE_ME", "UZUPELNIJ", "UZUPEŁNIJ"} else "username",
+                "uzupełnij użytkownika i świat gry",
+            )
         return self
 
 
@@ -219,8 +326,16 @@ VALIDATION = {
 
 
 def validation_details(exc: Exception) -> str:
-    if isinstance(exc, Issue):
+    if isinstance(exc, Issue | ConfigError):
         return str(exc)
+    if isinstance(exc, Error):
+        line = getattr(exc, "lineno", None)
+        if not line and getattr(exc, "errors", None):
+            line = exc.errors[0][0]
+        where = f"ACC.ini:{line}" if line else "ACC.ini"
+        key = getattr(exc, "option", None)
+        name = f" {key}" if key in KEYS or key in SWITCHES else ""
+        return f"{where}{name} — {pl.error_name(type(exc).__name__)}"
     if not isinstance(exc, ValidationError):
         return pl.error_name(type(exc).__name__)
     details = []
@@ -240,10 +355,49 @@ def validation_details(exc: Exception) -> str:
     return ", ".join(details)
 
 
+def option_lines(text):
+    """Numery fizycznych wierszy INI. Nie zachowuj wartości ani komentarzy."""
+    lines = {}
+    section = None
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith((";", "#")):
+            continue
+        if header := ConfigParser.SECTCRE.match(line):
+            section = header["header"]
+            lines[section] = {None: number}
+        elif section and "=" in line:
+            key = line.partition("=")[0].strip().lower()
+            lines[section][key] = number
+            lines[section][KEYS.get(key, key)] = number
+    return lines
+
+
+def config_detail(section, lines, exc):
+    positions = lines.get(section, {})
+    key = getattr(exc, "key", None)
+    if isinstance(exc, ValidationError):
+        first = exc.errors(include_input=False, include_url=False)[0]
+        cause = first.get("ctx", {}).get("error")
+        key = first["loc"][0] if first["loc"] else getattr(cause, "key", None)
+    label = section if re.fullmatch(r"[\w.:-]{1,140}", section) else "sekcja konta"
+    line = positions.get(key, positions.get(None, "?"))
+    name = pl.OPTIONS.get(key, key if key in SWITCHES or key in KEYS else None)
+    detail = validation_details(exc)
+    if name and not detail.startswith(name):
+        detail = f"{name} — {detail}"
+    if isinstance(key, str) and key.startswith("moduł_") and key not in SWITCHES:
+        hint = get_close_matches(key, SWITCHES, n=1, cutoff=0.75)
+        if hint:
+            detail += f". Sprawdź „{hint[0]}”"
+    return f"ACC.ini:{line} [{label}] {detail}"
+
+
 def read_config(file: Path):
     ini = ConfigParser(interpolation=None, delimiters=("=",))
-    with file.open(encoding="utf-8-sig") as src:
-        ini.read_file(src)
+    text = file.read_text(encoding="utf-8-sig")
+    ini.read_string(text, source="ACC.ini")
+    lines = option_lines(text)
     global_sections = [s for s in ini.sections() if s in ("ogólne", "global")]
     if (
         ini.defaults()
@@ -253,8 +407,13 @@ def read_config(file: Path):
             for s in ini.sections()
         )
     ):
-        raise Error("Nieznana lub powtórzona sekcja")
-    base = Settings.model_validate(options(ini[global_sections[0]]) if global_sections else {})
+        raise ConfigError(
+            "ACC.ini — nieznana lub powtórzona sekcja. Użyj [ogólne] i [konto:nazwa]."
+        )
+    try:
+        base = Settings.model_validate(options(ini[global_sections[0]]) if global_sections else {})
+    except ValueError as exc:
+        raise ConfigError(config_detail(global_sections[0], lines, exc)) from None
     accounts = []
     errors = {}
     seen = set()
@@ -275,14 +434,14 @@ def read_config(file: Path):
             if account.enabled:
                 key = account.username.casefold()
                 if key in seen:
-                    raise Issue("ten użytkownik ma już włączone konto")
+                    raise OptionIssue("username", "ten użytkownik ma już włączone konto")
                 if account.display_name.casefold() in displays:
-                    raise Issue("powtórzony alias logów")
+                    raise OptionIssue("log_alias", "powtórzony alias logów")
                 displays.add(account.display_name.casefold())
                 seen.add(key)
                 accounts.append(account)
         except ValueError as exc:
-            errors[index] = validation_details(exc)
+            errors[index] = config_detail(section, lines, exc)
     return base, accounts, errors
 
 

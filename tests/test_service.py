@@ -175,6 +175,25 @@ def test_process_restart_signal_and_health(tmp_path):
     assert (tmp_path / "roc.log").read_text().count("wynik=zatrzymano") == 2
 
 
+@pytest.mark.parametrize("line", ["moduły = produkcjaa", "moduły = ALL"])
+async def test_all_profiles_invalid_never_signals_healthy(tmp_path, monkeypatch, line):
+    monkeypatch.setenv("ROC_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ROC_CONFIG", str(tmp_path / "ini"))
+    monkeypatch.setenv("ROC_SECRETS", str(tmp_path / "keys"))
+    (tmp_path / "ini").write_text(ini() + line)
+    (tmp_path / "keys").write_text("{}")
+    (tmp_path / "alive").touch()
+
+    class StopAfterFirstCheck(asyncio.Event):
+        async def wait(self):
+            assert not healthy(tmp_path)
+            self.set()
+
+    stop = StopAfterFirstCheck()
+    await serve(stop)
+    assert stop.is_set() and not (tmp_path / "alive").exists()
+
+
 async def test_schedule_and_recovery(tmp_path, monkeypatch, provider):
     monkeypatch.setenv("ROC_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ROC_CONFIG", str(tmp_path / "ini"))

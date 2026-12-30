@@ -1,10 +1,16 @@
-# RoCBot 0.3.1
+# RoCBot 0.5.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
 **Domyślnie wszystkie konta są wyłączone.** Po włączeniu konto loguje się również w trybie obserwacji i symulacji. Może to zakończyć sesję telefonu. Używaj usługi wyłącznie w zakresie posiadanej zgody. Nie kopiuj tokenów z HAR.
 
-Dostawca EU obsługuje odczyt. Wersja klienta 1.153.0 ma dodatkowy adapter do wybranych odbiorów i uzupełniania czynnych kolejek farm w stolicy. Zakres sprawdzono na lokalnym HAR i przez HTTPX MockTransport. Nie przeprowadzono testów na żywym koncie ani ciągłego testu pracy na VPS. Zobacz [kontrakt z mapą pól i brakującymi danymi](docs/contract.md), [historię zmian](CHANGELOG.md) oraz [listę dalszych prac](.ai/todo.md).
+Dostawca EU odczytuje stan miasta. W stolicy na kliencie 1.153.0 może też odbierać wybrane zasoby, uzupełniać kolejki i uruchomić potwierdzony wariant pustej farmy domowej. Od wersji 0.5.0 osobne ustawienia pozwalają odebrać zapłatę za zaakceptowaną sprzedaż, gotowe oddziały oraz ukończone ulepszenie koszar piechoty. Logi z VPS potwierdzają odczyt w wersji 0.3.1. Zapisy sprawdzono lokalnie na HAR i przez HTTPX MockTransport. Zobacz [kontrakt z mapą pól i brakującymi danymi](docs/contract.md), [historię zmian](CHANGELOG.md) oraz [listę dalszych prac](.ai/todo.md).
+
+## Co odświeża bot
+
+Po każdym logowaniu bot pobiera stan konta, katalog budynków, a na obsługiwanej wersji klienta także liczbę miejsc handlowych. Dzieje się to również przy wyłączonych modułach. Nie trzeba ustawiać `moduły = ALL`. Ta opcja włącza zadania i w trybie wykonania może zezwolić na zmiany w grze.
+
+Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne salda, stan pracowników, przydziały, budynki, ich poziomy, skórki, kulturę, pojemność i wpisy kolejek, czasy produkcji, badania, zadania oraz incydenty. Katalog budynków obowiązuje w obrębie sesji. Po zmianie budynku stosowana jest definicja odpowiadająca jego aktualnej nazwie. Brak danych nie jest uzupełniany na potrzeby decyzji ze starej sesji. Przy włączonej diagnostyce log pokazuje m.in. zmianę liczby pracowników i liczbę budynków ze zmianą poziomu.
 
 ## Możliwości modułów
 
@@ -14,13 +20,14 @@ Dostawca EU obsługuje odczyt. Wersja klienta 1.153.0 ma dodatkowy adapter do wy
 | statystyki | Salda, liczba budynków, wielkość kolejki i statystyki zweryfikowanych przyrostów za 1 h, 24 h i łącznie | Wyniki walk z potwierdzeń syntetycznych |
 | pracownicy | Liczba wolnych i zajętych, przydziały i prognozy zwolnienia | Rezerwa i rozdzielenie dostępnych pracowników na oferty |
 | zbieranie zasobów | Wybrane domy, farmy i iron_pendant, bez ratusza i specjalnych produkcji | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
-| produkcja | Uzupełnienie trzeciego miejsca dwóch receptur pracujących farm z tymi samymi pracownikami | Ranking według wag, kosztów, zapasów, premii i wydajności, jeśli oferta podaje uzysk |
-| budowa i ulepszenia | Odczyt budynków i ekspansji | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
+| produkcja | Znana receptura farmy domowej od pustej kolejki do trzeciej pozycji, wiejskiej z 2 do 3. Czas, obsada i pojemność z aktualnego odczytu | Ranking według czasu, wag, kosztów i wydajności. Plony z konfiguracji są orientacyjne |
+| incydenty | Zdarzenia własnego miasta, przydzieleni pracownicy i wolna załoga po rezerwie | Brak przydziału i rozwiązywania |
+| budowa i ulepszenia | Odczyt budynków, ekspansji i terminów oraz opcjonalny odbiór ukończonego ulepszenia koszar piechoty | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
 | badania | Kody stanów i wkłady | Wybór propozycji i rezerwy |
-| szkolenie wojska | Typy oddziałów i pole liczbowe DTO | Limity i uzupełnianie według stanu i szkolenia |
+| szkolenie wojska | Kolejki koszar, obsada i opcjonalny odbiór gotowych oddziałów | Limity i uzupełnianie według stanu i szkolenia |
 | bitwy | Regiony kampanii, dowódcy i wybrane terminy | Sprawdzanie prób, dowódcy i limitu strat dla czterech rodzajów walk |
 | sojusz | Typ miasta i lista produkcji | Limity wkładu oraz wybór oferty |
-| handel | Odczyt liczby miejsc handlowych | Wycena nadwyżek i deficytów, limity ofert |
+| handel | Wolne miejsca, zakończone sprzedaże i opcjonalny odbiór zapłaty | Wycena nadwyżek i deficytów, limity ofert |
 | nagrody | Stan zadań i codziennego bonusu | Filtr darmowych propozycji i termin ważności |
 | kody bonusowe | Brak zapisu EU | Lista użytkownika, historia, odrzucanie powtórzeń i kodów wygasłych |
 | optymalizacja miasta | Lokalne wskazówki po polsku, jeśli są dostępne definicje | Ruch, obrót, zamiana, zasięg statyczny, progi premii i ochrona wybranych pól. Bez zmian w grze |
@@ -38,7 +45,24 @@ docker compose ps
 docker compose logs --tail 100 roc
 ```
 
-Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy każdym `up`. Warstwy mogą pochodzić z pamięci podręcznej. Nazwa `rocbot:${ROC_VERSION}` to lokalny tag. Budowanie może wymagać pobrania obrazu bazowego Pythona i zależności. Samo `docker compose build` buduje obraz bez uruchamiania usługi. Skrypt init.d nadal korzysta z przygotowanego obrazu z opcjami `--no-build --pull never`.
+Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy każdym `up`. Warstwy mogą pochodzić z pamięci podręcznej. Nazwa `rocbot:${ROC_VERSION}` to lokalny tag. Budowanie może wymagać pobrania obrazu bazowego Pythona i zależności. Samo `docker compose build` buduje obraz bez uruchamiania usługi.
+
+### Aktualizacja w istniejącym klonie z init.d
+
+Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem 0.5.0 sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
+
+```bash
+cd /opt/roc_automatic
+git pull --ff-only
+sed -i "s/^ROC_VERSION=.*/ROC_VERSION=$(cat VERSION)/" .env
+/etc/init.d/roc restart
+/etc/init.d/roc status
+docker compose logs --no-log-prefix --tail 100 -f roc
+```
+
+W instalacji wskazującej ten klon skrypt w /etc/init.d korzysta z aktualnego scripts/roc. Polecenia start i restart używają VERSION. Przy różnicy w .env wyświetlają ostrzeżenie i stosują wersję projektu dla tego wywołania. Ręczne polecenia Compose nadal korzystają z lokalnego .env. Gdy brakuje obrazu, init.d buduje go lokalnie. Jeśli kod zmienił się pod tym samym tagiem, wykonaj `docker compose build roc` przed restartem.
+
+Przed wymianą kontenera init.d sprawdza pliki, Compose i konfigurację kont. Błąd budowy lub brak jakiegokolwiek poprawnego konta przy błędnej konfiguracji przerywa start przed wymianą. Przy częściowym błędzie pozostałe poprawne konta mogą działać. Konfiguracja ze wszystkimi kontami celowo wyłączonymi jest poprawna. Po rozpoczęciu wymiany kontenera nie ma automatycznego powrotu do wcześniejszego obrazu.
 
 ## Instalacja na Debianie
 
@@ -66,13 +90,15 @@ cd /opt/rocbot
 /etc/init.d/roc stop
 ```
 
-Polecenie logs śledzi plik. Ctrl+C kończy podgląd. Status pokazuje stan kontenera, aliasy, stan kont, przyczynę przerwy, ostatnią synchronizację, następny termin i liczbę nierozliczonych operacji. Kod 0 dotyczy zdrowia procesu, nawet gdy część kont jest wstrzymana. Kod 1 oznacza inicjalizację lub awarię, 3 zatrzymanie, 4 niedostępny Docker.
+Polecenie logs śledzi plik. Ctrl+C kończy podgląd. Status pokazuje stan kontenera, aliasy, stan kont, przyczynę przerwy, ostatnią synchronizację, następny termin i liczbę nierozliczonych operacji. Kod 0 dotyczy zdrowia procesu, nawet gdy część kont jest wstrzymana. Kod 1 oznacza inicjalizację lub awarię, 3 zatrzymanie, 4 niedostępny Docker. Kod 6 podczas startu oznacza problem z konfiguracją. Jeżeli wszystkie konta odpadną przez błędy konfiguracji, uruchomiony bezpośrednio proces przestaje potwierdzać gotowość.
 
 Docker stosuje unless-stopped. Ręczne stop tworzy .manual-stop, uwzględniane podczas rozruchu. Jawny start lub restart usuwa znacznik po udanym uruchomieniu. SIGTERM zamyka harmonogram i klientów HTTP. Po starcie odtwarzane są terminy oraz pauzy, bez zapisywania haseł i sesji w bazie.
 
 ## ACC.ini
 
-[Pełny przykład](ACC.example.ini) używa UTF-8. Sekcja ogólna ustawia domyślne czasy i diagnostykę. Ustawienia konta mają pierwszeństwo. Nazwy modułów rozdzielaj przecinkami, w kolejności rozpatrywania. Usunięcie nazwy wyłącza moduł. Pusta lista oznacza samą synchronizację.
+[Pełny przykład](ACC.example.ini) używa UTF-8. Sekcja ogólna ustawia domyślne czasy i diagnostykę. Ustawienia konta mają pierwszeństwo. Prywatny ACC.ini pozostaje poza Git. Aktualizacja klonu nie nadpisuje go.
+
+Wybierz przełączniki `moduł_… = TAK` lub `NIE` w sekcji konta. Bez listy `moduły` bot bierze włączone przełączniki w kolejności z pliku. Starszy format obsługuje nazwy oddzielone przecinkami, `moduły = ALL` i `moduły = wszystkie`. Przełączniki mogą nadpisać taką listę. Pusta lista bez włączonych przełączników oznacza samą synchronizację. Gdy nie ma listy ani przełączników, domyślnie działają statystyki. Skróty `walki`, `bonusy`, `incydenty` i `zakupy` odpowiadają modułom bitew, kodów, incydentów i ustawieniu zgody na symulację zakupów.
 
 Poniższy fragment w sekcji konta pozwala sprawdzić propozycje EU bez wysyłania zmian.
 
@@ -80,9 +106,49 @@ Poniższy fragment w sekcji konta pozwala sprawdzić propozycje EU bez wysyłani
 dostawca = eu_potwierdzone
 miasto = Stolica
 tryb = symulacja
-moduły = statystyki, pracownicy, zbieranie zasobów, produkcja
+moduł_statystyki = TAK
+moduł_pracownicy = TAK
+moduł_zbieranie_zasobów = TAK
+moduł_produkcja = TAK
+start_pustych_farm = TAK
 priorytety_produkcji = food
+czasy_produkcji =
 wagi_produkcji = {"food":50,"coins":40,"goods":10}
+```
+
+Przy przełączniku TAK pominięcie klucza priorytetów daje `AUTO`. Wpis `priorytety_produkcji =` z pustą wartością wyłącza wybór. W starszej składni z samą listą modułów brak klucza także wyłącza wybór. Można jawnie wpisać `AUTO` lub listę dozwolonych celów. Limity, rezerwy i obsługa przez dostawcę nadal obowiązują.
+
+Puste `czasy_produkcji` dopuszcza wszystkie obsługiwane czasy, w tym zmienione po ulepszeniu. Lista w minutach, np. `60, 120`, ogranicza wybór do dokładnie tych czasów w podanej kolejności.
+
+Czynna farma korzysta z czasu i przydziału bieżącej receptury. Dla pustej farmy domowej bot porównuje czynne farmy bez skórek o tej samej nazwie budynku, poziomie i obsługiwanej recepturze. Przy braku wzorca lub rozbieżności parametrów pomija start. Po ulepszeniu zmieniającym identyfikator receptury potrzebne jest potwierdzenie jej obsługi. Przykładowo, jeśli bieżące zlecenie ma obsadę 4, a rezerwa wynosi 2, do rozpoczęcia drugiej farmy potrzeba 6 wolnych osób.
+
+`plony_farmy_wiejskiej = {"6":{"2":300,"10":1215,"60":4800}}` podaje plon dla poziomu i czasu. To opcjonalne, ręczne porównanie w DEBUG. Nie wpływa na kolejność rzeczywistych zleceń. Dostępność receptury na serwerze wymaga osobnego potwierdzenia. Faktycznie zebrane ilości wynikają z potwierdzonych zmian salda.
+
+### Odbiory dodane w 0.5.0
+
+W każdej sekcji konta nowe zezwolenia domyślnie mają wartość NIE. Do sprawdzenia planu w symulacji użyj poniższych ustawień. Zmień istniejące wpisy, aby nie powielać kluczy.
+
+```ini
+dostawca = eu_potwierdzone
+tryb = symulacja
+diagnostyka = TAK
+moduł_handel = TAK
+odbieraj_sprzedaż = TAK
+moduł_szkolenie_wojska = TAK
+odbieraj_wojsko = TAK
+moduł_budowa_i_ulepszenia = TAK
+odbieraj_ulepszenia = TAK
+```
+
+Odbiór nie wymaga ustawiania priorytetów nowych zleceń, limitu zakupów ani zgody na klejnoty. Każdy odbiór wymaga osobnego zezwolenia i odpowiedniego modułu. Obsługiwane są rozliczone własne oferty, piechota z epoki brązu i minojskiej, kawaleria z epoki brązu oraz zakończone ulepszenie koszar piechoty z brązu do epoki minojskiej. Logi pokazują też terminy i obłożenie koszar.
+
+Automatyczne kupowanie, anulowanie, rozpoczynanie szkolenia i budowy, rozwiązywanie incydentów oraz prowadzenie bitwy pozostają wyłączone. Szczegóły nagrania opisuje [kontrakt EU](docs/contract.md).
+
+Samą konfigurację i obecność wpisu hasła można sprawdzić bez logowania do gry i bez otwierania SQLite. Walidator zwraca kod 6 przy błędzie dowolnego konta.
+
+```bash
+docker compose build roc
+docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_config
 ```
 
 | Ustawienia | Znaczenie |
@@ -146,8 +212,10 @@ Przykładowy fragment konsoli dla jednego wolnego pracownika i szesnastu zajęty
 
 ```text
 13:28:36  [DEBUG]  [tomek@EU2]  [Baza]       Odnaleziono zapisany profil
+13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Zmiany od ostatniego odczytu: pracownicy 16 → 17, zmiany poziomu budynków 1, zmienione salda 2
 13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Pracownicy: 1 wolny - 16 zajętych
-13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Gospodarstwo wiejskie 1 (poz. 6): kolejka 3/3, gotowe 0, w toku 1, czeka 2, koniec o 13:36:11
+13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Farma 1 domowa p.6: kolejka 0/3, wolni 1, potrzeba 4 + rezerwa 2
+13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Farma 2 wiejska p.6: kolejka 3/3, gotowe 0, w toku 1, czeka 2, koniec o 13:36:11 · 3×60m, ~14400 szt.
 ```
 
 Brak wiarygodnych danych daje komunikat z przyczyną. Liczba zero oznacza odczytany stan.
@@ -172,7 +240,17 @@ tail -n 500 var/log/roc.jsonl | jq 'select(.operation=="roster" or .operation=="
 
 Domyślny plik tekstowy to `var/log/roc.log`. Poziomy to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Logi obejmują alias, świat, czynność, wynik, czasy, powody pominięcia i dane dotyczące danej operacji. Debugowanie nie wypisuje treści HTTP, haseł, cookies ani kodów bonusowych. Przed udostępnieniem sprawdź aliasy, identyfikatory i stan konta w logach. Surowy HAR, baza i kopie zapasowe mogą zawierać dane prywatne.
 
-Przed aktualizacją zatrzymaj usługę i wykonaj chronioną kopię .env, ACC.ini, sekretów i całego ROC_DATA_DIR. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj ROC_CONSOLE, ustaw ROC_VERSION zgodnie z VERSION, ponów instalację i wykonaj start. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
+Przed aktualizacją wykonaj chronioną kopię .env, ACC.ini, sekretów i całego ROC_DATA_DIR. Na czas kopiowania plików bazy zatrzymaj usługę. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj brakujące ustawienia i ustaw ROC_VERSION zgodnie z VERSION. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
+
+### Jak przygotować wyciąg z katalogu gry
+
+Po pełnym logowaniu z `diagnostyka = TAK` następujące polecenie odczytuje z bieżącego roc.jsonl ostatni wyciąg ze statycznych definicji. Nie łączy się z grą. Przy wielu kontach wybiera ostatni wpis niezależnie od profilu.
+
+```bash
+docker compose exec -T roc python -m rocbot.catalog > katalog.json
+```
+
+Sprawdź wynik przed udostępnieniem. Wyciąg zawiera wybrane nazwy typów, pola liczbowe i strukturę definicji farm, koszar oraz incydentu ze skrzynią. Służy do weryfikacji kosztów i czasów. Pełny katalog może być niedostępny, jeśli serwer zwróci tylko odniesienie do wersji danych. Wtedy program zgłosi brak wyciągu.
 
 ## Testy i analiza nowego HAR
 

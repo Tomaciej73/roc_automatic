@@ -5,15 +5,18 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 image=${1-rocbot:$(cat VERSION)}
 [[ $image =~ ^rocbot:[A-Za-z0-9_.-]+$ ]] || exit 2
 work=$(mktemp -d "$PWD/.smoke.XXXXXX")
+rebuilt=
 cleanup() {
     if [[ -f $work/var/dziennik-Łódź/roc.log ]]; then tail -10 "$work/var/dziennik-Łódź/roc.log"; fi
     if [[ -f $work/.env ]]; then (cd "$work" && docker compose -p "rocsmoke$$" down --timeout 15 >/dev/null 2>&1) || :; fi
+    if [[ -n $rebuilt ]]; then docker image rm "$rebuilt" >/dev/null 2>&1 || :; fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
 mkdir -p "$work"/{var/data,var/dziennik-Łódź,scripts,secrets}
 cp scripts/{roc,env.sh} "$work/scripts/"
-cp compose.yaml "$work/"
+cp compose.yaml .dockerignore "$work/"
+printf '%s\n' "${image#*:}" > "$work/VERSION"
 cp ACC.example.ini "$work/ACC.ini"
 echo '{}' > "$work/secrets/passwords.json"
 uid=$(id -u)
@@ -44,6 +47,20 @@ cid=$(docker compose ps -q roc)
 "$service" start
 [[ $(docker compose ps -q roc) == "$cid" ]]
 [[ $(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$cid") == unless-stopped ]]
+# Nieudane przygotowanie następnej wersji nie może zatrzymać poprzedniej.
+printf 'brak-obrazu-%s\n' "$$" > VERSION
+printf 'INVALID\n' > Dockerfile
+if "$service" restart > restart.log 2>&1; then exit 1; fi
+grep -q 'budowa .* nie powiodła się' restart.log
+[[ $(docker compose ps -q roc) == "$cid" ]]
+printf '%s\n' "${image#*:}" > VERSION
+cp ACC.ini valid.ini
+printf '[konto:demo]\nmoduły = produkcjaa\n' > bad.ini
+cat bad.ini > ACC.ini
+if "$service" restart > restart.log 2>&1; then exit 1; fi
+grep -q 'produkcjaa' restart.log
+[[ $(docker compose ps -q roc) == "$cid" ]]
+cat valid.ini > ACC.ini
 db=var/data/roc.sqlite3
 [[ -s $db ]]
 inode=$(stat -c %i "$db")
@@ -63,7 +80,16 @@ for ((i=0;i<40;i++)); do
     sleep 1
 done
 "$service" status
+# Nowa wersja bez gotowego obrazu musi zbudować się z lokalnego Dockerfile.
+version="smoke-${work##*.}"
+if docker image inspect "rocbot:$version" >/dev/null 2>&1; then exit 1; fi
+rebuilt="rocbot:$version"
+cp ../Dockerfile ../requirements.txt .
+cp -R ../src .
+printf '%s\n' "$version" > VERSION
+sed -i "s/^ROC_VERSION=.*/ROC_VERSION=$version/" .env
 "$service" restart
+[[ $(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q roc)") == "$rebuilt" ]]
 [[ $inode == "$(stat -c %i "$db")" ]]
 [[ $(docker compose ps -q roc) != "$cid" ]]
 rc=0

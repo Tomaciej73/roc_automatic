@@ -220,6 +220,7 @@ class Console(logging.Formatter):
         "TradeManager": "Handel",
         "AllianceManager": "Sojusz",
         "BonusCodeManager": "Kody",
+        "IncidentManager": "Incydenty",
     }
 
     def __init__(self, color):
@@ -239,7 +240,7 @@ class Console(logging.Formatter):
         name = self.SHORT.get(module, pl.COMPONENTS.get(module, module))
         component = self.paint(f"[{name}]".ljust(11), 94 if p["channel"] == "technical" else 93)
         body = describe(p, LocalTime.zone)
-        if len(body) > 115:
+        if len(body) > 115 and record.levelno < logging.WARNING:
             body = body[:113] + " …"
         return f"{stamp}  {level}  {account}  {component}  {body}"
 

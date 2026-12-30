@@ -69,9 +69,22 @@ status_service() {
     esac
 }
 start_service() {
-    [[ -f $ROC_CONFIG && -f $ROC_SECRETS ]] || { report BŁĄD "brak konfiguracji lub pliku z hasłami"; return 6; }
-    compose up -d --wait --wait-timeout 80 --no-build --pull never "$@" roc >/dev/null 2>&1 || {
-        report BŁĄD "nie udało się uruchomić usługi, sprawdź obraz rocbot:$ROC_VERSION, konfigurację i dziennik"; return 1; }
+    project_version
+    local image="rocbot:$ROC_VERSION"
+    [[ -f $ROC_CONFIG ]] || { report BŁĄD "brak pliku ACC.ini wskazanego przez ROC_CONFIG"; return 6; }
+    [[ -f $ROC_SECRETS ]] || { report BŁĄD "brak pliku haseł wskazanego przez ROC_SECRETS"; return 6; }
+    [[ -d $ROC_DATA_DIR && -d $ROC_LOG_DIR ]] || { report BŁĄD "sprawdź katalogi ROC_DATA_DIR i ROC_LOG_DIR"; return 6; }
+    compose config -q || { report BŁĄD "błędna konfiguracja Docker Compose"; return 6; }
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+        report INFORMACJA "brak lokalnego obrazu $image, buduję go z Dockerfile"
+        compose build roc || { report BŁĄD "budowa $image nie powiodła się, przerwano przed wymianą kontenera"; return 1; }
+        docker image inspect "$image" >/dev/null || { report BŁĄD "po budowie brakuje obrazu $image"; return 1; }
+    fi
+    # Walidator działa bez logowania do gry i bez otwierania bazy.
+    compose run --rm --no-deps --pull never -T roc python -m rocbot.check_config --allow-partial || {
+        report BŁĄD "kontrola konfiguracji dla $image nie powiodła się, przerwano przed wymianą kontenera"; return 6; }
+    compose up -d --wait --wait-timeout 80 --no-build --pull never "$@" roc || {
+        report BŁĄD "start $image nie powiódł się, sprawdź docker compose logs --tail 50 roc"; return 1; }
     rm -f -- "$marker"
     status_service
 }
@@ -83,6 +96,6 @@ stop_service() {
 case "$action" in
     start) start_service ;;
     stop) stop_service ;;
-    restart) stop_service; start_service --force-recreate ;;
+    restart) start_service --force-recreate ;;
     status) status_service; compose exec -T roc python -m rocbot.status ;;
 esac

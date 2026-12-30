@@ -6,7 +6,7 @@ import time
 import httpx
 import pytest
 from pydantic import SecretStr
-from test_eu import portal, wrap
+from test_eu import design, portal, wrap
 
 from rocbot.accounts import Runner
 from rocbot.models import Snapshot
@@ -66,8 +66,13 @@ def live(account, monkeypatch):
     )
 
 
-def client(a, handler, kind=Verified):
+def client(a, handler, kind=Verified, *, handle_all=False):
     def dispatch(req):
+        if not handle_all:
+            if req.url.path == "/game/gamedesign" and "CityOptimizer" not in a.modules:
+                return httpx.Response(200, content=design())
+            if req.url.path == "/game/trading/slots" and "TradeManager" not in a.modules:
+                return httpx.Response(200, content=wrap(b"TradeOfferSlotsDTO", b"\x10\x00"))
         if req.url.path.startswith("/game/"):
             return handler(req)
         if str(req.url) == GAME + "/":

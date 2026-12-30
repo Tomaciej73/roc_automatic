@@ -10,6 +10,9 @@ type Moment = Annotated[int, Field(gt=0, lt=253402300800)]
 type Goods = dict[ID, Amount]
 type Action = Literal[
     "collect",
+    "collect_sale",
+    "collect_units",
+    "finish_upgrade",
     "produce",
     "build",
     "upgrade",
@@ -44,6 +47,11 @@ class Building(Model):
     bonus: Amount | None = None
     slots: Amount | None = None
     skin: ID | None = None
+    upgrading: bool = False
+    upgrade_start: Moment | None = None
+    upgrade_end: Moment | None = None
+    upgrade_recipe: ID | None = None
+    upgrade_serial: Amount | None = None
     emission: Amount | None = None
     radius: Amount | None = None
 
@@ -121,6 +129,7 @@ class Snapshot(Model):
     total_workers: Amount | None = None
     worker_rows: Amount | None = None
     separate_workers: Amount | None = None
+    incident_workers: Amount = 0
     worker_issue: ID | None = None
     worker_fields: list[Amount] = []
     push_rows: Amount | None = None
@@ -137,11 +146,15 @@ class Snapshot(Model):
     alliance_city: ID | None = None
     quest_progress: dict[ID, Amount] | None = None
     trade_slots: Amount | None = None
+    trade_free: Amount | None = None
+    trade_accepted: Amount | None = None
     worker_releases: dict[ID, Moment] | None = None
     era: ID | None = None
     daily_index: Amount | None = None
     daily_time: Moment | None = None
+    incidents: list[ID] | None = None
     squad_values: dict[ID, Amount] | None = None
+    squad_marks: list[ID] = []
     dto_counts: dict[ID, Amount] = {}
     deadlines: list[Moment] = []
     stale: list[str] = []
@@ -157,7 +170,8 @@ class Snapshot(Model):
         if self.assignments is not None and (
             self.workers is None
             or not self.assignments.keys() <= by_id.keys()
-            or self.total_workers != self.workers + sum(self.assignments.values())
+            or self.total_workers
+            != self.workers + self.incident_workers + sum(self.assignments.values())
         ):
             raise Issue("niespójne przydziały pracowników")
         for p in self.production or []:
@@ -189,7 +203,11 @@ class Receipt(Model):
         if self.outcome in ("expired", "already_used") and self.operation != "bonus":
             raise Issue("wynik nie pasuje do rodzaju operacji")
         if self.outcome == "confirmed":
-            if self.operation in ("collect", "reward", "battle", "bonus") and self.gained is None:
+            if (
+                self.operation
+                in ("collect", "collect_sale", "collect_units", "reward", "battle", "bonus")
+                and self.gained is None
+            ):
                 raise Issue("brak danych o uzyskanych zasobach")
             if (
                 self.operation in ("produce", "upgrade", "build", "train", "research")

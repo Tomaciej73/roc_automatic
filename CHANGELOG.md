@@ -1,5 +1,26 @@
 # Historia zmian
 
+## 0.5.0 – 2026-12-30
+
+- Trzy niezależne, domyślnie wyłączone odbiory obejmują zapłatę za sprzedaż, wyszkoloną piechotę i kawalerię oraz ukończone ulepszenie koszar piechoty. Po odpowiedzi wymagane jest osobne potwierdzenie stanu. Testowano lokalnie na danych HAR i syntetycznych.
+- Diagnostyka pokazuje miejsca handlowe, kolejki i obsadę koszar, zakończenie ulepszenia i pracowników przy incydentach. Powtarzające się oddziały tego samego typu są sumowane.
+- Analiza HAR obsługuje anulowania, zbiorcze szkolenia, odbiór wojska bez nazwy zasobu, handel, etapy bitwy i incydenty. Polecenie `python -m rocbot.catalog` wydobywa wybrane dane katalogu z logów DEBUG.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.5.0. Samo ALL nie włącza nowych odbiorów.
+
+## 0.4.1 – 2026-12-30
+
+- Każde logowanie odświeża dane konta i katalog budynków niezależnie od modułów. Na obsługiwanej wersji odświeżane są też miejsca handlowe. Każdy cykl pobiera aktualny stan, również po częściowym odczycie miasta.
+- Czas produkcji, obsada, poziom i pojemność kolejki wynikają z bieżącego miasta. Start pustej farmy domowej wymaga zgodnego przykładu z tego samego odczytu. Ręczne plony w ACC.ini służą tylko do diagnostyki.
+- DEBUG pokazuje zmiany liczby pracowników, poziomów, pojemności kolejek i sald. Dla ręcznej obsługi Compose ustaw ROC_VERSION=0.4.1.
+
+## 0.4.0 – 2026-12-30
+
+- init.d przed wymianą kontenera buduje brakujący obraz z lokalnego Dockerfile i sprawdza konfigurację. Używa wersji z VERSION oraz wyświetla błędy Compose.
+- ACC.ini obsługuje przełączniki TAK/NIE, listy modułów i ALL. Błędy wskazują wiersz, sekcję oraz ustawienie. Dodano walidator bez logowania do gry.
+- Dodano uruchamianie pustej farmy domowej poziomu 6 na 120 minut i dołożenie drugiego zlecenia. Rozpoczynanie pustych kolejek jest domyślnie wyłączone. Sprawdzono offline na HAR i danych syntetycznych.
+- Diagnostyka pokazuje salda, czasy, powody pominięcia pustych farm, orientacyjne plony z ustawień, indeks bonusu i liczbę incydentów miasta. Rozwiązanie incydentu i odbiór bonusu dziennego pozostają wyłączone.
+- Przy ręcznym użyciu Compose ustaw ROC_VERSION=0.4.0 w prywatnym .env. Przed uruchomieniem sprawdź tryb, ponieważ dotychczas błędna lista ALL może teraz uruchomić konto.
+
 ## 0.3.1 – 2026-12-30
 
 - Bot odnajduje profil po loginie, świecie i mieście. Zmiana nagłówka sekcji, aliasu lub klucza hasła zachowuje historię. Migracja SQLite 4 indeksuje stare klucze bez przepisywania powiązanych tabel. Przy kilku historiach wstrzymuje się tylko dane konto.

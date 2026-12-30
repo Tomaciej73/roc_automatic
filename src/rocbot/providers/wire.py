@@ -4,6 +4,7 @@ Widoki bufora pozwalają uniknąć kopiowania definicji na każdym poziomie.
 Nie wykonuj wyrażeń ani nie odczytuj obiektów pickle pochodzących z serwera.
 """
 
+import hashlib
 import re
 import struct
 import time
@@ -216,6 +217,29 @@ def city_state(data, expected, design=None, *, complete=False):
             turned=bool(turn),
             culture=culture,
         )
+        if 10 in b.items:
+            building["upgrading"] = True
+            try:
+                upgrade = Fields(b.one(10))
+                start = timestamp(upgrade.one(4), ceil=True)
+                end = timestamp(upgrade.one(6), ceil=True)
+                if (
+                    start
+                    and end
+                    and end > start
+                    and upgrade.text(2) == "Upgrade_" + name
+                    and upgrade.number(1)
+                    and upgrade.number(3) == 1
+                ):
+                    building.update(
+                        upgrade_start=start,
+                        upgrade_end=end,
+                        upgrade_recipe=upgrade.text(2),
+                        upgrade_serial=upgrade.number(1),
+                    )
+            except ProtocolError, UnicodeDecodeError:
+                # Stan nieznanego ulepszenia blokuje korzystanie z budynku.
+                pass
         if design is not None:
             if name not in design:
                 buildings.append(building)
@@ -272,6 +296,9 @@ def inventory(raw):
     return balances
 
 
+INCIDENT = "!incident"
+
+
 def workers(city):
     return worker_roster(city)[0]
 
@@ -280,14 +307,19 @@ def worker_roster(city):
     """Osobny typ 1 pojawia się przy handlu. Nie przydzielamy go do farm."""
     if 5 not in city.items:
         return None, {"worker_issue": "worker_list_missing"}
-    info = {"worker_rows": len(city.items[5]), "separate_workers": 0}
-    seen = set()
     ids = {
         bytes(Fields(Fields(b).one(1)).one(1)): Fields(Fields(Fields(b).one(1)).one(1)).text(1)
         for b in city.many(4)
     }
+    return worker_rows(city.many(5), ids)
+
+
+def worker_rows(rows, ids):
+    rows = list(rows)
+    info = {"worker_rows": len(rows), "separate_workers": 0}
+    seen = set()
     result = {}
-    for w in city.many(5):
+    for w in rows:
         row = Fields(w)
         worker = Fields(row.one(1)).text(1)
         if not worker or worker in seen:
@@ -307,6 +339,14 @@ def worker_roster(city):
             result[worker] = None
         elif 3 in row.items:
             link = Fields(row.one(3))
+            if (
+                set(row.items) <= {1, 2, 3}
+                and set(link.items) == {1, 3}
+                and link.number(1) == 2
+                and link.number(3)
+            ):
+                result[worker] = INCIDENT
+                continue
             if 2 not in link.items or bytes(link.one(2)) not in ids:
                 return None, {
                     **info,
@@ -329,9 +369,10 @@ def city_details(city, buildings):
     people, result = worker_roster(city)
     assigned = None
     if people is not None:
-        assigned = Counter(uid for uid in people.values() if uid)
+        assigned = Counter(uid for uid in people.values() if uid and uid != INCIDENT)
         result.update(
-            workers=len(people) - sum(assigned.values()),
+            workers=sum(uid is None for uid in people.values()),
+            incident_workers=sum(uid == INCIDENT for uid in people.values()),
             total_workers=len(people),
             assignments=dict(assigned),
         )
@@ -393,12 +434,49 @@ def city_details(city, buildings):
     return result
 
 
-def startup(data, expected, design=None):
+def city_incidents(rows, expected):
+    """Rozpoznane typy incydentów miasta. Bez identyfikatorów gracza i sojuszu."""
+    cities = [Fields(row) for row in rows]
+    matches = [city for city in cities if city.text(1, b"") == expected]
+    if len(matches) != 1:
+        return None
+    result = []
+    for raw in matches[0].many(2):
+        incident = Fields(raw)
+        kind = incident.text(2, b"")
+        if incident.text(3, b"") != expected or not re.fullmatch(
+            r"Incident_[a-zA-Z0-9_]{1,119}", kind
+        ):
+            return None
+        result.append(kind)
+    return result
+
+
+def squad_mark(row):
+    # W historii wystarcza odcisk wpisu oddziału, bez identyfikatora gracza.
+    return hashlib.sha256(
+        field(1, row.one(1))
+        + field(2, row.one(2, 0))
+        + field(3, row.one(3))
+        + field(5, row.one(5, 0))
+    ).hexdigest()
+
+
+def startup(data, expected, design=None, *, fallback_city=None):
     """Pełna odpowiedź startowa. Nigdy nie zapisujemy surowych DTO ani danych sesji."""
     by_name = defaultdict(list)
     for name, payload in messages(data):
         by_name[name].append(payload)
-    result = city_state(data, expected, design, complete=True)
+    if fallback_city is None:
+        result = city_state(data, expected, design, complete=True)
+    else:
+        result = city_state(fallback_city, expected, design)
+        raw = next(raw for name, raw in messages(fallback_city) if name == "CityDTO")
+        details = city_details(Fields(raw), result["buildings"])
+        # W częściowym mieście brak wpisów nie potwierdza pustej kolejki.
+        if not details["production"]:
+            details["production"] = None
+        result.update(details)
     result["dto_counts"] = {name: len(rows) for name, rows in by_name.items() if len(name) <= 128}
     for key in (
         "InventoryDTO",
@@ -447,9 +525,18 @@ def startup(data, expected, design=None):
                 if 4 in r.items
             }
     if by_name["UnitSquadDTO"]:
-        result["squad_values"] = {
-            s.text(1): s.one(2, 0) for s in map(Fields, by_name["UnitSquadDTO"]) if 2 in s.items
-        }
+        totals = defaultdict(int)
+        marks = []
+        for squad in map(Fields, by_name["UnitSquadDTO"]):
+            if 2 not in squad.items:
+                continue
+            totals[squad.text(1)] += squad.number(2)
+            if squad.number(5) and 3 in squad.items:
+                marks.append(squad_mark(squad))
+        if len(marks) != len(set(marks)):
+            raise ProtocolError("duplicate")
+        result["squad_values"] = dict(totals)
+        result["squad_marks"] = marks
     if by_name["CommandersDTO"]:
         result["commanders"] = [
             Fields(r).text(1) for r in Fields(by_name["CommandersDTO"][0]).many(1)
@@ -464,6 +551,13 @@ def startup(data, expected, design=None):
             daily_index=daily.number(3) if 3 in daily.items else None,
             daily_time=timestamp(daily.one(4, default=b"")),
         )
+    try:
+        rows = by_name["CityIncidentsDTO"] or [
+            row for player in by_name["PlayerIncidentsDTO"] for row in Fields(player).many(1)
+        ]
+        result["incidents"] = city_incidents(rows, expected)
+    except ProtocolError, UnicodeDecodeError:
+        result["incidents"] = None
     events = {}
     for kind in ("ChestEventDTO", "SeasonPassEventDTO"):
         for r in map(Fields, by_name[kind]):
@@ -472,7 +566,9 @@ def startup(data, expected, design=None):
                 events[label] = end
     if events:
         result["events"] = events
-    result["deadlines"] = list(events.values())
+    result["deadlines"] = list(events.values()) + [
+        b["upgrade_end"] for b in result["buildings"] if b.get("upgrade_end")
+    ]
     for name, fields in (("PlayerEncountersSeasonDTO", (3, 4)), ("TreasureHuntDTO", (5, 6))):
         for r in map(Fields, by_name[name]):
             for tag in fields:

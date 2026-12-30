@@ -1,4 +1,26 @@
-# Praca nad RoCBot 0.3.1
+# Praca nad RoCBot 0.5.0
+
+## Odbiory i analiza nagrania — 2026-12-30
+
+- Nagranie z godz. 18:25 zawiera 152 wpisy pod /game/ i tylko jeden startup. Sprawdzono offline budowę żądania odbioru sprzedaży i zakończenia ulepszenia, stan pracowników w WorkersPush, zgodność UnitRewardDTO i UnitSquadDTO we wszystkich czterech odbiorach oraz powiązanie kolejnych etapów incydentu. Zestawienie ilości i cen znajduje się w [kontrakcie](../docs/contract.md).
+- Zmiany w ACC.ini obejmują odbieraj_sprzedaż, odbieraj_wojsko i odbieraj_ulepszenia. Domyślne NIE. Przy pierwszym teście na VPS włącz symulację i odpowiednie moduły. Każdy nowy odbiór musi mieć własne potwierdzenie i kolejny odczyt stanu.
+- Po zalogowaniu z diagnostyką uruchom `docker compose exec -T roc python -m rocbot.catalog > katalog.json`. Sprawdź dostępne typy i definicje. Katalogu z samego HAR nie dało się odczytać z powodu odpowiedzi referencyjnej. Unikaj przyjmowania cen i czasów z nagrania za stałe.
+- Obraz 0.5.0 przeszedł 207 testów verify oraz testy scripts/release.sh. W kontenerze z wyłączoną siecią zweryfikowano prywatny ACC.ini i wynik raportu rocbot.har. Nie wykonano operacji na VPS ani w grze.
+
+## Pełny odczyt po zalogowaniu — 2026-12-30
+
+- Każde logowanie wymaga świeżego startup, gamedesign i na obsługiwanej wersji klienta odczytu miejsc handlowych. Moduły w ACC.ini sterują zadaniami. Nie włączaj wszystkich zadań w celu odświeżenia danych.
+- Przy każdym cyklu przelicz stan na podstawie nowej odpowiedzi. Poziom, pojemność kolejki i wpisy pochodzą z BuildingDTO, a przydziały i liczba pracowników z CityDTO. Stare dane są dostępne do historii i porównania w DEBUG. Nie planuj na ich podstawie.
+- Sprawdzono 197 testów w Docker verify, w tym ponowne logowanie po HTTP 401, zmianę poziomu, czasu (także niepełne minuty), obsady, pojemności i salda. Zweryfikowano oba lokalne HAR. W każdym rozpoznano ten sam jeden start oraz dwa uzupełnienia. Zmiany po ulepszeniu nadal wymagają porównania z grą.
+- Pola `czasy_produkcji` i `plony_farmy_wiejskiej` w lokalnej konfiguracji pozostawiono bez ograniczeń i ręcznych prognoz. Próby na VPS zaczynaj w symulacji. Obraz 0.4.1 wymaga zgodnego ROC_VERSION przy ręcznym użyciu Compose.
+
+## Weryfikacja 2026-12-30
+
+- Testy w obrazie verify obejmują 192 przypadki, Ruff i formatowanie. Dwa testy procesu sprawdzają, czy odrzucenie wszystkich profili przez błędy nazw lub hasła usuwa znacznik gotowości. Do testów cyklu usługi używamy osobnego projektu Compose z wyłączonymi kontami.
+- Przed aktualizacją sprawdź `tryb`. Starszy wpis `moduły = ALL` włącza już moduły. Przełącznik TAK ustawia AUTO tylko wtedy, gdy brakuje klucza priorytetów. Walidator `python -m rocbot.check_config` wymaga prawidłowej konfiguracji wszystkich kont i dostępu do pliku haseł. Skrypt usługi dodaje `--allow-partial`, aby poprawne konta mogły działać niezależnie.
+- Skrypty start i restart pobierają numer z VERSION. Przed ręcznym użyciem Compose uzgodnij ROC_VERSION w lokalnym .env. W teście sprawdzamy udaną budowę brakującego tagu, zachowanie starego kontenera po błędzie budowy lub walidacji i trwałość SQLite.
+- W obu ostatnich plikach zweryfikowano identyczne 48 wpisów gry. Odczyt stolicy dał 40 budynków, 24 wpisy produkcji i 5 wolnych osób z 17. Trzy operacje na farmie domowej dotyczyły po 120 minut. Rezerwa 2 w lokalnej konfiguracji pozostawia 3 osoby do pracy, co nie wystarcza do powtórzenia startu. Testy niezależnego odczytu po każdej zmianie korzystają z syntetycznych odpowiedzi.
+- Nowe nagrania zapisuj osobno. Zacznij przed odświeżeniem, zarejestruj pojedynczy scenariusz i ponownie odśwież po odpowiedzi. Przydadzą się `wiejska.har` (start pustej farmy i wybór kolejno 2, 10 i 60 min), `bonus.har` (darmowy odbiór dzienny) oraz `incydent.har` (rozwiązanie, przydział pracowników i odbiór). Do dziennika przenoś wyłącznie wyniki zbiorcze z lokalnego `python -m rocbot.har`. Nie dodawaj surowego pliku do repozytorium.
 
 ## Rozpoznawanie kont od 0.3.1
 

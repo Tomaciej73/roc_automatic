@@ -33,7 +33,7 @@ chown "root:$ROC_GID" "$ROC_CONFIG" "$ROC_SECRETS"
 chmod 640 "$ROC_CONFIG" "$ROC_SECRETS"
 echo "Sprawdzam konfigurację Docker Compose."
 compose config -q || { echo "Błąd konfiguracji Docker Compose." >&2; exit 6; }
-[[ $ROC_VERSION == "$(cat VERSION)" ]] || { echo "Ustaw ROC_VERSION zgodnie z VERSION." >&2; exit 6; }
+project_version
 scripts/release.sh "$ROC_VERSION"
 target=/etc/init.d/roc
 if [[ ! -d /etc/init.d ]]; then install -d -m 755 /etc/init.d; fi

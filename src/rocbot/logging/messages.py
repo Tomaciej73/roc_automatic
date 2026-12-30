@@ -56,14 +56,26 @@ def people(free, busy):
 
 
 def queue(d, zone):
-    farm = f"Gospodarstwo {d['kind']} {d['farm']} (poz. {d['level_now'] or '?'})"
+    kind = {"wiejskie": "wiejska", "domowe": "domowa"}.get(d["kind"], "inna")
+    farm = f"Farma {d['farm']} {kind} p.{d['level_now'] or '?'}"
     jobs = f"kolejka {d['jobs']}/{d['slots'] or '?'}"
     if not d["jobs"]:
-        return f"{farm}: {jobs}, brak zleceń"
+        reason = pl.reason(d["reason"]) if d.get("reason") else "brak zleceń"
+        if d.get("reason") == "workers":
+            reason = f"wolni {d['available']}, potrzeba {d['required']} + rezerwa {d['reserve']}"
+        elif d.get("reason") == "farm_duration":
+            seconds = d["duration"]
+            length = f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s"
+            reason = f"{length} poza listą czasy_produkcji"
+        return f"{farm}: {jobs}, {reason}"
     parts = [jobs, f"gotowe {d['ready_count']}", f"w toku {d['running']}", f"czeka {d['waiting']}"]
     if d["end"]:
         parts.append(f"koniec o {short_time(d['end'], zone)}")
-    return f"{farm}: " + ", ".join(parts)
+    times = [f"{n // 60}m" if n and n % 60 == 0 else f"{n}s" if n else "?" for n in d["durations"]]
+    estimates = d["yields"]
+    suffix = f", ~{sum(estimates)} szt." if estimates and all(estimates) else ""
+    durations = f"{len(times)}×{times[0]}" if len(set(times)) == 1 else "/".join(times)
+    return f"{farm}: " + ", ".join(parts) + " · " + durations + suffix
 
 
 def describe(payload, zone):
@@ -73,6 +85,38 @@ def describe(payload, zone):
     outcome = pl.RESULTS.get(result, result)
     reason = pl.reason(d["reason"]) if "reason" in d else ""
     elapsed = f" ({duration(d['ms'])})" if "ms" in d else ""
+    if op == "validate" and result in {"invalid_account", "invalid"}:
+        return d["fields"]
+    if op == "farm_plan":
+        return f"Farma {d['farm']}: porównanie z ACC.ini, {d['minutes']} min ≈ {d['quantity']} szt. (szacunek)"
+    if op == "upgrade_timer":
+        workers = value("workers", d["workers"], zone)
+        return f"Ulepszenie {d['building']} p.{d['level_now']}, obsada {workers}, koniec {short_time(d['end'], zone)}"
+    if op == "trade_summary":
+        free = value("trade_free", d["trade_free"], zone)
+        accepted = value("trade_accepted", d["trade_accepted"], zone)
+        return f"Handel: wolne miejsca {free}/{d['slots']}, sprzedaże do odbioru {accepted}"
+    if op == "barracks":
+        kind = d["building"].split("_Barracks_")[-1].split("_")[0]
+        label = {"Infantry": "piechoty", "Cavalry": "kawalerii", "Ranged": "łuczników"}.get(
+            kind, kind
+        )
+        times = ", ".join(f"{n} s" if n else "?" for n in d["durations"])
+        workers = value("workers", d["workers"], zone)
+        return (
+            f"Koszary {label} p.{d['level_now'] or '?'}: kolejka {d['jobs']}/{d['slots'] or '?'}, "
+            f"gotowe {d['ready_count']}, obsada {workers}" + (" · " + times if times else "")
+        )
+    if op == "daily":
+        index = d["daily_index"] if d["daily_index"] is not None else "?"
+        return f"Bonus dzienny: indeks {index}, dostępność odbioru niepotwierdzona"
+    if op == "incidents" or (module == "IncidentManager" and result == "observed"):
+        count = value("incident_count", d["incident_count"], zone)
+        free = value("usable", d["usable"], zone)
+        busy = value("incident_workers", d.get("incident_workers"), zone)
+        return f"Incydenty: {count}, wysłano {busy}, po rezerwie {free}. Tylko odczyt."
+    if op == "startup" and result == "no_valid_accounts":
+        return "Żadne konto nie przeszło walidacji. Popraw ACC.ini i uruchom usługę ponownie."
     if module == "http":
         if result == "response":
             method = d.get("method", "")
@@ -94,8 +138,35 @@ def describe(payload, zone):
     if op == "inventory" and result in {"decoded", "unavailable"}:
         if result == "unavailable":
             return "Magazyn: brak danych"
-        balances = "kompletne" if d["required_balances"] else "niepełne"
-        return f"Magazyn: salda {d['inventory_count']}, dane o żywności, monetach i klejnotach {balances}"
+        food, coins, gems = (value(k, d["balances"][k], zone) for k in ("food", "coins", "premium"))
+        return f"Magazyn: żywność {food}, monety {coins}, klejnoty {gems} (salda: {d['inventory_count']})"
+    if (
+        module == "tasks"
+        and op in {"collect", "collect_sale", "collect_units"}
+        and result == "confirmed"
+    ):
+        return f"Zebrano: {value('gained', d['gained'], zone)}{elapsed}"
+    if op == "produce" and result in {"started", "simulated", "observed"} and d.get("duration"):
+        label = "Start farmy" if d["workers"] else "Uzupełnienie kolejki"
+        prefix = {"simulated": "Symulacja", "observed": "Obserwacja", "started": "Wysyłam"}[result]
+        seconds = d["duration"]
+        length = f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s"
+        return f"{prefix} · {label}, {length}, nowi pracownicy {d['workers']}"
+    if op == "produce" and result == "confirmed" and d.get("end"):
+        return f"Potwierdzono zlecenie, przewidywany koniec o {short_time(d['end'], zone)}"
+    if op == "changes":
+        parts = []
+        if "worker_change" in d:
+            before, after = d["worker_change"]
+            parts.append(f"pracownicy {before} → {after}")
+        for field, label in (
+            ("level_changes", "zmiany poziomu budynków"),
+            ("slots_changes", "zmiany pojemności kolejek"),
+            ("balance_changes", "zmienione salda"),
+        ):
+            if field in d:
+                parts.append(f"{label} {d[field]}")
+        return "Zmiany od ostatniego odczytu: " + ", ".join(parts)
     if op == "snapshot" and result == "validated":
         jobs = value("production", d["production"], zone)
         return f"Miasto: budynki {d['buildings']}, zlecenia {jobs}, możliwe działania {d['offers']}"
@@ -142,6 +213,11 @@ def describe(payload, zone):
         text = f"Pełna premia: {d['full']}/{d['eligible']} budynków"
         return text + (f". {d['recommendation']}" if d.get("recommendation") else "")
     if result in {"paused", "NOT_SUPPORTED", "skipped"} and reason:
+        if d["reason"] == "workers" and "reserve" in d:
+            free = value("available", d["available"], zone)
+            return f"Pominięto: wolni {free}, potrzeba {d['required']} + rezerwa {d['reserve']}"
+        if d["reason"] == "empty_priority":
+            return f"Pominięto: puste {pl.OPTIONS[d['selection']]}. Wpisz AUTO lub listę celów."
         label = "Wstrzymano konto" if result == "paused" else "Pominięto"
         if op not in {"task", "restore", "cycle", "pause"}:
             label += f" ({action})"

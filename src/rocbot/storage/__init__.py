@@ -216,6 +216,7 @@ class Store:
                 "era",
                 "daily_index",
                 "daily_time",
+                "incidents",
             ):
                 current = getattr(state, field)
                 previous = getattr(old, field)
@@ -234,11 +235,14 @@ class Store:
         ids = {b.uid for b in state.buildings}
         if "production" in retained:
             retained["production"] = [p for p in retained["production"] if p.uid in ids]
+        if "assignments" in retained:
+            retained["incident_workers"] = old.incident_workers
         if "assignments" in retained and (
             not retained["assignments"].keys() <= ids or state.workers is not None
         ):
             retained.pop("assignments")
             retained.pop("total_workers", None)
+            retained.pop("incident_workers", None)
         if state.production is not None:
             retained.pop("worker_available_at", None)
         saved = state.model_copy(update={**retained, "stale": stale, "offers": []})
@@ -250,7 +254,7 @@ class Store:
             )
             if state.production is None:
                 self._history(key, "sync", "validated", str(len(state.buildings)))
-                return
+                return old
             self.db.execute("DELETE FROM production WHERE account=?", (key,))
             self.db.executemany(
                 "INSERT INTO production VALUES(?,?,?,?)",
@@ -261,6 +265,7 @@ class Store:
                 ],
             )
             self._history(key, "sync", "validated", str(len(state.buildings)))
+        return old
 
     def finish(self, key, due, reason=None):
         status = ("backoff" if due is not None else "paused") if reason else "scheduled"
@@ -345,7 +350,7 @@ class Store:
                         "INSERT INTO battles VALUES(?,?,?)",
                         (key, offer.request_id, result.model_dump_json()),
                     )
-                if offer.operation == "collect":
+                if offer.operation in ("collect", "collect_units", "collect_sale"):
                     self.db.executemany(
                         "INSERT INTO earnings VALUES(?,?,?,?)",
                         [(key, time.time(), k, v) for k, v in result.gained.items()],
