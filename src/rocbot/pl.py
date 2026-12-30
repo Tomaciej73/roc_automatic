@@ -35,6 +35,7 @@ CITIES = {
 
 OPTIONS = {
     "debug": "diagnostyka",
+    "log_alias": "alias_logów",
     "min_interval": "minimalny_odstęp",
     "sync_interval": "odstęp_synchronizacji",
     "timeout": "limit_czasu",
@@ -76,6 +77,33 @@ OPTIONS = {
 
 FIELDS = {
     **OPTIONS,
+    "server": "serwer",
+    "method": "metoda",
+    "request_bytes": "wysłano_B",
+    "response_bytes": "odebrano_B",
+    "client_version": "wersja_gry",
+    "messages": "komunikaty",
+    "types": "typy",
+    "worker_rows": "wpisy",
+    "separate_workers": "inna_grupa",
+    "push_rows": "wpisy_push",
+    "free": "wolni",
+    "assigned_count": "zajęci",
+    "slots": "miejsca",
+    "jobs": "pozycje",
+    "ready_count": "gotowe",
+    "running": "w_toku",
+    "waiting": "oczekujące",
+    "farm": "gospodarstwo",
+    "kind": "typ",
+    "durations": "czasy_s",
+    "inventory_count": "liczba_sald",
+    "required_balances": "wymagane_salda",
+    "candidates": "propozycje",
+    "module_count": "liczba_modułów",
+    "worker_fields": "pola_pracownika",
+    "enabled_modules": "włączone_moduły",
+    "source": "źródło",
     "hour": "zebrano_1h",
     "day": "zebrano_24h",
     "wins": "zwycięstwa",
@@ -153,6 +181,7 @@ FIELDS = {
 
 COMPONENTS = {
     **MODULES,
+    "storage": "baza",
     "service": "usługa",
     "accounts": "konta",
     "scheduler": "harmonogram",
@@ -172,6 +201,12 @@ OPERATIONS = {
     "validate": "sprawdzenie ustawień",
     "credentials_or_provider": "sprawdzenie danych logowania i dostawcy",
     "callback": "obsługa zdarzenia",
+    "roster": "pracownicy",
+    "queue": "kolejka farmy",
+    "inventory": "magazyn",
+    "protobuf": "protobuf",
+    "profile": "profil konta",
+    "plan_actions": "wybór działań",
     "login": "logowanie",
     "sync": "synchronizacja",
     "snapshot": "weryfikacja stanu miasta",
@@ -201,6 +236,8 @@ OPERATIONS = {
 }
 
 RESULTS = {
+    "found": "odnaleziono zapisany profil",
+    "created": "utworzono nowy profil w bazie",
     "ready": "gotowość",
     "starting": "uruchamianie",
     "stopped": "zatrzymano",
@@ -236,6 +273,8 @@ RESULTS = {
     "already_used": "kod już wykorzystano",
     "NOT_SUPPORTED": "funkcja nieobsługiwana",
     "read_only": "tylko odczyt danych gry",
+    "decoded": "odczytano",
+    "unavailable": "brak danych",
     "simulated": "symulacja bez wysyłania",
     "observed": "obserwacja",
     "active": "konta skonfigurowane",
@@ -243,7 +282,9 @@ RESULTS = {
 }
 
 REASONS = {
+    "missing_password": "brak prawidłowego hasła. Sprawdź klucz_hasła i odpowiadający mu wpis w pliku JSON",
     "missing_or_invalid_credentials_or_provider": "sprawdź plik z hasłami, klucz konta i ustawienia dostawcy",
+    "ambiguous_account": "w bazie jest kilka historii tego konta, sprawdź kopie bazy przed wznowieniem",
     "configuration": "błąd konfiguracji",
     "validation": "dane nie przeszły weryfikacji",
     "temporary": "przejściowy błąd komunikacji",
@@ -286,6 +327,10 @@ REASONS = {
     "rotation": "nieprawidłowy obrót budynku",
     "unknown_definition": "nieznana definicja budynku",
     "provider_read_only": "dostawca nie obsługuje tej operacji w grze",
+    "worker_list_missing": "brak listy w CityDTO",
+    "worker_role_unknown": "nierozpoznany typ pracownika",
+    "worker_row_unknown": "nierozpoznane pola pracownika",
+    "worker_binding_unknown": "nieznany przydział pracownika miasta",
     "unknown_workers": "brak danych o dostępnych pracownikach",
     "unknown_thresholds": "brak progów premii kulturowej",
     "no_authorized_offer": "brak dozwolonego działania zgodnego z ustawieniami",
@@ -353,3 +398,10 @@ def reason(code):
     if match := re.fullmatch(r"([a-z]+)_http_(\d{3})", code):
         return f"{OPERATIONS.get(match[1], 'żądanie')} (HTTP {match[2]})"
     return "nieznana przyczyna"
+
+
+def account_label(name, world):
+    # Numer świata w konfiguracji i w JSON pozostaje identyfikatorem serwera.
+    if world and world.isascii() and world.isdigit():
+        world = "EU" + world
+    return f"{name}@{world}" if world else name

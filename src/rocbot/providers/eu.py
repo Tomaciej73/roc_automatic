@@ -98,6 +98,7 @@ class ReadOnly:
                     label,
                     "response",
                     level="DEBUG",
+                    method=method,
                     status=status,
                     elapsed=time.monotonic() - start,
                 )
@@ -324,6 +325,15 @@ class ReadOnly:
                     elapsed=time.monotonic() - started,
                 )
                 self.ready = False
+                event(
+                    self.account,
+                    "validation",
+                    "account",
+                    "validated",
+                    level="DEBUG",
+                    client_version=self.version,
+                    server=urlsplit(self.server).hostname,
+                )
             if (
                 not self.ready
                 or self.full_sync
@@ -341,7 +351,16 @@ class ReadOnly:
                     )
                     for n, raw in parts
                 )
-                event(self.account, "validation", "startup", "Any", level="DEBUG")
+                event(
+                    self.account,
+                    "validation",
+                    "startup",
+                    "Any",
+                    level="DEBUG",
+                    response_bytes=len(data),
+                    messages=len(parts),
+                    types=len({name for name, _ in parts}),
+                )
                 if not self.design_checked and "CityOptimizer" in self.account.modules:
                     async with _DESIGN_LOCK:
                         design_data = await self._read("gamedesign")
@@ -363,6 +382,7 @@ class ReadOnly:
                                 "gamedesign",
                                 "BuildingDefinitionDTO",
                                 level="DEBUG",
+                                response_bytes=len(design_data),
                                 count=len(self.design),
                             )
                         self.design_checked = True

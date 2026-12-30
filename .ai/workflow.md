@@ -1,4 +1,22 @@
-# Praca nad RoCBot 0.2.0
+# Praca nad RoCBot 0.3.1
+
+## Rozpoznawanie kont od 0.3.1
+
+Migracja 4 dodaje indeks na części starego identyfikatora po pierwszym ukośniku. Pole to zawiera świat, miasto i skrót loginu. Pole `accounts.account` zachowuje dotychczasową wartość. Nowe klucze mają trzy części. W kodzie korzystającym z danych po odtworzeniu konta używaj `store.key_for(a)`, w statusie `account_key(db, a)`. Funkcja `identity(a)` określa bieżący format i nie uwzględnia kluczy starszych profili.
+
+Testy w test_identity.py obejmują schematy 1–3, zmianę sekcji, rotację klucza, wznowienie z dowodem operacji i konflikt kilku historii. Przypadek konfliktu ma zatrzymać wyłącznie ten profil bez zmiany jego wierszy. Sprawdź zarówno `[Baza]` w DEBUG, jak i status. Przed przenosinami zatrzymaj źródłową instancję i zachowaj cały katalog danych.
+
+Weryfikacja 0.3.1 objęła 165 testów w obrazie verify, Ruff, lokalną budowę oraz testy scripts/release.sh dla Docker Compose i init.d. W dodatkowym teście obraz 0.2.0 zapisał syntetyczny profil w SQLite ze schematem 3. Obraz 0.3.1 dwukrotnie otworzył tę bazę po zmianie nazwy sekcji i klucza hasła. Pozostały jeden profil, termin, blokada kolejnej próby logowania i nierozliczona operacja z dowodem. Oba kontenery działały bez sieci. Konsola i JSONL wyświetliły zgodnie 1 wolnego i 16 zajętych. To liczby z testu lokalnego.
+
+## Diagnostyka 0.3.0
+
+W logu użytkownika z wersji 0.2.0 widać prawidłowe logowanie i pobranie stolicy. Konto wyświetlało alias nagłówka sekcji. Pole alias_logów zmienia wyłącznie warstwę prezentacji. Nigdy nie zmieniaj tożsamości SQLite w celu zmiany etykiety.
+
+W lokalnym HAR pierwsza lista ma 17 wpisów. Po rozpoczęciu produkcji u rzemieślnika pozostaje 1 wolny pracownik. Po odblokowaniu handlu kolejne WorkersPush mają 21 wpisów, w tym 4 z polem 2 równym 1. Podstawienie tych list do dekodera miasta odtwarza brak danych w poprzedniej wersji i daje 1 wolnego z 17 po rozdzieleniu grup. Przyczyna na VPS wymaga odczytu bieżącego zdarzenia roster. Do dalszej analizy wystarczą zdarzenia roster, queue, startup i snapshot z roc.jsonl po usunięciu prywatnych danych.
+
+## Budowanie lokalne w 0.2.1
+
+Compose ma jawne `pull_policy: build` i używa Dockerfile z katalogu projektu. W dwóch odrębnych projektach testowych z wyłączonymi kontami i nowymi lokalnymi tagami sprawdzono `docker compose up -d` po zmianie oraz `docker compose up -d --build --pull never` na konfiguracji 0.2.0. W obu przypadkach obraz powstał lokalnie, bez próby pobrania RoCBot z rejestru. Kontenery przeszły kontrolę zdrowia. Sprawdzono też `docker compose build roc` i wersję 0.2.1 wewnątrz zbudowanego obrazu.
 
 ## Źródła i granice
 

@@ -5,9 +5,9 @@ from pydantic import ValidationError
 
 from rocbot.config import validation_details
 from rocbot.logging import event, failure
+from rocbot.logging.diagnostics import snapshot_events
 from rocbot.policies import next_sync
 from rocbot.providers import GameProvider
-from rocbot.storage import identity
 from rocbot.tasks import run_modules
 from rocbot.validation import Pause, SessionExpired, Temporary, snapshot
 
@@ -15,7 +15,7 @@ from rocbot.validation import Pause, SessionExpired, Temporary, snapshot
 class Runner:
     def __init__(self, account, provider: GameProvider, store):
         self.a = account
-        self.key = identity(account)
+        self.key = store.key_for(account)
         self.provider = provider
         self.store = store
         self.lock = asyncio.Lock()
@@ -39,7 +39,7 @@ class Runner:
                     raise Pause("login_limit")
                 data = await self.provider.sync()
                 state = snapshot(data, a)
-                event(a, "validation", "snapshot", "validated", level="DEBUG")
+                snapshot_events(a, state)
                 self.store.save(self.key, state)
                 event(
                     a,

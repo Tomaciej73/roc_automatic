@@ -1,8 +1,10 @@
 services:
   roc:
     image: rocbot:${ROC_VERSION}
+    pull_policy: build
     build:
       context: .
+      dockerfile: Dockerfile
       args:
         VERSION: ${ROC_VERSION}
     user: "${ROC_UID}:${ROC_GID}"

@@ -175,7 +175,7 @@ class WorkerManager(Manager):
 
     def analyze(self, a, state, store, key):
         if state.workers is None:
-            return "NOT_SUPPORTED", {"reason": "unknown_workers"}
+            return "NOT_SUPPORTED", {"reason": state.worker_issue or "unknown_workers"}
         return "analyzed", dict(
             available=state.workers,
             total=state.total_workers,
@@ -309,7 +309,7 @@ async def run_modules(a, key, provider, state, store):
     for name in a.modules:
         manager = MANAGERS[name]
         started = monotonic()
-        event(a, name, "task", "started")
+        event(a, name, "task", "started", level="DEBUG")
         if not manager.operations:
             if isinstance(manager, CityOptimizer):
                 result, info = await asyncio.to_thread(manager.analyze, a, state, None, key)
@@ -331,7 +331,17 @@ async def run_modules(a, key, provider, state, store):
             event(a, name, "task", "await_fresh_snapshot", level="DEBUG")
             continue
         reason = "no_authorized_offer"
-        for o in manager.select(a, state):
+        candidates = manager.select(a, state)
+        event(
+            a,
+            name,
+            "plan_actions",
+            "analyzed",
+            level="DEBUG",
+            offers=sum(o.operation in manager.operations for o in state.offers),
+            candidates=len(candidates),
+        )
+        for o in candidates:
             if a.mode != "simulate" and o.operation not in provider.capabilities:
                 reason = "NOT_SUPPORTED"
                 continue

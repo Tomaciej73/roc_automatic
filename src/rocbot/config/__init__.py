@@ -82,6 +82,8 @@ class Settings(BaseModel):
 
 class Account(Settings):
     id: ALIAS
+    log_alias: ALIAS | None = None
+
     enabled: bool = False
     world: ALIAS
     username: str = Field(min_length=1, max_length=256, repr=False)
@@ -119,6 +121,10 @@ class Account(Settings):
     allow_gems: bool = False
     allow_purchases: bool = False
     resume_generation: int = Field(0, ge=0, le=2**63 - 1)
+
+    @property
+    def display_name(self) -> str:
+        return self.log_alias or self.id
 
     @field_validator(
         "modules",
@@ -253,6 +259,7 @@ def read_config(file: Path):
     errors = {}
     seen = set()
     aliases = set()
+    displays = set()
     for index, section in enumerate(ini.sections(), 1):
         if section in global_sections:
             continue
@@ -269,6 +276,9 @@ def read_config(file: Path):
                 key = account.username.casefold()
                 if key in seen:
                     raise Issue("ten użytkownik ma już włączone konto")
+                if account.display_name.casefold() in displays:
+                    raise Issue("powtórzony alias logów")
+                displays.add(account.display_name.casefold())
                 seen.add(key)
                 accounts.append(account)
         except ValueError as exc:

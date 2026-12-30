@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from configparser import Error
+from contextlib import closing
 
 import pytest
 from pydantic import ValidationError
@@ -85,9 +86,10 @@ def test_rotation(tmp_path, account, monkeypatch):
         for i in range(12):
             event(account, "test", "rotate", "line", count=i)
         assert not old.exists()
-        archives = list(tmp_path.glob("*.gz"))
-        assert len(archives) == 2
-        assert all(b"rotate" in gzip.open(f).read() for f in archives)
+        for name in ("roc.log", "roc.jsonl"):
+            archives = list(tmp_path.glob(name + ".*.gz"))
+            assert len(archives) == 2
+            assert all(b"rotate" in gzip.open(f).read() for f in archives)
         assert "liczba=11" in (tmp_path / "roc.log").read_text()
     finally:
         LOG.removeHandler(handler)
@@ -214,3 +216,41 @@ def test_secret_fix_rechecked_without_resuming_protocol_pause(store, account):
     assert store.restore(account)[0]
     store.finish(identity(account), None, "blocked")
     assert store.restore(account) == (None, "blocked")
+
+
+async def test_migrated_account_uses_old_row_for_bad_and_rotated_secret(
+    tmp_path, monkeypatch, provider
+):
+    from test_identity import old_database, renamed_config
+
+    a, paths = renamed_config(tmp_path, monkeypatch)
+    path = tmp_path / "roc.sqlite3"
+    old = old_database(path, a, ["pierwsze"])
+    monkeypatch.setenv("ROC_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ROC_CONFIG", str(paths.config))
+    monkeypatch.setenv("ROC_SECRETS", str(tmp_path / "keys"))
+    (tmp_path / "keys").write_text('{"poprzedni":"przyklad"}')
+
+    def factory(profile, pwd):
+        assert profile.id == "tomek" and pwd.get_secret_value() == "przyklad"
+        return provider
+
+    stop = asyncio.Event()
+    stop.set()
+    await serve(stop, factory)
+    with closing(Store(path)) as store:
+        assert store.key_for(a) == old
+        assert store.db.execute("SELECT reason FROM accounts").fetchone()[0] == "configuration"
+    assert not provider.called.is_set()
+    (tmp_path / "keys").write_text('{"nowy":"przyklad"}')
+    stop.clear()
+    task = asyncio.create_task(serve(stop, factory))
+    try:
+        await asyncio.wait_for(provider.called.wait(), 5)
+    finally:
+        stop.set()
+        await task
+    with closing(Store(path)) as store:
+        assert store.key_for(a) == old
+        assert store.db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0] == 1
+        assert store.stored(old).workers == 5

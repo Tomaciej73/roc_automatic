@@ -6,6 +6,7 @@ import sqlite3
 import time
 from pathlib import Path
 
+from rocbot.logging import event
 from rocbot.models import Offer, Snapshot
 
 MIGRATIONS = (
@@ -58,12 +59,37 @@ MIGRATIONS = (
     CREATE INDEX earnings_time ON earnings(account,at);
     CREATE INDEX operation_time ON history(account,operation,result,at);
     """,
+    """
+    CREATE INDEX legacy_profile ON accounts(substr(account, instr(account, '/') + 1));
+    """,
 )
 
 
+class AmbiguousAccount(Exception):
+    """Kilka historii jednego profilu. Żadna nie ma pierwszeństwa."""
+
+
 def identity(a):
+    """Stała tożsamość profilu. Nazwy sekcji i sekretów mogą się zmieniać."""
     login = hashlib.sha256(a.username.casefold().encode()).hexdigest()
-    return f"{a.id}/{a.world}/{a.city}/{login}"
+    return f"{a.world}/{a.city}/{login}"
+
+
+def account_key(db, a):
+    """W schematach 1–3 klucz zawierał dodatkowy prefiks 'sekcja/'.
+
+    Zachowujemy fizyczny klucz, także w tabelach z historią i dowodami.
+    Pola profilu nie dopuszczają '/', więc oba formaty są rozłączne.
+    """
+    profile = identity(a)
+    rows = db.execute(
+        """SELECT account FROM accounts
+           WHERE account=? OR substr(account, instr(account, '/') + 1)=? LIMIT 2""",
+        (profile, profile),
+    ).fetchall()
+    if len(rows) > 1:
+        raise AmbiguousAccount()
+    return rows[0][0] if rows else None
 
 
 class Store:
@@ -82,13 +108,28 @@ class Store:
     def close(self):
         self.db.close()
 
+    def key_for(self, a):
+        key = account_key(self.db, a)
+        if key is None:
+            raise RuntimeError("Brak konta w bazie po odtworzeniu")
+        return key
+
     def restore(self, a):
-        key = identity(a)
+        try:
+            existing = account_key(self.db, a)
+        except AmbiguousAccount:
+            return None, "ambiguous_account"
+        result = self._restore(a, existing or identity(a))
+        event(a, "storage", "restore", "found" if existing else "created", level="DEBUG")
+        return result
+
+    def _restore(self, a, key):
         now = time.time()
         with self.db:
             self.db.execute(
-                """INSERT OR IGNORE INTO accounts(account,alias,world,state,generation,updated)
-                             VALUES(?,?,?,'ready',?,?)""",
+                """INSERT INTO accounts(account,alias,world,state,generation,updated)
+                   VALUES(?,?,?,'ready',?,?)
+                   ON CONFLICT(account) DO UPDATE SET alias=excluded.alias""",
                 (key, a.id, a.world, a.resume_generation, now),
             )
             row = self.db.execute("SELECT * FROM accounts WHERE account=?", (key,)).fetchone()

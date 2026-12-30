@@ -4,12 +4,13 @@ import signal
 import time
 from contextlib import AsyncExitStack
 
+from rocbot import pl
 from rocbot.accounts import Runner
-from rocbot.config import ROOT, Paths, password, read_config, validation_details
+from rocbot.config import ROOT, Issue, Paths, password, read_config, validation_details
 from rocbot.logging import event, failure
 from rocbot.providers.eu import create_provider
 from rocbot.scheduler import Schedule
-from rocbot.storage import Store, identity
+from rocbot.storage import Store
 
 
 async def serve(stop=None, factory=create_provider):
@@ -74,6 +75,18 @@ async def serve(stop=None, factory=create_provider):
             try:
                 pwd = password(paths.secrets, a)
                 provider = factory(a, pwd)
+                event(
+                    a,
+                    "config",
+                    "profile",
+                    "loaded",
+                    level="DEBUG",
+                    debug=a.debug,
+                    city=a.city,
+                    enabled_modules=[pl.MODULES[m] for m in a.modules],
+                    sync_interval=a.sync_interval,
+                    min_interval=a.min_interval,
+                )
                 event(a, "accounts", "restore", "ready", mode=a.mode, provider=a.provider)
                 stack.push_async_callback(provider.close)
                 runner = Runner(a, provider, store)
@@ -92,9 +105,11 @@ async def serve(stop=None, factory=create_provider):
                     "config",
                     "credentials_or_provider",
                     exc,
-                    reason="missing_or_invalid_credentials_or_provider",
+                    reason="missing_password"
+                    if isinstance(exc, Issue)
+                    else "missing_or_invalid_credentials_or_provider",
                 )
-                store.finish(identity(a), None, "configuration")
+                store.finish(store.key_for(a), None, "configuration")
         stack.push_async_callback(clock.close)
         clock.clock.resume()
         event(None, "service", "startup", "ready", pending=len(clock.clock.get_jobs()))

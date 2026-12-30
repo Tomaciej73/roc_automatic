@@ -1,4 +1,4 @@
-# Kontrakt EU w RoCBot 0.2.0
+# Kontrakt EU w RoCBot 0.3.1
 
 ## Co zostało sprawdzone
 
@@ -24,7 +24,7 @@ Test lokalny HAR potwierdza dekodowanie stolicy, zgodność pól trzech odbioró
 | CityDTO | Typ w 3 lub 2, budynki 4, pracownicy 5, ekspansje 6. W ekspansji pozycja 2 i 3, wymiary 6 i 7. Pole 5 wyklucza grunt w budowie |
 | BuildingDTO | Identyfikator 1/1/1, nazwa 2, pozycja 4 i 5, wpisy 6, obrót 9, rozmiar kolejki 11, skórka 15, poziom 18, zmiany kultury ze znakiem 21/2 |
 | Wpis produkcji | Numer 1, receptura 2, czas 3, pozycja 6, znacznik ukończenia 7 i długość w sekundach 14. Pusty czas oznacza nieznany start. Koniec to start zaokrąglony w górę plus długość. Prognoza zwolnienia pracownika uwzględnia kolejne pozycje i nie przydziela go wcześniej |
-| Pracownicy | Unikalny identyfikator w 1 i powiązanie z budynkiem 3/2. Wyłącznie pole 1 oznacza pracownika wolnego. Nieznany przydział wyłącza planowanie. Identyfikatory samych pracowników pozostają w pamięci |
+| Pracownicy | Identyfikator w 1, rodzaj w 2, powiązanie z budynkiem 3/2. Po odblokowaniu handlu WorkersPush zawiera dodatkowe wpisy z polem 2 równym 1. Dekoder oddziela tę grupę od załogi miasta. Pracownik miasta z samym identyfikatorem lub jawnie zerowym typem jest wolny. Nierozpoznany typ lub przydział blokuje planowanie zależne od pracowników. Liczebność WorkersPush służy diagnostyce, przydziały pochodzą z CityDTO. Identyfikatory pracowników pozostają w pamięci |
 | InventoryDTO, InventoryUpdateDTO | Wpisy 1, definicja Any w 1, nazwa ResourceDefinitionDTO w 1, saldo bezwzględne w 2. Odczyt obejmuje food, coins, premium, research_points, towary i inne zasoby. Pominięta liczba pozostaje nieznana. Wyraźne zero jest zapisywane |
 | PlayerDTO, ResearchStateDTO | Epoka 6. W wierszach badań 1 identyfikator 2, kod stanu 3 i wkłady 4. Stan 2 jest używany tylko przez lokalny filtr wymagań |
 | QuestlinesDTO i DailyBonusPush | Wiersze 1, nazwa 2, stan 3, wartości zadań 5. W bonusie indeks 1/3 i czas 1/4 nie wystarczają do potwierdzenia odbioru |

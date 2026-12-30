@@ -119,6 +119,11 @@ class Snapshot(Model):
     production: list[Production] | None = None
     assignments: dict[ID, Amount] | None = None
     total_workers: Amount | None = None
+    worker_rows: Amount | None = None
+    separate_workers: Amount | None = None
+    worker_issue: ID | None = None
+    worker_fields: list[Amount] = []
+    push_rows: Amount | None = None
     expansions: list[Area] | None = None
     technologies: dict[ID, Amount] | None = None
     investments: dict[ID, Goods] | None = None

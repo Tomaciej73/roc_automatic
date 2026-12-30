@@ -1,4 +1,4 @@
-# RoCBot 0.2.0
+# RoCBot 0.3.1
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -26,6 +26,19 @@ Dostawca EU obsługuje odczyt. Wersja klienta 1.153.0 ma dodatkowy adapter do wy
 | optymalizacja miasta | Lokalne wskazówki po polsku, jeśli są dostępne definicje | Ruch, obrót, zamiana, zasięg statyczny, progi premii i ochrona wybranych pól. Bez zmian w grze |
 
 Reguły lokalne wymagają propozycji z danymi technicznymi. Symulacja na koncie nie tworzy brakujących ofert. Testowego dostawcy nie można wybrać w konfiguracji.
+
+## Uruchamianie bezpośrednio przez Docker Compose
+
+W istniejącym klonie z przygotowanymi katalogami, ACC.ini i plikiem sekretów sprawdź, czy ROC_VERSION w lokalnym .env odpowiada plikowi VERSION. Polecenia uruchom w katalogu projektu.
+
+```bash
+docker compose config -q
+docker compose up -d
+docker compose ps
+docker compose logs --tail 100 roc
+```
+
+Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy każdym `up`. Warstwy mogą pochodzić z pamięci podręcznej. Nazwa `rocbot:${ROC_VERSION}` to lokalny tag. Budowanie może wymagać pobrania obrazu bazowego Pythona i zależności. Samo `docker compose build` buduje obraz bez uruchamiania usługi. Skrypt init.d nadal korzysta z przygotowanego obrazu z opcjami `--no-build --pull never`.
 
 ## Instalacja na Debianie
 
@@ -75,7 +88,8 @@ wagi_produkcji = {"food":50,"coins":40,"goods":10}
 | Ustawienia | Znaczenie |
 |---|---|
 | dostawca, tryb | eu_tylko_odczyt obsługuje odczyt. eu_potwierdzone wymaga stolicy i wersji 1.153.0. Obserwacja raportuje, symulacja sprawdza propozycje bez zapisu zamiaru, wykonanie zezwala wyłącznie na obsługiwane zmiany. Wymaga eu_potwierdzone |
-| diagnostyka | tak w przykładzie włącza DEBUG. Własne ustawienia dla każdego konta |
+| diagnostyka | tak włącza DEBUG dla danego konta. Wielkość liter nie ma znaczenia. Ustawienie konta ma pierwszeństwo przed ogólnym |
+| alias_logów | Opcjonalna publiczna nazwa wyświetlana w obu dziennikach, konsoli i statusie. Domyślna nazwa pochodzi z nagłówka sekcji. Każde włączone konto musi mieć odrębną nazwę |
 | minimalny_odstęp, odstęp_synchronizacji, limit_czasu, maksymalne_opóźnienie | W sekundach. Odpowiednio 10, 1800, 30 i 21600. Zdarzenie lub potrzeba potwierdzenia może przyspieszyć odczyt. Retry-After może wydłużyć przerwę |
 | limit_logowań, wznowienie_sesji_po | Limit logowań w ciągu godziny, domyślnie 3. Ogranicza też kolejne nieudane cykle logowania. Po 401 domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. W razie gry na telefonie warto użyć 0, gdyż sam 401 nie określa przyczyny |
 | numer_wznowienia | Po usunięciu przyczyny trwałej pauzy zwiększ liczbę i zrestartuj usługę. Nie usuwa nierozliczonych operacji |
@@ -89,7 +103,7 @@ wagi_produkcji = {"food":50,"coins":40,"goods":10}
 | zarezerwowane_pola | Lista współrzędnych zajętych na potrzeby rozbudowy |
 | zezwól_na_klejnoty, zezwól_na_zakupy | Tylko przy symulacji można dopuścić analizę płatnej propozycji. Brak obsługi płatnych operacji EU |
 
-Przed wysłaniem zmiany baza zapisuje zamiar. Wstępny dowód z odpowiedzi zostaje w SQLite do ponownego odczytu. Po potwierdzeniu można od razu wybrać następną akcję. Przy utracie odpowiedzi system zachowuje zamiar i blokuje kolejne zmiany. Sprawdź konto i logi. Samo wznowienie nie potwierdzi operacji. Nie kasuj bazy i nie zmieniaj aliasu w celu ponowienia.
+Przed wysłaniem zmiany baza zapisuje zamiar. Wstępny dowód z odpowiedzi zostaje w SQLite do ponownego odczytu. Po potwierdzeniu można od razu wybrać następną akcję. Przy utracie odpowiedzi system zachowuje zamiar i blokuje kolejne zmiany. Sprawdź konto i logi. Samo wznowienie nie potwierdzi operacji. Nie kasuj bazy w celu ponowienia. Zmiana nagłówka sekcji zachowuje wszystkie oczekujące operacje.
 
 ## Środowisko, diagnostyka i aktualizacja
 
@@ -101,10 +115,62 @@ Plik .env jest lokalny i ignorowany przez Git. [Wzór](.env.example) zawiera wsz
 | ROC_LOG_DIR, ROC_DATA_DIR | Katalogi na hoście. Domyślnie ./var/log i ./var/data. Przed zmianą katalogu danych zatrzymaj usługę i przenieś kompletną bazę |
 | ROC_CONFIG, ROC_SECRETS | Ścieżki do ACC.ini i pliku Docker Secrets |
 | ROC_UID, ROC_GID, ROC_MOUNT | Dedykowane identyfikatory procesu i punkt montowania w kontenerze |
-| ROC_TZ, ROC_CONSOLE | Strefa IANA i kopia logów w Docker Logs. 1 włącza, 0 wyłącza kopię |
+| ROC_TZ, ROC_CONSOLE | Strefa IANA i format Docker Logs. Dostępne wartości to 1, color, debug, plain, json, 0 |
 | ROC_LOG_BYTES, ROC_ARCHIVES, ROC_RETENTION_DAYS | Rotacja, liczba archiwów gzip i retencja w dniach |
 
-Domyślny plik to `var/log/roc.log`. Poziomy to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Logi obejmują alias, świat, czynność, wynik, czasy, powody pominięcia i dane dotyczące danej operacji. Debugowanie nie wypisuje treści HTTP, haseł, cookies ani kodów bonusowych. Przed udostępnieniem sprawdź aliasy, identyfikatory i stan konta w logach. Surowy HAR, baza i kopie zapasowe mogą zawierać dane prywatne.
+### Jak bot rozpoznaje konto po aktualizacji lub przenosinach
+
+Od wersji 0.3.1 bot szuka profilu po skrócie loginu (`użytkownik` bez rozróżniania wielkości liter), świecie i mieście. Przy pierwszym starcie automatycznie aktualizuje bazę. W diagnostyce wpis `[Baza] Odnaleziono zapisany profil` potwierdza dopasowanie. Jeśli spodziewasz się historii, a widzisz `Utworzono nowy profil w bazie`, sprawdź ścieżkę ROC_DATA_DIR i ustawienia profilu.
+
+| Zmiana | Skutek |
+|---|---|
+| `[konto:pierwsze]` na `[konto:tomek]` lub zmiana `alias_logów` | Historia, terminy, limity, pauzy i nierozliczone operacje zostają przy koncie |
+| Zmiana hasła lub nazwy `klucz_hasła` | Historia zostaje. Nazwa klucza musi odpowiadać wpisowi w pliku z hasłami. Bez prawidłowej wartości konto czeka na poprawę konfiguracji |
+| Inny login, świat lub miasto | Osobny profil. Poprzedni pozostaje w bazie |
+| Nowy VPS | Zatrzymaj poprzednią usługę i przenieś cały katalog ROC_DATA_DIR wraz z plikami SQLite, własny .env, ACC.ini i plik z hasłami. Sam klon Git nie zawiera historii. Sprawdź prawa dostępu do plików i uruchom tylko jedną instancję |
+
+Gdy starsza wersja zapisała kilka historii dla tego samego profilu, bot wstrzymuje to konto przed logowaniem. Status i logi zgłoszą konflikt. Zachowaj kopie wszystkich historii do sprawdzenia nierozliczonych operacji. Pole `numer_wznowienia` nie rozstrzyga konfliktu.
+
+### Które konto jest widoczne w logach
+
+Nazwa wyświetlana pochodzi z pola `alias_logów` albo z nagłówka sekcji. W istniejącej sekcji, np. `[konto:pierwsze]`, możesz ustawić poniższe wartości.
+
+```ini
+alias_logów = tomek
+diagnostyka = TAK
+```
+
+W ACC.ini pozostaw `świat = 2`. W konsoli i statusie zobaczysz `tomek@EU2`. Plik JSONL zachowuje oddzielne pola `account` i `world` oraz pełny czas z datą. Pole `message` zawiera krótki komunikat, a `details` zawiera wartości do filtrowania. Wpis `klucz_hasła` służy wyłącznie do odczytu hasła.
+
+Przykładowy fragment konsoli dla jednego wolnego pracownika i szesnastu zajętych
+
+```text
+13:28:36  [DEBUG]  [tomek@EU2]  [Baza]       Odnaleziono zapisany profil
+13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Pracownicy: 1 wolny - 16 zajętych
+13:29:28  [DEBUG]  [tomek@EU2]  [Dane]       Gospodarstwo wiejskie 1 (poz. 6): kolejka 3/3, gotowe 0, w toku 1, czeka 2, koniec o 13:36:11
+```
+
+Brak wiarygodnych danych daje komunikat z przyczyną. Liczba zero oznacza odczytany stan.
+
+### Format i diagnostyka
+
+- `ROC_CONSOLE=1` lub `color` wyświetla krótkie, kolorowe wiersze z poziomami DEBUG, INFO, WARNING, ERROR i CRITICAL.
+- `ROC_CONSOLE=debug` ukrywa INFO w kolorowym widoku Dockera. Włącz też `diagnostyka = tak` w ACC.ini. Błędy i ostrzeżenia pozostają widoczne. Oba pliki zachowują INFO.
+- `ROC_CONSOLE=plain` jest przydatne, gdy podgląd pokazuje kody ANSI jako tekst. `ROC_CONSOLE=json` zapisuje do strumieni kontenera po jednym obiekcie JSON w wierszu. `0` wyłącza kopię w konsoli.
+- `var/log/roc.jsonl` zawiera zdarzenia procesu z czasem i strefą, poziomem, kanałem technical lub business, kontem, światem, modułem, operacją, wynikiem i szczegółami. Wartości liczbowe, logiczne i null zachowują swoje typy. Oba pliki mają osobną rotację i retencję. Uwzględnij miejsce na dwa zestawy archiwów.
+- DEBUG pokazuje m.in. metodę i status HTTP, czasy, wersję klienta, serwer, wielkość odpowiedzi startowej, liczebność typów protobuf, wykryte grupy pracowników oraz kolejki farm. Numer farmy pochodzi z kolejności położenia w mieście. Czasy w `details.durations` są w sekundach, a `details.end` to czas uniksowy. Nazwa operacji `roster` oznacza analizę pracowników. Przy braku danych pole `details.reason` wskazuje przyczynę.
+
+Po zmianie .env lub ACC.ini odtwórz kontener. Polecenia z jq są opcjonalne i dotyczą domyślnej ścieżki logów.
+
+```bash
+docker compose up -d --force-recreate
+docker compose logs --no-log-prefix -f --tail 100 roc
+tail -n 100 var/log/roc.jsonl
+tail -n 500 var/log/roc.jsonl | jq -c 'select(.level=="DEBUG" and .account=="tomek")'
+tail -n 500 var/log/roc.jsonl | jq 'select(.operation=="roster" or .operation=="queue")'
+```
+
+Domyślny plik tekstowy to `var/log/roc.log`. Poziomy to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Logi obejmują alias, świat, czynność, wynik, czasy, powody pominięcia i dane dotyczące danej operacji. Debugowanie nie wypisuje treści HTTP, haseł, cookies ani kodów bonusowych. Przed udostępnieniem sprawdź aliasy, identyfikatory i stan konta w logach. Surowy HAR, baza i kopie zapasowe mogą zawierać dane prywatne.
 
 Przed aktualizacją zatrzymaj usługę i wykonaj chronioną kopię .env, ACC.ini, sekretów i całego ROC_DATA_DIR. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj ROC_CONSOLE, ustaw ROC_VERSION zgodnie z VERSION, ponów instalację i wykonaj start. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
 

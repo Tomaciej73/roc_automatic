@@ -1,6 +1,7 @@
 """Wspólny dziennik zdarzeń i obu strumieni wyjściowych procesu."""
 
 import gzip
+import json
 import logging
 import os
 import re
@@ -15,6 +16,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from rocbot import pl
+from rocbot.logging.messages import describe, value
 
 LOG = logging.getLogger("rocbot")
 LOG.propagate = False
@@ -40,51 +42,63 @@ def clean(value):
     return "".join(c if c.isprintable() else " " for c in text[:4096])
 
 
-def _value(name, value):
-    if value is None:
-        return "brak danych"
-    if name == "mode":
-        return {"observe": "obserwacja", "simulate": "symulacja", "execute": "wykonanie"}.get(
-            value, value
-        )
-    if name == "reason":
-        return pl.reason(value)
-    if name == "city":
-        return pl.CITIES.get(value, value)
-    if name == "battle":
-        return {"won": "zwycięstwo", "lost": "porażka", "draw": "remis"}.get(
-            value, "nierozstrzygnięta"
-        )
-    if name == "selection":
-        return pl.OPTIONS.get(value, "spełniono wymagania").replace("_", " ")
-    if name in ("end", "next_sync", "next_free") and isinstance(value, (int, float)):
-        return datetime.fromtimestamp(value, LocalTime.zone).isoformat(timespec="seconds")
+def _safe(key, value):
+    if SENSITIVE.search(key) or key.casefold() in {
+        "username",
+        "login",
+        "hasło",
+        "klucz_hasła",
+        "pwd",
+        "bonus_codes",
+        "authorization",
+        "session",
+        "headers",
+        "body",
+    }:
+        return "[UKRYTO]"
     if isinstance(value, dict):
-        return ", ".join(f"{k}={v}" for k, v in value.items()) or "brak"
-    if isinstance(value, tuple):
-        return ", ".join(value)
-    if isinstance(value, float):
-        return f"{value:.2f}".replace(".", ",")
-    return value
+        return {clean(k): _safe(str(k), v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_safe(key, v) for v in value]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return clean(value)
 
 
 def event(account, module, op, result, *, level="INFO", elapsed=None, **details):
     if level == "DEBUG" and not getattr(account, "debug", False):
         return
-    aid = getattr(account, "id", "-")
-    world = getattr(account, "world", "-")
+    aid = getattr(account, "display_name", getattr(account, "id", None))
+    world = getattr(account, "world", None)
     if elapsed is not None:
         details["ms"] = round(elapsed * 1000, 1)
-    fields = " ".join(
-        f"{pl.FIELDS.get(name, name)}={clean(_value(name, value)) if not (name == 'target' and op == 'bonus') else '[UKRYTO]'}"
-        for name, value in details.items()
-    )
+    if op == "bonus" and "target" in details:
+        details["target"] = "[UKRYTO]"
+    if "reason" in details and (
+        not isinstance(details["reason"], str)
+        or pl.reason(details["reason"]) == "nieznana przyczyna"
+    ):
+        details["reason"] = "unknown"
+    safe = {k: _safe(k, v) for k, v in details.items()}
     component = pl.COMPONENTS.get(module, module)
     operation = pl.OPERATIONS.get(op, op)
     outcome = pl.RESULTS.get(result, result)
+    data = dict(
+        channel="business" if module in pl.MODULES or module == "tasks" else "technical",
+        account=aid,
+        world=world,
+        module=module,
+        operation=op,
+        result=result,
+        details=safe,
+    )
+    fields = " ".join(
+        f"{pl.FIELDS.get(k, k)}={clean(value(k, v, LocalTime.zone))}" for k, v in safe.items()
+    )
     LOG.log(
         getattr(logging, level),
-        f"[{aid}] [{component}] świat={world} operacja={operation} wynik={outcome} {fields}".rstrip(),
+        f"[{aid or '-'}] [{component}] świat={world or '-'} operacja={operation} wynik={outcome} {fields}".rstrip(),
+        extra={"payload": data},
     )
 
 
@@ -98,10 +112,11 @@ def failure(account, module, op, error, level="ERROR", **details):
 
 
 class Archive(RotatingFileHandler):
-    def __init__(self, folder):
+    def __init__(self, folder, filename):
+        self.filename = filename
         self.days = max(1, int(os.environ.get("ROC_RETENTION_DAYS", "30")))
         super().__init__(
-            folder / "roc.log",
+            folder / filename,
             maxBytes=max(128, int(os.environ.get("ROC_LOG_BYTES", "5242880"))),
             backupCount=max(1, int(os.environ.get("ROC_ARCHIVES", "10"))),
             encoding="utf-8",
@@ -122,7 +137,7 @@ class Archive(RotatingFileHandler):
     def expire(self):
         self.next_check = time.monotonic() + 3600
         folder = Path(self.baseFilename).parent
-        for f in folder.glob("roc.log.*.gz"):
+        for f in folder.glob(self.filename + ".*.gz"):
             if time.time() - f.stat().st_mtime > 86400 * self.days:
                 f.unlink(missing_ok=True)
 
@@ -166,29 +181,135 @@ class Framework(logging.Handler):
             )
 
 
+class JsonLine(logging.Formatter):
+    def format(self, record):
+        stamp = datetime.fromtimestamp(record.created, LocalTime.zone).isoformat(
+            timespec="milliseconds"
+        )
+        data = record.payload
+        message = describe(data, LocalTime.zone)
+        return json.dumps(
+            dict(timestamp=stamp, level=record.levelname, **data, message=message),
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
+
+class Console(logging.Formatter):
+    COLORS = {"DEBUG": 36, "INFO": 32, "WARNING": 33, "ERROR": 31, "CRITICAL": 91}
+    SHORT = {
+        "http": "HTTP",
+        "ResourceCollector": "Zbiory",
+        "ProductionManager": "Produkcja",
+        "WorkerManager": "Pracownicy",
+        "StatisticsManager": "Statystyki",
+        "CityOptimizer": "Miasto",
+        "accounts": "Konto",
+        "config": "Ustawienia",
+        "validation": "Dane",
+        "scheduler": "Plan",
+        "service": "Usługa",
+        "tasks": "Zadania",
+        "storage": "Baza",
+        "ConstructionManager": "Budowa",
+        "ResearchManager": "Badania",
+        "ArmyManager": "Wojsko",
+        "CombatManager": "Bitwy",
+        "RewardManager": "Nagrody",
+        "TradeManager": "Handel",
+        "AllianceManager": "Sojusz",
+        "BonusCodeManager": "Kody",
+    }
+
+    def __init__(self, color):
+        super().__init__()
+        self.color = color
+
+    def paint(self, text, code):
+        return f"\033[{code}m{text}\033[0m" if self.color else text
+
+    def format(self, record):
+        p = record.payload
+        module = p["module"]
+        stamp = datetime.fromtimestamp(record.created, LocalTime.zone).strftime("%H:%M:%S")
+        level = self.paint(f"[{record.levelname}]".ljust(7), self.COLORS.get(record.levelname, 37))
+        tag = pl.account_label(p["account"], p["world"]) if p["account"] else "system"
+        account = self.paint(f"[{tag}]", 35)
+        name = self.SHORT.get(module, pl.COMPONENTS.get(module, module))
+        component = self.paint(f"[{name}]".ljust(11), 94 if p["channel"] == "technical" else 93)
+        body = describe(p, LocalTime.zone)
+        if len(body) > 115:
+            body = body[:113] + " …"
+        return f"{stamp}  {level}  {account}  {component}  {body}"
+
+
+class Outputs(logging.Handler):
+    """Jeden punkt obsługi zdarzenia. Każdy format ma własny strumień i rotację."""
+
+    def __init__(self, folder, mode):
+        super().__init__()
+        self.outputs = []
+        self.streams = []
+        try:
+            for name, fmt in (
+                ("roc.log", LocalTime("%(asctime)s [%(poziom)s] %(message)s")),
+                ("roc.jsonl", JsonLine()),
+            ):
+                archive = Archive(folder, name)
+                archive.setFormatter(fmt)
+                self.outputs.append(archive)
+            if mode != "0":
+                # Kopie deskryptorów sprzed Streams zapobiegają pętli logowania.
+                fmt = JsonLine() if mode == "json" else Console(mode in ("1", "color", "debug"))
+                for fd in (1, 2):
+                    stream = os.fdopen(os.dup(fd), "w", encoding="utf-8")
+                    self.streams.append(stream)
+                    sink = logging.StreamHandler(stream)
+                    sink.addFilter(
+                        lambda record, err=fd == 2: (record.levelno >= logging.ERROR) == err
+                    )
+                    if mode == "debug":
+                        sink.addFilter(lambda record: record.levelno != logging.INFO)
+                    sink.setFormatter(fmt)
+                    self.outputs.append(sink)
+        except Exception:
+            self.close()
+            raise
+
+    def emit(self, record):
+        for sink in self.outputs:
+            sink.handle(record)
+
+    def close(self):
+        for sink in self.outputs:
+            sink.close()
+        for stream in self.streams:
+            stream.close()
+        self.outputs.clear()
+        self.streams.clear()
+        super().close()
+
+
 def configure(folder):
     folder.mkdir(parents=True, exist_ok=True)
     logging.raiseExceptions = False
     logging.basicConfig(handlers=[Framework(logging.WARNING)], force=True)
+    for existing in list(LOG.handlers):
+        if isinstance(existing, Outputs):
+            LOG.removeHandler(existing)
+            existing.close()
     fallback = logging.FileHandler(folder / "roc.log", encoding="utf-8")
-    fmt = LocalTime("%(asctime)s [%(poziom)s] %(message)s")
-    fallback.setFormatter(fmt)
+    fallback.setFormatter(LocalTime("%(asctime)s [%(poziom)s] %(message)s"))
     LOG.addHandler(fallback)
     LocalTime.zone = ZoneInfo(os.environ.get("ROC_TZ", "UTC"))
-    handler = Archive(folder)
-    handler.setFormatter(fmt)
+    mode = os.environ.get("ROC_CONSOLE", "0").lower()
+    if mode not in {"0", "1", "color", "plain", "json", "debug"}:
+        raise ValueError("ROC_CONSOLE")
+    handler = Outputs(folder, mode)
     LOG.removeHandler(fallback)
     fallback.close()
     LOG.addHandler(handler)
-    if os.environ.get("ROC_CONSOLE") == "1":
-        # Deskryptory sprzed Streams, aby nie wysyłać logu z powrotem do tej samej rury.
-        for fd, minimum in ((1, logging.DEBUG), (2, logging.ERROR)):
-            sink = logging.StreamHandler(os.fdopen(os.dup(fd), "w", encoding="utf-8"))
-            sink.setLevel(minimum)
-            if fd == 1:
-                sink.addFilter(lambda record: record.levelno < logging.ERROR)
-            sink.setFormatter(fmt)
-            LOG.addHandler(sink)
     return handler
 
 

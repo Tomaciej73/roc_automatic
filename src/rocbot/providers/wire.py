@@ -273,8 +273,15 @@ def inventory(raw):
 
 
 def workers(city):
+    return worker_roster(city)[0]
+
+
+def worker_roster(city):
+    """Osobny typ 1 pojawia się przy handlu. Nie przydzielamy go do farm."""
     if 5 not in city.items:
-        return None
+        return None, {"worker_issue": "worker_list_missing"}
+    info = {"worker_rows": len(city.items[5]), "separate_workers": 0}
+    seen = set()
     ids = {
         bytes(Fields(Fields(b).one(1)).one(1)): Fields(Fields(Fields(b).one(1)).one(1)).text(1)
         for b in city.many(4)
@@ -283,26 +290,43 @@ def workers(city):
     for w in city.many(5):
         row = Fields(w)
         worker = Fields(row.one(1)).text(1)
-        if not worker or worker in result:
+        if not worker or worker in seen:
             raise ProtocolError("duplicate")
-        if set(row.items) == {1}:
+        seen.add(worker)
+        role = row.number(2)
+        if role == 1:
+            info["separate_workers"] += 1
+            continue
+        if role != 0:
+            return None, {
+                **info,
+                "worker_issue": "worker_role_unknown",
+                "worker_fields": sorted(row.items),
+            }
+        if set(row.items) <= {1, 2}:
             result[worker] = None
         elif 3 in row.items:
             link = Fields(row.one(3))
             if 2 not in link.items or bytes(link.one(2)) not in ids:
-                # Przydział poza budynkiem, np. handel, nie jest wolnym pracownikiem.
-                return None
+                return None, {
+                    **info,
+                    "worker_issue": "worker_binding_unknown",
+                    "worker_fields": sorted(link.items),
+                }
             result[worker] = ids[bytes(link.one(2))]
         else:
-            return None
-    return result
+            return None, {
+                **info,
+                "worker_issue": "worker_row_unknown",
+                "worker_fields": sorted(row.items),
+            }
+    return result, info
 
 
 def city_details(city, buildings):
     from collections import Counter
 
-    result = {}
-    people = workers(city)
+    people, result = worker_roster(city)
     assigned = None
     if people is not None:
         assigned = Counter(uid for uid in people.values() if uid)
@@ -388,6 +412,8 @@ def startup(data, expected, design=None):
     ):
         if len(by_name.get(key, ())) > 1:
             raise ProtocolError("duplicate")
+    if len(by_name["WorkersPush"]) == 1:
+        result["push_rows"] = len(Fields(by_name["WorkersPush"][0]).items.get(2, ()))
     if by_name["InventoryDTO"]:
         result["resources"] = inventory(by_name["InventoryDTO"][0])
         for raw in by_name["InventoryUpdateDTO"]:

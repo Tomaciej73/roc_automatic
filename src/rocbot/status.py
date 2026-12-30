@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from rocbot import pl
 from rocbot.config import Paths, read_config
-from rocbot.storage import identity
+from rocbot.storage import AmbiguousAccount, account_key
 
 
 def status(paths):
@@ -26,21 +26,27 @@ def status(paths):
     uri = (paths.data / "roc.sqlite3").resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         for a in accounts:
+            label = pl.account_label(a.display_name, a.world)
+            try:
+                key = account_key(db, a)
+            except AmbiguousAccount:
+                print(f"{label} wstrzymano – {pl.reason('ambiguous_account')}")
+                continue
             row = db.execute(
                 """SELECT state,reason,synced,due,
             (SELECT COUNT(*) FROM intents i WHERE i.account=a.account AND result IS NULL)
             FROM accounts a LEFT JOIN pending USING(account) WHERE a.account=?""",
-                (identity(a),),
+                (key,),
             ).fetchone()
             if row:
                 state, reason, synced, due, count = row
-                label = pl.RESULTS.get(state, "w toku")
+                state_label = pl.RESULTS.get(state, "w toku")
                 print(
-                    f"{a.id} świat={a.world} stan={label} powód={pl.reason(reason) if reason else '-'} "
+                    f"{label} stan={state_label} powód={pl.reason(reason) if reason else '-'} "
                     f"ostatnia_synchronizacja={local(synced)} następne_zadanie={local(due)} nierozliczone={count}"
                 )
             else:
-                print(f"{a.id} oczekuje na uruchomienie")
+                print(f"{label} oczekuje na uruchomienie")
 
 
 if __name__ == "__main__":
