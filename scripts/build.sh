@@ -2,7 +2,7 @@
 set -euo pipefail
 project=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 cd "$project"
-version=${2:-$(cat VERSION)}
+version=${2-$(cat VERSION)}
 number='(0|[1-9][0-9]*)'
 pattern="^$number[.]$number[.]$number"
 case "${1-}" in
@@ -16,7 +16,7 @@ echo "Sprawdzam konfigurację usługi i składnię skryptów."
 docker compose config -q
 for script in scripts/*.sh scripts/roc; do bash -n "$script"; done
 args=()
-if [[ -n ${PIP_CA_FILE:-} ]]; then args+=(--secret "id=pip-ca,src=$PIP_CA_FILE"); fi
+if [[ -n ${PIP_CA_FILE-} ]]; then args+=(--secret "id=pip-ca,src=$PIP_CA_FILE"); fi
 echo "Sprawdzam kod i uruchamiam testy w obrazie."
 docker build --quiet "${args[@]}" --target verify . >/dev/null || { echo "Weryfikacja kodu nie powiodła się." >&2; exit 1; }
 candidate="rocbot:candidate-$$"

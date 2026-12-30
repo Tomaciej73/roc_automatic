@@ -1,11 +1,12 @@
 """Jedna pętla zdarzeń i krótkie transakcje kończone przed każdym await."""
 
 import hashlib
+import json
 import sqlite3
 import time
 from pathlib import Path
 
-from rocbot.models import Offer
+from rocbot.models import Offer, Snapshot
 
 MIGRATIONS = (
     """
@@ -48,6 +49,15 @@ MIGRATIONS = (
         quantity INTEGER NOT NULL, PRIMARY KEY(account,resource)
     );
     """,
+    """
+    ALTER TABLE accounts ADD COLUMN synced REAL;
+    ALTER TABLE intents ADD COLUMN proof TEXT;
+    CREATE TABLE logins(account TEXT NOT NULL REFERENCES accounts, at REAL NOT NULL);
+    CREATE INDEX login_time ON logins(account,at);
+    CREATE TABLE earnings(account TEXT NOT NULL REFERENCES accounts, at REAL NOT NULL, resource TEXT NOT NULL, quantity INTEGER NOT NULL);
+    CREATE INDEX earnings_time ON earnings(account,at);
+    CREATE INDEX operation_time ON history(account,operation,result,at);
+    """,
 )
 
 
@@ -88,9 +98,11 @@ class Store:
                 and row["generation"] >= a.resume_generation
             ):
                 return None, row["reason"]
+            if a.resume_generation > row["generation"]:
+                self.db.execute("DELETE FROM logins WHERE account=?", (key,))
             self.db.execute(
-                "UPDATE accounts SET generation=max(generation,?),state='ready',reason=NULL WHERE account=?",
-                (a.resume_generation, key),
+                "UPDATE accounts SET failures=CASE WHEN generation<? THEN 0 ELSE failures END, generation=max(generation,?),state='ready',reason=NULL WHERE account=?",
+                (a.resume_generation, a.resume_generation, key),
             )
             self.db.execute("INSERT OR IGNORE INTO pending VALUES(?,?)", (key, now))
             return self.db.execute("SELECT due FROM pending WHERE account=?", (key,)).fetchone()[
@@ -116,16 +128,96 @@ class Store:
             "INSERT INTO history VALUES(?,?,?,?,?)", (key, time.time(), op, result, detail)
         )
 
+    def login(self, key, limit):
+        with self.db:
+            now = time.time()
+            self.db.execute("DELETE FROM logins WHERE account=? AND at<=?", (key, now - 3600))
+            if (
+                self.db.execute("SELECT COUNT(*) FROM logins WHERE account=?", (key,)).fetchone()[0]
+                >= limit
+            ):
+                return False
+            self.db.execute("INSERT INTO logins VALUES(?,?)", (key, now))
+            return True
+
+    def stored(self, key):
+        row = self.db.execute("SELECT snapshot FROM accounts WHERE account=?", (key,)).fetchone()
+        return Snapshot.model_validate_json(row[0]) if row and row[0] else None
+
     def save(self, key, state):
+        # Łączenie tylko dla historii. Decyzje otrzymują wyłącznie bieżący odczyt.
+        old = self.stored(key)
+        retained = {}
+        stale = []
+        if old:
+            for field in (
+                "resources",
+                "workers",
+                "total_workers",
+                "assignments",
+                "worker_available_at",
+                "production",
+                "expansions",
+                "technologies",
+                "campaign",
+                "investments",
+                "units",
+                "training",
+                "quests",
+                "squad_values",
+                "events",
+                "commanders",
+                "alliance",
+                "alliance_city",
+                "quest_progress",
+                "trade_slots",
+                "worker_releases",
+                "era",
+                "daily_index",
+                "daily_time",
+            ):
+                current = getattr(state, field)
+                previous = getattr(old, field)
+                if previous is None:
+                    continue
+                if current is None:
+                    retained[field] = previous
+                    stale.append(field)
+                elif (
+                    isinstance(previous, dict)
+                    and field == "resources"
+                    and (missing := previous.keys() - current.keys())
+                ):
+                    retained[field] = previous | current
+                    stale.extend("resources." + k for k in sorted(missing))
+        ids = {b.uid for b in state.buildings}
+        if "production" in retained:
+            retained["production"] = [p for p in retained["production"] if p.uid in ids]
+        if "assignments" in retained and (
+            not retained["assignments"].keys() <= ids or state.workers is not None
+        ):
+            retained.pop("assignments")
+            retained.pop("total_workers", None)
+        if state.production is not None:
+            retained.pop("worker_available_at", None)
+        saved = state.model_copy(update={**retained, "stale": stale, "offers": []})
+        Snapshot.model_validate(saved.model_dump())
         with self.db:
             self.db.execute(
-                "UPDATE accounts SET snapshot=?,updated=? WHERE account=?",
-                (state.model_dump_json(), time.time(), key),
+                "UPDATE accounts SET snapshot=?,updated=?,synced=? WHERE account=?",
+                (saved.model_dump_json(), time.time(), time.time(), key),
             )
+            if state.production is None:
+                self._history(key, "sync", "validated", str(len(state.buildings)))
+                return
             self.db.execute("DELETE FROM production WHERE account=?", (key,))
             self.db.executemany(
                 "INSERT INTO production VALUES(?,?,?,?)",
-                [(key, p.uid, p.end, p.model_dump_json()) for p in state.production or ()],
+                [
+                    (key, p.uid, p.end, p.model_dump_json())
+                    for p in state.production
+                    if p.end is not None
+                ],
             )
             self._history(key, "sync", "validated", str(len(state.buildings)))
 
@@ -163,18 +255,36 @@ class Store:
             ):
                 return False
             inserted = self.db.execute(
-                "INSERT OR IGNORE INTO intents VALUES(?,?,?,NULL)",
+                "INSERT OR IGNORE INTO intents(account,request,offer,result) VALUES(?,?,?,NULL)",
                 (key, offer.request_id, offer.model_dump_json()),
             ).rowcount
             if inserted:
                 self._history(key, offer.operation, "pending", offer.request_id)
             return bool(inserted)
 
-    def confirm(self, key, offer, result):
+    def stage(self, key, offer, proof):
         with self.db:
             changed = self.db.execute(
-                "UPDATE intents SET result=? WHERE account=? AND request=? AND result IS NULL AND offer=?",
-                (result.model_dump_json(), key, offer.request_id, offer.model_dump_json()),
+                "UPDATE intents SET proof=? WHERE account=? AND request=? AND result IS NULL AND proof IS NULL",
+                (json.dumps(proof), key, offer.request_id),
+            ).rowcount
+            if changed != 1:
+                raise RuntimeError("brak oczekującej operacji")
+            self._history(key, offer.operation, "awaiting_sync", offer.request_id)
+
+    def proof(self, key, offer):
+        raw = self.db.execute(
+            "SELECT proof FROM intents WHERE account=? AND request=?", (key, offer.request_id)
+        ).fetchone()[0]
+        return json.loads(raw) if raw else None
+
+    def confirm(self, key, offer, result):
+        with self.db:
+            if offer not in self.unsettled(key):
+                raise RuntimeError("brak pasującego zamiaru")
+            changed = self.db.execute(
+                "UPDATE intents SET result=?,proof=NULL WHERE account=? AND request=? AND result IS NULL",
+                (result.model_dump_json(), key, offer.request_id),
             ).rowcount
             if changed != 1:
                 raise RuntimeError("Potwierdzenie nie pasuje do zapisanej operacji")
@@ -196,10 +306,38 @@ class Store:
                     )
                 if offer.operation == "collect":
                     self.db.executemany(
+                        "INSERT INTO earnings VALUES(?,?,?,?)",
+                        [(key, time.time(), k, v) for k, v in result.gained.items()],
+                    )
+                    self.db.executemany(
                         """INSERT INTO collected VALUES(?,?,?)
                         ON CONFLICT(account,resource) DO UPDATE SET quantity=quantity+excluded.quantity""",
                         [(key, k, v) for k, v in result.gained.items()],
                     )
+
+    def period(self, key, seconds):
+        return dict(
+            self.db.execute(
+                "SELECT resource,SUM(quantity) FROM earnings WHERE account=? AND at>=? GROUP BY resource",
+                (key, time.time() - seconds),
+            )
+        )
+
+    def battles(self, key):
+        return dict(
+            self.db.execute(
+                "SELECT json_extract(receipt,'$.battle'),COUNT(*) FROM battles WHERE account=? GROUP BY 1",
+                (key,),
+            )
+        )
+
+    def count_trade(self, key, kind):
+        return self.db.execute(
+            """SELECT COUNT(*) FROM intents JOIN history ON intents.account=history.account
+          AND intents.request=history.detail WHERE intents.account=? AND history.result='pending' AND history.at>=?
+          AND json_extract(offer,'$.trade_type')=?""",
+            (key, time.time() - 86400, kind),
+        ).fetchone()[0]
 
     def stats(self, key):
         return dict(

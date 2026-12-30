@@ -9,7 +9,7 @@ from rocbot.policies import next_sync
 from rocbot.providers import GameProvider
 from rocbot.storage import identity
 from rocbot.tasks import run_modules
-from rocbot.validation import Pause, Temporary, snapshot
+from rocbot.validation import Pause, SessionExpired, Temporary, snapshot
 
 
 class Runner:
@@ -32,6 +32,11 @@ class Runner:
             reason = None
             due = None
             try:
+                if getattr(self.provider, "needs_login", False) and (
+                    self.store.failures(self.key) >= a.login_limit
+                    or not self.store.login(self.key, a.login_limit)
+                ):
+                    raise Pause("login_limit")
                 data = await self.provider.sync()
                 state = snapshot(data, a)
                 event(a, "validation", "snapshot", "validated", level="DEBUG")
@@ -43,6 +48,9 @@ class Runner:
                     "validated",
                     city=state.city,
                     count=len(state.buildings),
+                    workers=state.workers,
+                    total=state.total_workers,
+                    production=len(state.production) if state.production is not None else None,
                     elapsed=time.monotonic() - start,
                 )
                 ends = await run_modules(a, self.key, self.provider, state, self.store)
@@ -61,6 +69,21 @@ class Runner:
                     wait_s=delay,
                     attempt=count + 1,
                 )
+            except SessionExpired as exc:
+                reason = str(exc)
+                if reason == "session_expired" and a.renewal_delay:
+                    due = time.time() + max(a.renewal_delay, a.min_interval)
+                    event(
+                        a,
+                        "accounts",
+                        "login",
+                        "backoff",
+                        level="WARNING",
+                        reason=reason,
+                        next_sync=due,
+                    )
+                else:
+                    failure(a, "accounts", "pause", exc, reason=reason)
             except Pause as exc:
                 reason = str(exc)
                 failure(a, "accounts", "pause", exc, reason=reason)

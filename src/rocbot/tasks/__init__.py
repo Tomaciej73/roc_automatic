@@ -1,11 +1,14 @@
 """Reguły wybierają tylko propozycje dostawcy. Nie tworzą żądań do gry."""
 
+import asyncio
 from collections import defaultdict
 from itertools import combinations
 from time import monotonic, time
 
 from rocbot.logging import event
-from rocbot.policies import refusal
+from rocbot.policies import protected, refusal, reserve_workers
+from rocbot.providers import Pending
+from rocbot.tasks.layout import footprint, improvement
 from rocbot.validation import Temporary, receipt
 
 
@@ -31,10 +34,57 @@ class ProductionManager(Manager):
     operations = ("produce",)
     priority = "production_priority"
 
+    def score(self, a, state, o):
+        b = next(b for b in state.buildings if b.uid == o.uid)
+        stock = state.resources or {}
+        needed = protected(a, state)
+        category = o.target if o.target in ("coins", "food") else "goods"
+        target = max(a.goals.get(o.target, 0), needed.get(o.target, 0))
+        supply = stock.get(o.target, 0)
+        passive = category == "coins" and any("_Home_" in p.name for p in state.production or ())
+        deficit = max(0, target - supply) / max(1, target)
+        cost = sum(v / max(1, stock.get(k, 0)) for k, v in o.cost.items())
+        output = o.output.get(o.target)
+        urgency = a.weights.get(category, 0) * (1 + deficit) / (1 + cost)
+        if not output:
+            return (urgency, 0, not passive, b.bonus or 0, b.level or 0)
+        hourly = output * 3600 / o.duration * (1 + (b.bonus or 0) / 100)
+        effective = o.workers or (state.assignments or {}).get(o.uid, 0)
+        return (
+            urgency * hourly / max(1, effective),
+            hourly,
+            not passive,
+            b.bonus or 0,
+            b.level or 0,
+        )
+
+    def select(self, a, state):
+        candidates = super().select(a, state)
+        return sorted(
+            (
+                o
+                for o in candidates
+                if a.weights.get(o.target if o.target in ("food", "coins") else "goods", 0)
+            ),
+            key=lambda o: self.score(a, state, o),
+            reverse=True,
+        )
+
 
 class ConstructionManager(Manager):
     operations = ("build", "upgrade")
     priority = "construction_priority"
+
+    def select(self, a, state):
+        rank = {v: i for i, v in enumerate(a.construction_priority)}
+        return sorted(
+            super().select(a, state),
+            key=lambda o: (
+                rank[o.target],
+                -sum(o.output.values()) / o.duration,
+                sum(o.cost.values()),
+            ),
+        )
 
 
 class ResearchManager(Manager):
@@ -64,15 +114,79 @@ class BonusCodeManager(Manager):
     priority = "bonus_codes"
 
 
+class AllianceManager(Manager):
+    operations = ("alliance",)
+
+    def select(self, a, state):
+        return [
+            o
+            for o in super().select(a, state)
+            if o.target in (state.alliance or ()) and (o.cost or (a.rewards and o.output))
+        ]
+
+
+class TradeManager(Manager):
+    operations = ("trade",)
+
+    def select(self, a, state):
+        stock = state.resources or {}
+        needs = protected(a, state)
+        candidates = []
+        for o in super().select(a, state):
+            if not a.trade_limits.get(o.trade_type, 0) or not o.cost or not o.output:
+                continue
+            if (o.cost.keys() | o.output.keys()) - a.trade_rates.keys():
+                continue
+            if not all(
+                stock.get(k, 0) - v >= max(a.goals.get(k, 0), needs.get(k, 0))
+                for k, v in o.cost.items()
+            ):
+                continue
+            if not any(
+                stock.get(k, 0) < max(a.goals.get(k, 0), needs.get(k, 0)) and v
+                for k, v in o.output.items()
+            ):
+                continue
+            cost = sum(v * a.trade_rates[k] for k, v in o.cost.items())
+            gain = sum(v * a.trade_rates[k] for k, v in o.output.items())
+            if gain >= cost > 0:
+                candidates.append((gain / cost, o))
+        return [o for _, o in sorted(candidates, key=lambda row: row[0], reverse=True)]
+
+
 class WorkerManager(Manager):
+    def plan(self, a, state):
+        available = max(0, (state.workers or 0) - reserve_workers(a, "produce"))
+        selected = {}
+        balance = (state.resources or {}).copy()
+        if "ProductionManager" in a.modules:
+            for o in ProductionManager().select(a, state):
+                if (
+                    o.uid in selected
+                    or o.workers > available
+                    or refusal(a, state.model_copy(update={"resources": balance}), o, time())
+                ):
+                    continue
+                selected[o.uid] = o.workers
+                available -= o.workers
+                for k, v in o.cost.items():
+                    balance[k] = balance.get(k, 0) - v
+        return selected
+
     def analyze(self, a, state, store, key):
         if state.workers is None:
             return "NOT_SUPPORTED", {"reason": "unknown_workers"}
         return "analyzed", dict(
             available=state.workers,
-            reserve=a.worker_reserve,
-            usable=max(0, state.workers - a.worker_reserve),
-            next_free=state.worker_available_at,
+            total=state.total_workers,
+            assigned=state.assignments,
+            queue=self.plan(a, state),
+            reserve=reserve_workers(a, "produce"),
+            usable=max(0, state.workers - reserve_workers(a, "produce")),
+            next_free=min(
+                (t for t in (state.worker_releases or {}).values() if t > time()),
+                default=state.worker_available_at if not state.worker_releases else None,
+            ),
         )
 
 
@@ -83,6 +197,10 @@ class StatisticsManager(Manager):
             buildings=len(state.buildings),
             culture=sum(b.culture for b in state.buildings),
             collected=store.stats(key),
+            hour=store.period(key, 3600),
+            day=store.period(key, 86400),
+            wins=store.battles(key).get("won", 0),
+            defeats=store.battles(key).get("lost", 0),
             workers=state.workers,
             production=len(state.production) if state.production is not None else None,
         )
@@ -100,14 +218,25 @@ class CityOptimizer(Manager):
             if b.swappable and b.width and b.height:
                 groups[b.width, b.height].append(b)
         stats = dict(eligible=len(targets), full=sum(b.culture >= b.full_at for b in targets))
+        blocked = set(a.blocked_tiles) if a else set()
+        if state.expansions and (result := improvement(state, a, blocked)):
+            return "estimate", {**stats, **result}
         best = 0
         for group in groups.values():
             for x, y in combinations(group, 2):
+                if blocked and any(
+                    blocked.intersection(footprint(b.x, b.y, b.width, b.height)) for b in (x, y)
+                ):
+                    continue
                 before = (x.culture >= x.full_at) + (y.culture >= y.full_at)
                 after = (x.culture >= y.full_at) + (y.culture >= x.full_at)
                 if after - before > best:
                     best = after - before
-                    stats.update(suggest_swap=(x.uid, y.uid), estimated_gain=best)
+                    stats.update(
+                        suggest_swap=(x.uid, y.uid),
+                        estimated_gain=best,
+                        recommendation=f"Sprawdź zamianę {x.name} ({x.x}, {x.y}) z {y.name} ({y.x}, {y.y}).",
+                    )
                     # Jedna zamiana może dać pełną premię najwyżej jednemu budynkowi.
                     # Inaczej oba progi musiałyby być jednocześnie wyższe od siebie.
                     if best == 1:
@@ -129,6 +258,8 @@ MANAGERS = {
         CombatManager,
         RewardManager,
         BonusCodeManager,
+        AllianceManager,
+        TradeManager,
     )
 }
 
@@ -166,21 +297,27 @@ async def run_modules(a, key, provider, state, store):
     changed = False
     for offer in store.unsettled(key):
         started = monotonic()
-        raw = await provider.reconcile(offer.request_id)
+        proof = store.proof(key, offer)
+        if proof is not None:
+            raw = await provider.reconcile(offer.request_id, offer=offer, proof=proof)
+        else:
+            raw = await provider.reconcile(offer.request_id)
         if raw is None:
             event(a, "tasks", offer.operation, "unconfirmed", level="WARNING")
-            raise Temporary(a.sync_interval)
+            raise Temporary(max(a.min_interval, min(a.sync_interval, 300)))
         ends.append(settle(a, key, store, offer, raw, started))
-        changed = True
     for name in a.modules:
         manager = MANAGERS[name]
         started = monotonic()
         event(a, name, "task", "started")
         if not manager.operations:
-            result, info = manager.analyze(a, state, store, key)
+            if isinstance(manager, CityOptimizer):
+                result, info = await asyncio.to_thread(manager.analyze, a, state, None, key)
+            else:
+                result, info = manager.analyze(a, state, store, key)
             event(a, name, "task", result, elapsed=monotonic() - started, **info)
             continue
-        if not provider.capabilities.intersection(manager.operations):
+        if a.mode != "simulate" and not provider.capabilities.intersection(manager.operations):
             event(
                 a,
                 name,
@@ -195,7 +332,7 @@ async def run_modules(a, key, provider, state, store):
             continue
         reason = "no_authorized_offer"
         for o in manager.select(a, state):
-            if o.operation not in provider.capabilities:
+            if a.mode != "simulate" and o.operation not in provider.capabilities:
                 reason = "NOT_SUPPORTED"
                 continue
             reason = refusal(a, state, o, time())
@@ -217,6 +354,24 @@ async def run_modules(a, key, provider, state, store):
                     target=o.target,
                 )
                 continue
+            if o.operation == "trade" and store.count_trade(
+                key, o.trade_type
+            ) >= a.trade_limits.get(o.trade_type, 0):
+                reason = "budget"
+                continue
+            if a.mode != "execute":
+                event(
+                    a,
+                    name,
+                    o.operation,
+                    "simulated" if a.mode == "simulate" else "observed",
+                    target=o.target,
+                    workers=o.workers,
+                    cost=o.cost,
+                    quantity=o.quantity,
+                )
+                reason = None
+                break
             if not store.reserve(key, o):
                 reason = "duplicate"
                 continue
@@ -242,9 +397,22 @@ async def run_modules(a, key, provider, state, store):
                     elapsed=monotonic() - started,
                 )
                 raise Temporary(max(a.min_interval, getattr(exc, "delay", 0))) from exc
+            if isinstance(raw, Pending):
+                store.stage(key, o, raw.proof)
+                event(
+                    a,
+                    name,
+                    o.operation,
+                    "await_fresh_snapshot",
+                    target=o.target,
+                    count=len(o.batch) or 1,
+                )
+                return [time() + a.min_interval]
             ends.append(settle(a, key, store, o, raw, started, buildings.get(o.uid), state.workers))
+            if len(state.offers) > 1:
+                ends.append(time() + a.min_interval)
             changed = True
             break
-        if not changed:
+        if not changed and reason:
             event(a, name, "task", "skipped", reason=reason, elapsed=monotonic() - started)
     return [end for end in ends if end is not None]

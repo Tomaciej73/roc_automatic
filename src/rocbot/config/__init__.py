@@ -19,7 +19,7 @@ from pydantic import (
 from rocbot import pl
 
 ROOT = Path(__file__).resolve().parents[3]
-ID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,127}$")]
+ID = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_][a-zA-Z0-9_.:|-]{0,127}$")]
 Amount = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
 MODULES = tuple(pl.MODULES)
 ALIAS = Annotated[
@@ -50,6 +50,12 @@ def options(section):
             value = CITY_NAMES.get(value.casefold(), value)
         elif key == "provider" and value.casefold() == "eu_tylko_odczyt":
             value = "eu_readonly"
+        elif key == "provider" and value.casefold() == "eu_potwierdzone":
+            value = "eu_verified"
+        elif key == "mode":
+            value = {"obserwacja": "observe", "symulacja": "simulate", "wykonanie": "execute"}.get(
+                value.casefold(), value
+            )
         values[key] = value
     return values
 
@@ -80,7 +86,25 @@ class Account(Settings):
     world: ALIAS
     username: str = Field(min_length=1, max_length=256, repr=False)
     password_secret: ALIAS
-    provider: Literal["eu_readonly"] = "eu_readonly"
+    provider: Literal["eu_readonly", "eu_verified"] = "eu_readonly"
+    mode: Literal["observe", "simulate", "execute"] = "observe"
+    login_limit: int = Field(3, ge=1, le=10)
+    renewal_delay: int = Field(1800, ge=0, le=86400)
+    coin_interval: int = Field(7200, ge=600, le=86400)
+    weights: dict[Literal["food", "coins", "goods"], Amount] = {
+        "food": 50,
+        "coins": 40,
+        "goods": 10,
+    }
+    reserves: dict[ID, Amount] = {}
+    goals: dict[ID, Amount] = {}
+    building_workers: int = Field(0, ge=0)
+    army_workers: int = Field(0, ge=0)
+    battle_limits: dict[Literal["pve", "encounters", "treasure", "event"], Amount] = {}
+    trade_rates: dict[ID, Annotated[float, Field(gt=0, allow_inf_nan=False)]] = {}
+    trade_limits: dict[Literal["accept", "create"], Amount] = {}
+    alliance_limits: dict[ID, Amount] = {}
+    blocked_tiles: list[tuple[Amount, Amount]] = Field(default_factory=list, max_length=10000)
     city: CityName = "City_Capital"
     modules: tuple[ID, ...] = ("StatisticsManager",)
     production_priority: tuple[ID, ...] = ()
@@ -117,15 +141,30 @@ class Account(Settings):
             raise Issue("powtórzona pozycja na liście")
         return items
 
-    @field_validator("spending", mode="before")
+    @field_validator(
+        "spending",
+        "weights",
+        "reserves",
+        "goals",
+        "battle_limits",
+        "trade_rates",
+        "trade_limits",
+        "alliance_limits",
+        "blocked_tiles",
+        mode="before",
+    )
     @classmethod
     def budget(cls, value):
         return json.loads(value) if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def safe(self) -> Self:
-        if self.allow_gems or self.allow_purchases:
+        if self.mode != "simulate" and (self.allow_gems or self.allow_purchases):
             raise Issue("zakupy i wydawanie klejnotów są zabronione")
+        if not sum(self.weights.values()):
+            raise Issue("co najmniej jedna waga musi być dodatnia")
+        if self.mode == "execute" and self.provider != "eu_verified":
+            raise Issue("wykonanie wymaga dostawcy eu_potwierdzone")
         if set(self.modules) - set(MODULES):
             raise Issue("nieznany moduł")
         if self.enabled and (

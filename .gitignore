@@ -10,6 +10,10 @@ var/*
 var/*/*
 !var/*/.gitkeep
 .env.local
+.env
+*.har
+*.har.*
+roc_stan.py
 *.sqlite*
 *.log*
 

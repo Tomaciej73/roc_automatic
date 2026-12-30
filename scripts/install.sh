@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 (( EUID == 0 )) || { echo "Uruchom instalator z uprawnieniami administratora." >&2; exit 4; }
 source_dir=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
-project=$(realpath -m "${1:-$source_dir}")
+project=$(realpath -m "${1-$source_dir}")
 [[ $project != / && $project != *$'\n'* ]] || exit 2
 if [[ $project != "$source_dir" ]]; then
     mkdir -p "$project"
@@ -11,8 +11,9 @@ if [[ $project != "$source_dir" ]]; then
     for file in .env ACC.ini; do
         if [[ -f $file && ! -f $project/$file ]]; then cp -- "$file" "$project/"; fi
     done
-    cp -R -- Dockerfile compose.yaml .dockerignore requirements*.txt README.md ACC.example.ini VERSION docs src scripts tests pyproject.toml "$project/"
+    cp -R -- Dockerfile compose.yaml .dockerignore requirements*.txt .env.example README.md CHANGELOG.md ACC.example.ini VERSION docs src scripts tests pyproject.toml "$project/"
 fi
+if [[ ! -f $project/.env ]]; then cp -- "$project/.env.example" "$project/.env"; fi
 # shellcheck source=env.sh
 source "$project/scripts/env.sh"
 [[ $ROC_UID != 0 && $ROC_GID != 0 ]] || { echo "Użyj osobnego użytkownika i grupy usługi." >&2; exit 6; }
@@ -32,12 +33,8 @@ chown "root:$ROC_GID" "$ROC_CONFIG" "$ROC_SECRETS"
 chmod 640 "$ROC_CONFIG" "$ROC_SECRETS"
 echo "Sprawdzam konfigurację Docker Compose."
 compose config -q || { echo "Błąd konfiguracji Docker Compose." >&2; exit 6; }
-if [[ $ROC_VERSION == *-pre.* ]]; then
-    echo "Buduję obraz RoCBot $ROC_VERSION."
-    compose build --quiet roc || { echo "Budowanie obrazu nie powiodło się." >&2; exit 1; }
-else
-    scripts/release.sh "$ROC_VERSION"
-fi
+[[ $ROC_VERSION == "$(cat VERSION)" ]] || { echo "Ustaw ROC_VERSION zgodnie z VERSION." >&2; exit 6; }
+scripts/release.sh "$ROC_VERSION"
 target=/etc/init.d/roc
 if [[ ! -d /etc/init.d ]]; then install -d -m 755 /etc/init.d; fi
 temp=$(mktemp "$target.XXXXXX")

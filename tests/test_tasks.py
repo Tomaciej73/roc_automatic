@@ -183,6 +183,16 @@ def test_workers_and_limits(data, account):
 )
 async def test_managers(account, provider, store, offer, op, target):
     offer.update(operation=op, target=target, workers=0, cost={}, level=2, quantity=1)
+    if op == "build":
+        provider.data["buildings"][0].update(width=1, height=1)
+        provider.data.update(expansions=[dict(x=0, y=0, width=4, height=4)])
+        offer.update(site=dict(x=1, y=1, width=2, height=2))
+    if op == "train":
+        provider.data.update(units={"troops": 2}, training={"troops": 0})
+        offer.update(limit=3)
+    if op == "battle":
+        provider.data.update(commanders=["test"])
+        offer.update(battle_type="pve", attempts=1, commander="test", max_losses=2)
     provider.answer = dict(
         operation=op,
         outcome="confirmed",

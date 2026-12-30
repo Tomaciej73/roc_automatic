@@ -1,0 +1,4 @@
+*.sh text eol=lf
+scripts/roc text eol=lf
+.env.example text eol=lf
+VERSION text eol=lf

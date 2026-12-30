@@ -11,7 +11,7 @@ while IFS='=' read -r key value || [[ -n "$key" ]]; do
         *) echo "Niepoprawny klucz .env" >&2; exit 6 ;;
     esac
 done < .env
-for key in ROC_MOUNT ROC_DATA_DIR ROC_LOG_DIR ROC_TZ ROC_CONFIG ROC_SECRETS ROC_UID ROC_GID ROC_VERSION ROC_ARCHIVES ROC_RETENTION_DAYS ROC_LOG_BYTES COMPOSE_PROJECT_NAME; do
+for key in ROC_CONSOLE ROC_MOUNT ROC_DATA_DIR ROC_LOG_DIR ROC_TZ ROC_CONFIG ROC_SECRETS ROC_UID ROC_GID ROC_VERSION ROC_ARCHIVES ROC_RETENTION_DAYS ROC_LOG_BYTES COMPOSE_PROJECT_NAME; do
     [[ -n ${!key-} ]] || { echo "Brak $key" >&2; exit 6; }
 done
 [[ $ROC_UID =~ ^[0-9]+$ && $ROC_GID =~ ^[0-9]+$ ]] || { echo "Identyfikatory użytkownika i grupy muszą być liczbami." >&2; exit 6; }

@@ -1,35 +1,61 @@
-# Co potwierdza kod plannera
+# Kontrakt EU w RoCBot 0.2.0
 
-Źródłem jest [bbqhax42/roc-city-planner, rewizja ad54bb7](https://github.com/bbqhax42/roc-city-planner/tree/ad54bb734c197a20852dd631eb661e98e1dab36c). Analiza dotyczy kodu i opisu autora. Nie otrzymaliśmy oficjalnej specyfikacji wydawcy ani nagrania sesji produkcyjnej. Testy RoCBot używają wyłącznie danych syntetycznych. Odwołania do pól poniżej opisują tę rewizję. Zmiana wersji klienta może przerwać odczyt.
+## Co zostało sprawdzone
 
-## Logowanie i sesja
+Źródłami są lokalne nagranie HAR przeglądarki z klientem 1.153.0, pomocniczy roc_stan.py oraz kod [RoC City Planner](https://github.com/bbqhax42/roc-city-planner). W dostępnych materiałach wydawcy i projektach społecznościowych nie znaleziono kompletnej oficjalnej specyfikacji API, SDK, REST, SOAP ani plików .proto dla tych operacji. Samo występowanie adresu w HAR nie wystarcza do jego włączenia. [Pomoc wydawcy o farmach](https://support.innogames.com/kb/RiseofCultures/en_DK/1028/What-do-the-farms-do) opisuje mechanikę, a nie kontrakt sieciowy.
 
-[client.py](https://github.com/bbqhax42/roc-city-planner/blob/ad54bb734c197a20852dd631eb661e98e1dab36c/client.py) obsługuje cookie jednokrotnego użycia przez `/api/play` z atomową wymianą pliku oraz wariant z hasłem. [planner.py](https://github.com/bbqhax42/roc-city-planner/blob/ad54bb734c197a20852dd631eb661e98e1dab36c/planner.py) wybiera w `TypedLogin` hasło i nie utrwala cookies. Drugi wariant jest podstawą klienta EU w RoCBot.
+Test lokalny HAR potwierdza dekodowanie stolicy, zgodność pól trzech odbiorów i trzech uzupełnień kolejek oraz odczyt dwóch odpowiedzi handlowych. Kolejność identyfikatorów w powtarzanych polach lokalizacji i pracowników może być inna. Porównanie sprawdza ich zestaw z licznością. W teście HAR kolejne stany powstają przez zastosowanie zmian z odpowiedzi. Jest tylko jedna odpowiedź startup. Niezależne potwierdzenie kolejnym startup, ponowne logowanie i błędy transportu przetestowano na danych syntetycznych przez HTTPX MockTransport. Nie zalogowano się do gry podczas prac.
 
-1. GET strony startowej portalu EU ustanawia cookies sesji HTTP. POST JSON do `/api/login` zwraca `redirectUrl`. Każde konto ma osobny AsyncClient i własny magazyn cookies w RAM.
-2. Przejście do strony eu0 ustanawia sesję przeglądarkową. Wersja klienta pochodzi z treści strony. RoCBot ogranicza przekierowania do HTTPS na eu0, sprawdza każdy krok i nie przekazuje hasła do adresu zwróconego przez serwer.
-3. POST do `/core/api/account/play` korzysta z `BROWSER_SESSION`, metadanych z klienta referencyjnego i pustego wyboru świata. Dopiero odpowiedź rozstrzyga o `worldId`. Wymagana jest zgodność z polem `świat` w ACC.ini, obecność `sessionId` i sprawdzony adres HTTPS w domenie gry. Nazwa użytkownika jest potrzebna tylko do uwierzytelnienia i rozróżnienia stanu w bazie.
-4. Dalsze odczyty to POST protobuf na serwer wskazany w odpowiedzi. Klient ustawia identyfikator sesji, wersję klienta i nowe UUID każdego żądania. `ReadOnly` dopuszcza tylko `startup`, `gamedesign` i `city`. Po pierwszym pobraniu wersji i definicji kolejne synchronizacje tej sesji odczytują samo miasto.
-5. Dla odczytów HTTP 401 oraz 202 z kodem 555876709 w polu 5 oznaczają utratę sesji według klienta. Inne 202 oznaczają odmowę. Żadna z tych odpowiedzi nie potwierdza sukcesu. Po utracie sesji RoCBot nie próbuje odzyskiwać jej w pętli.
+## Połączenie i sesja
 
-## Dane binarne i modele
+1. [client.py](https://github.com/bbqhax42/roc-city-planner/blob/main/client.py) i [planner.py](https://github.com/bbqhax42/roc-city-planner/blob/main/planner.py) opisują logowanie przez portal eu-play. Każde konto używa odrębnego AsyncClient, hasła z Docker Secrets i cookies w pamięci. Serwis sprawdza HTTPS i każde przekierowanie do eu0. Login portalowy z hasłem nie występuje w dostarczonym nagraniu.
+2. POST JSON do `/core/api/account/play` na eu0 z BROWSER_SESSION i pustym wyborem świata. Odpowiedź wskazuje dynamiczny URL i worldId. Sprawdzane są domena gry, HTTPS, brak jawnego portu, zgodność świata z ACC.ini i identyfikator sesji. W nagraniu świat 2 wskazał eu2. Kod nie ustawia tego świata na stałe.
+3. POST protobuf do wybranego serwera. Wersja pochodzi ze strony klienta, każde żądanie ma nowy UUID. Odczyty mają limit wielkości i pojedyncze ponowienie po przekroczeniu czasu. Zapisy nie są ponawiane. HTTP 429 i 5xx uwzględniają Retry-After wyrażony w sekundach lub datą HTTP.
+4. HTTP 202 z polem 5 równym 555876709 na obsługiwanym odczycie powoduje trwałą pauzę z powodu możliwego konfliktu sesji. HTTP 401 nie rozróżnia niezawodnie wygaśnięcia i wejścia z telefonu. Wygasła sesja jest czyszczona, a ponowne logowanie następuje po skonfigurowanej zwłoce. Wartość 0 pozwala wymusić ręczne wznowienie. CAPTCHA, dodatkowa weryfikacja i blokada zatrzymują konto.
+5. Przy starcie i zaplanowanej synchronizacji używany jest `/game/startup` z pustym ciałem. Jeśli odpowiedź nie zawiera wybranego miasta, dostawca odczytowy korzysta z `/game/city` z Timestamp w polu 2 i identyfikatorem w 3. Taki odczyt nie uprawnia do zapisu. Brak danych nie jest podstawą do tworzenia ofert.
+6. Opcjonalne `/game/gamedesign` z polem 1 równym invalid pochodzi z plannera. W HAR jest tylko odpowiedź referencyjna bez katalogu budynków. Brak definicji wyłącza rekomendacje. Dla modułu handlu w wersji 1.153.0 potwierdzono `/game/trading/slots` z Timestamp w polu 1. TradeOfferSlotsDTO podaje listę w 1 i sumę w 2. To liczba wszystkich miejsc, bez wnioskowania o dostępności.
 
-[pb.py](https://github.com/bbqhax42/roc-city-planner/blob/ad54bb734c197a20852dd631eb661e98e1dab36c/pb.py) jest ręcznym czytnikiem protobuf bez plików .proto. Implementacja w `src/rocbot/providers/wire.py` obsługuje varint, fixed64, pola długościowe i fixed32. Sprawdza zakres tagów, długości, liczność pól i długość varint. Nie interpretuje dowolnych bajtów jako tekstu. Odpowiedź zawiera powtarzane Any w polu 1. W Any pola 1 i 2 to odpowiednio typ i dane. Dla odczytu miasta wymagany jest dokładnie jeden CityDTO. Sam poprawny protobuf nie potwierdza wykonania operacji.
+## Co odczytuje dekoder
 
-| Odczyt | Zapytanie według źródła | Co wykorzystuje usługa |
-| --- | --- | --- |
-| startup | Puste ciało | Poprawność koperty Any. Zawartość nie jest źródłem salda |
-| gamedesign | Pole 1 o wartości `invalid`, zgodnie z funkcją game_data | Pierwszy element odpowiedzi, jego powtarzane pole 2 i BuildingDefinitionDTO. Tylko przy włączonej optymalizacji miasta |
-| city | Pole 2 z Timestamp w rozdzielczości 100 ns i pole 3 z identyfikatorem miasta | Tożsamość miasta w polu 3 lub 2, budynki w 4 |
+[Format protobuf](https://protobuf.dev/programming-guides/encoding/) i [pb.py](https://github.com/bbqhax42/roc-city-planner/blob/main/pb.py) opisują kodowanie. Czytnik kontroluje zakresy, długości, typy wire i liczność pól. Koperta ma powtarzane pole 1 z Any zawierającym typ w 1 i dane w 2. Nie wykonujemy wyrażeń z gry i nie ładujemy pickle.
 
-[cityplan.py](https://github.com/bbqhax42/roc-city-planner/blob/ad54bb734c197a20852dd631eb661e98e1dab36c/cityplan.py) łączy obiekty budynków z definicjami. W BuildingDTO identyfikator pochodzi ze ścieżki 1/1/1, nazwa z 2, położenie z 4 i 5, obrót z 9, skórka z 15, poziom z 18. Otrzymana kultura jest sumą zmian ze znakiem z 21/2. W BuildingDefinitionDTO nazwa jest w 1, typ w 2, wymiary w 3 i 4, komponenty w 5, rodzaj w 10, a progi premii w 11/1. Zero dla pominiętych pól liczbowych stosujemy wyłącznie tam, gdzie tak czyta je planner.
+| Wiadomość | Użyte pola i ograniczenia |
+|---|---|
+| CityDTO | Typ w 3 lub 2, budynki 4, pracownicy 5, ekspansje 6. W ekspansji pozycja 2 i 3, wymiary 6 i 7. Pole 5 wyklucza grunt w budowie |
+| BuildingDTO | Identyfikator 1/1/1, nazwa 2, pozycja 4 i 5, wpisy 6, obrót 9, rozmiar kolejki 11, skórka 15, poziom 18, zmiany kultury ze znakiem 21/2 |
+| Wpis produkcji | Numer 1, receptura 2, czas 3, pozycja 6, znacznik ukończenia 7 i długość w sekundach 14. Pusty czas oznacza nieznany start. Koniec to start zaokrąglony w górę plus długość. Prognoza zwolnienia pracownika uwzględnia kolejne pozycje i nie przydziela go wcześniej |
+| Pracownicy | Unikalny identyfikator w 1 i powiązanie z budynkiem 3/2. Wyłącznie pole 1 oznacza pracownika wolnego. Nieznany przydział wyłącza planowanie. Identyfikatory samych pracowników pozostają w pamięci |
+| InventoryDTO, InventoryUpdateDTO | Wpisy 1, definicja Any w 1, nazwa ResourceDefinitionDTO w 1, saldo bezwzględne w 2. Odczyt obejmuje food, coins, premium, research_points, towary i inne zasoby. Pominięta liczba pozostaje nieznana. Wyraźne zero jest zapisywane |
+| PlayerDTO, ResearchStateDTO | Epoka 6. W wierszach badań 1 identyfikator 2, kod stanu 3 i wkłady 4. Stan 2 jest używany tylko przez lokalny filtr wymagań |
+| QuestlinesDTO i DailyBonusPush | Wiersze 1, nazwa 2, stan 3, wartości zadań 5. W bonusie indeks 1/3 i czas 1/4 nie wystarczają do potwierdzenia odbioru |
+| CampaignStateDTO, UnitSquadDTO, CommandersDTO | Kody stanów regionów, surowe pole 2 jednostki według jej typu, identyfikatory dowódców. Pole oddziału nie jest interpretowane jako stan całej armii |
+| AllianceCityDTO, AllianceProductionDTO | Typ miasta i nazwy produkcji w polu 2. Bez oceny kosztów wkładu |
+| ChestEventDTO, SeasonPassEventDTO, TreasureHuntDTO, PlayerEncountersSeasonDTO | Nazwy i czasy końca wydarzeń, znaczniki czasu 5/6 oraz 3/4 odpowiednio dla skarbów i sezonów. Służą do planowania odczytu |
+| BuildingDefinitionDTO | Wymiary 3 i 4, komponenty 5 i progi 11. Dla statycznego CultureComponentDTO zasięg 2 i emisja 3. Nieznane modyfikatory wyłączają szacowanie emisji |
 
-Planner analizuje też zasięg i emisję kultury, modyfikatory epoki i poziomu, powierzchnie pól, skórki i wyjątki budowli specjalnych. Dopasowuje ratusz i szuka rozkładu metodą symulowanego wyżarzania. RoCBot stosuje prostszą heurystykę oszczędzającą pamięć. Grupuje odbiorców o takich samych wymiarach, odrzuca rozpoznane emitery, ratusz, stałe nawadnianie, dziedzictwo i skórki. Sprawdza, czy zamiana dwóch miejsc przy zachowaniu zaobserwowanej kultury zwiększyłaby liczbę budynków na najwyższym progu. To wskazówka w logu. Nie uwzględnia wszystkich efektów specjalnych, nie sprawdza możliwości ruchu i niczego nie przesuwa. Nie wykonujemy pobranych wyrażeń i nie wczytujemy pickle. Pobieranie dużych definicji jest serializowane między kontami, a przetwarzanie przeniesione poza pętlę asyncio.
+Dane niepełne są zachowywane w historii ze znacznikiem stale. Reguły otrzymują tylko aktualną odpowiedź. Brak kolejki przy odczycie częściowym to null, pełny odczyt bez wpisów daje pustą listę. W SQLite szczegóły wszystkich pozycji są w snapshot, tabela production zawiera wyłącznie pozycje ze znanym końcem.
 
-[requirements.txt](https://github.com/bbqhax42/roc-city-planner/blob/ad54bb734c197a20852dd631eb661e98e1dab36c/requirements.txt) wymienia requests, brotli i zstandard. RoCBot używa HTTPX z obsługą obu kompresji. Własne zależności produkcyjne i testowe są przypięte osobno.
+## Dopuszczone zapisy
 
-## Granice integracji
+Wymagany jest dostawca eu_potwierdzone, tryb wykonanie, właściwy moduł, stolica i dokładna wersja 1.153.0. Konieczne są aktualne salda food, coins i premium. Nie ma możliwości wskazania własnego URL ani przesłania dowolnego protobuf przez konfigurację.
 
-Wzmianki w komentarzach o długości produkcji farm, bitwach lub innych wywołaniach nie definiują kontraktu zmiany stanu. W badanych plikach brakuje wystarczającego opisu magazynu, wolnych pracowników, czasów bieżących produkcji, kosztów i dowodów wykonania działań. Brak danych pozostaje wartością nieznaną. Modele Offer, Receipt i dodatkowe pola Snapshot w RoCBot definiują wyłącznie wewnętrzną granicę między harmonogramem i dostawcą. Identyfikatory z testów nie są identyfikatorami API gry.
+| Operacja | Warunek, format i dowód |
+|---|---|
+| POST `/game/production/collect-any-production` | Powtarzane lokalizacje BuildingProductionLocationDTO w 1, Timestamp w 2, znacznik 1 w 3 i nazwa zasobu w 4. Dla monet z dwóch zaobserwowanych typów domów wymagany odstęp od początku naliczania. Dla farm i rzemieślnika wymagane są jednocześnie znacznik ukończenia oraz upływ czasu. Sprawdzane są VoidResponse, dokładny zestaw BuildingDTO, zniknięcie odebranych wpisów lub reset zegara monet i wzrost salda w InventoryUpdateDTO |
+| POST `/game/production/queue` | Jeden wpis w 2 oraz czas w 1. Lokalizacja, taka sama receptura, czas, zbiór tych samych pracowników i puste pole 5. Tylko trzecie miejsce po dwóch pozycjach na czynnej farmie, bez dodatkowych pracowników i bez zmiany salda w odpowiedzi. Sprawdzane są zachowanie wcześniejszych wpisów, nowy numer, pozycja, receptura i czas trwania |
 
-Aby dodać realną operację, trzeba zweryfikować uprawnienia do niej, definicje żądań i odpowiedzi dla konkretnej wersji, znaczenie kosztów i walut premium, niezależny odczyt potwierdzenia oraz zasady deduplikacji. Dostawca EU nie oferuje żadnej operacji zapisu. Oryginalne repozytorium pozostało bez zmian.
+Lista wariantów jest w [production.py](../src/rocbot/providers/production.py). Monety dotyczą Small i Average z nagrania, jedzenie dwóch receptur farm Rural i Domestic, a towar iron_pendant dotyczy Artisan. Potwierdzeniem braku kosztu uzupełnienia w tej próbce jest brak zmiany magazynu i ponowne użycie pracowników. To obserwacja wersji klienta, bez formalnej gwarancji wydawcy. Nie wysyłamy żądania rozpoczynającego pustą kolejkę.
+
+SQLite zapisuje zamiar przed żądaniem i wynik wstępny przed kolejnym odczytem. Dopiero zgodność aktywnych wpisów z ponownym startup, brak spadku znanych sald, niezmienione premium i zgodność przyrostu lub przydziału pozwalają rozliczyć operację. Unikalny klucz jest wyprowadzony z typu, celu i stanu wpisów. Utrata odpowiedzi po wysłaniu oznacza brak dowodu, blokadę dalszych zmian oraz brak naliczenia zysku. Zmiana numeru wznowienia nie kasuje zamiaru. W tej wersji nie istnieje potwierdzona metoda odzyskania utraconego potwierdzenia od serwera. Nie usuwaj bazy ani nie zmieniaj tożsamości konta w celu wymuszenia ponowienia.
+
+## Wyłączone operacje
+
+| Obszar | Brakujące informacje |
+|---|---|
+| Ratusz, skórki, puste farmy, warsztaty | Przykłady każdej receptury z ceną przed wyborem i po nim, liczba wolnych pracowników, dostępność, potwierdzenie produkcji specjalnej. Potrójne zlecenie Artisan zmienia salda monet i żywności |
+| Budowa, ulepszenia, badania | Katalog kosztów i zależności, walidacja miejsca, odpowiedzi odmowy i kontroli ukończenia. Samo invest-on-technology nie potwierdza w odpowiedzi nowego stanu badań. Przy unlock-technology saldo premium zmalało o 5 |
+| Nagrody i kody | Jednoznaczne stany gotowości oraz odebrania, dokumentacja darmowej opcji i komunikaty o kodzie wykorzystanym lub wygasłym. questline/complete zawiera postęp zadań, którego nie można bezpiecznie wyliczyć z samej listy |
+| Wojsko i bitwy | Limit, straty i odbudowa oddziału, wolny dowódca, próby i dowód wyniku dla każdego trybu. W nagraniu complete-wave, validate i finish zwracają tylko VoidResponse |
+| Sojusz, handel i wydarzenia | Wymagania, ceny, waluty, prowizja, lista i ważność ofert, stan wkładu przed i po. Pojedyncze przykłady join, create-offer i collect-accepted-offer nie definiują tych warunków |
+| Optymalizacja | [City Planner](https://github.com/bbqhax42/roc-city-planner/blob/main/cityplan.py) i [Hippodamus](https://hippodamus.net/) są odniesieniami dla progów, zasięgu, wag i wolnych pól. Lokalne rekomendacje dotyczą pojedynczej zmiany lub zamiany o takich samych wymiarach. Brakuje pełnych danych o efektach dynamicznych, ograniczeniach obrotu i produkcji godzinowej. Nie ma operacji przesuwania |
+| Premium i zmiany nieodwracalne | Brak dopuszczonych żądań. Zezwolenia dotyczące zakupów lub klejnotów można testować w symulacji. Płatne przyspieszenie, usuwanie, opuszczanie sojuszu i zmiany konta pozostają niedostępne |

@@ -5,6 +5,7 @@ Nie wykonuj wyrażeń ani nie odczytuj obiektów pickle pochodzących z serwera.
 """
 
 import re
+import struct
 import time
 from collections import defaultdict
 from collections.abc import Iterator
@@ -122,6 +123,9 @@ class Definition:
     height: int
     full_at: int | None
     swappable: bool
+    thresholds: tuple[int, ...] = ()
+    radius: int | None = None
+    emission: int | None = None
 
 
 def definitions(data):
@@ -140,20 +144,49 @@ def definitions(data):
         if name in result or len(result) >= 100000:
             raise ProtocolError("definition_count")
         steps = [Fields(t).number(1) for t in d.many(11) if t]
-        emitter = any(unpack(c)[0] == "CultureComponentDTO" for c in d.many(5))
+        levels = {}
+        for step in d.many(11):
+            t = Fields(step)
+            if 2 in t.items:
+                boost = abs(struct.unpack("<d", t.one(2, 1))[0])
+                if boost in (0.25, 0.5, 1.0):
+                    levels[boost] = t.number(1)
+        thresholds = tuple(levels[k] for k in sorted(levels)) if len(levels) == 3 else ()
+        emitters = [
+            Fields(data) for kind, data in map(unpack, d.many(5)) if kind == "CultureComponentDTO"
+        ]
+        radius = emission = None
+        if (
+            len(emitters) == 1
+            and not {4, 5}.intersection(emitters[0].items)
+            and d.text(2, b"") != "cityHall"
+        ):
+            radius, emission = emitters[0].number(2), emitters[0].number(3)
         fixed = d.text(2, b"") in ("presetIrrigation", "cityHall") or d.text(10, b"").startswith(
             "heritage"
         )
         result[name] = Definition(
-            d.number(3), d.number(4), max(steps, default=None), not emitter and not fixed
+            d.number(3),
+            d.number(4),
+            max(steps, default=None),
+            not emitters and not fixed,
+            thresholds,
+            radius,
+            emission,
         )
     if not result:
         raise ProtocolError("missing_building_definitions")
     return result
 
 
-def city_state(data, expected, design=None):
+def city_state(data, expected, design=None, *, complete=False):
     cities = [body for name, body in messages(data) if name == "CityDTO"]
+    if complete:
+        cities = [
+            raw
+            for raw in cities
+            if any(bytes(v) == expected.encode() for k in (3, 2) for v in Fields(raw).many(k))
+        ]
     if len(cities) != 1:
         raise ProtocolError("expected_one_CityDTO")
     city = Fields(cities[0])
@@ -177,17 +210,256 @@ def city_state(data, expected, design=None):
             name=name,
             x=b.number(4),
             y=b.number(5),
-            level=b.number(18),
+            level=b.number(18) if 18 in b.items else None,
+            slots=b.number(11) if 11 in b.items else None,
+            skin=b.text(15, b"") or None,
             turned=bool(turn),
             culture=culture,
         )
         if design is not None:
             if name not in design:
-                raise ProtocolError("unknown_definition")
+                buildings.append(building)
+                continue
             d = design[name]
             w, h = (d.height, d.width) if turn else (d.width, d.height)
             building.update(
-                width=w, height=h, full_at=d.full_at, swappable=d.swappable and not b.text(15, b"")
+                width=w,
+                height=h,
+                full_at=d.full_at,
+                swappable=d.swappable and not building["skin"],
+                thresholds=list(d.thresholds),
+                radius=d.radius,
+                emission=d.emission if not building["skin"] else None,
+                bonus=bonus(culture, d.thresholds) if d.thresholds else None,
             )
         buildings.append(building)
-    return {"city": expected, "buildings": buildings}
+    state = {"city": expected, "buildings": buildings}
+    if complete:
+        state.update(city_details(city, buildings))
+    return state
+
+
+def bonus(culture, thresholds):
+    return (0, 25, 50, 100)[sum(culture >= t for t in thresholds)]
+
+
+def timestamp(raw, *, ceil=False):
+    data = Fields(raw)
+    seconds = data.number(1)
+    ns = data.number(2)
+    if ns >= 10**9 or seconds >= 253402300800:
+        raise ProtocolError("decode_failed")
+    return seconds + int(ceil and ns > 0) if seconds else None
+
+
+def inventory(raw):
+    balances = {}
+    seen = set()
+    for entry in Fields(raw).many(1):
+        row = Fields(entry)
+        kind, payload = unpack(row.one(1))
+        if kind != "ResourceDefinitionDTO":
+            continue
+        name = Fields(payload).text(1)
+        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.:|-]{0,127}", name):
+            # Nie przyjmujemy nazw spoza formatu identyfikatorów.
+            continue
+        if name in seen:
+            raise ProtocolError("duplicate")
+        seen.add(name)
+        if 2 in row.items:
+            balances[name] = row.one(2, 0)
+    return balances
+
+
+def workers(city):
+    if 5 not in city.items:
+        return None
+    ids = {
+        bytes(Fields(Fields(b).one(1)).one(1)): Fields(Fields(Fields(b).one(1)).one(1)).text(1)
+        for b in city.many(4)
+    }
+    result = {}
+    for w in city.many(5):
+        row = Fields(w)
+        worker = Fields(row.one(1)).text(1)
+        if not worker or worker in result:
+            raise ProtocolError("duplicate")
+        if set(row.items) == {1}:
+            result[worker] = None
+        elif 3 in row.items:
+            link = Fields(row.one(3))
+            if 2 not in link.items or bytes(link.one(2)) not in ids:
+                # Przydział poza budynkiem, np. handel, nie jest wolnym pracownikiem.
+                return None
+            result[worker] = ids[bytes(link.one(2))]
+        else:
+            return None
+    return result
+
+
+def city_details(city, buildings):
+    from collections import Counter
+
+    result = {}
+    people = workers(city)
+    assigned = None
+    if people is not None:
+        assigned = Counter(uid for uid in people.values() if uid)
+        result.update(
+            workers=len(people) - sum(assigned.values()),
+            total_workers=len(people),
+            assignments=dict(assigned),
+        )
+    if 6 in city.items:
+        result["expansions"] = [
+            dict(x=e.number(2), y=e.number(3), width=e.one(6, 0, 4), height=e.one(7, 0, 4))
+            for e in map(Fields, city.many(6))
+            if 5 not in e.items
+        ]
+    queue = []
+    releases = {}
+    seen = set()
+    for b, raw in zip(buildings, city.many(4), strict=True):
+        uid = b["uid"]
+        jobs = []
+        for p in map(Fields, Fields(raw).many(6)):
+            serial = p.one(1, 0)
+            if serial in seen:
+                raise ProtocolError("duplicate")
+            seen.add(serial)
+            start = timestamp(p.one(3, default=b""), ceil=True)
+            duration = p.number(14) or None
+            end = start + duration if start and duration else None
+            recipe = p.text(2)
+            if p.number(7) not in (0, 1):
+                raise ProtocolError("decode_failed")
+            jobs.append(
+                dict(
+                    uid=uid,
+                    recipe=recipe,
+                    name=recipe,
+                    serial=serial,
+                    start=start,
+                    end=end,
+                    duration=duration,
+                    position=p.number(6),
+                    ready=bool(p.number(7)),
+                    workers=assigned[uid] if assigned is not None else None,
+                )
+            )
+        queue.extend(jobs)
+        if jobs and assigned and assigned[uid]:
+            expected = None
+            for j in sorted(jobs, key=lambda p: p["position"]):
+                if j["end"]:
+                    expected = j["end"]
+                elif expected and j["duration"]:
+                    expected += j["duration"]
+                else:
+                    expected = None
+                    break
+            if expected:
+                releases[uid] = expected
+    result.update(
+        production=queue,
+        worker_releases=releases if people is not None else None,
+        worker_available_at=min(releases.values(), default=None),
+    )
+    return result
+
+
+def startup(data, expected, design=None):
+    """Pełna odpowiedź startowa. Nigdy nie zapisujemy surowych DTO ani danych sesji."""
+    by_name = defaultdict(list)
+    for name, payload in messages(data):
+        by_name[name].append(payload)
+    result = city_state(data, expected, design, complete=True)
+    result["dto_counts"] = {name: len(rows) for name, rows in by_name.items() if len(name) <= 128}
+    for key in (
+        "InventoryDTO",
+        "PlayerDTO",
+        "ResearchStateDTO",
+        "CampaignStateDTO",
+        "QuestlinesDTO",
+        "CommandersDTO",
+        "DailyBonusPush",
+        "AllianceCityDTO",
+    ):
+        if len(by_name.get(key, ())) > 1:
+            raise ProtocolError("duplicate")
+    if by_name["InventoryDTO"]:
+        result["resources"] = inventory(by_name["InventoryDTO"][0])
+        for raw in by_name["InventoryUpdateDTO"]:
+            result["resources"].update(inventory(raw))
+    if by_name["PlayerDTO"]:
+        result["era"] = Fields(by_name["PlayerDTO"][0]).text(6, b"") or None
+    for name, target in (
+        ("ResearchStateDTO", "technologies"),
+        ("CampaignStateDTO", "campaign"),
+        ("QuestlinesDTO", "quests"),
+    ):
+        if not by_name[name]:
+            continue
+        rows = [Fields(r) for r in Fields(by_name[name][0]).many(1)]
+        result[target] = {r.text(2): r.one(3, 0) for r in rows if 3 in r.items}
+        if target == "quests":
+            result["quest_progress"] = {
+                task.text(1): task.one(2, 0)
+                for row in rows
+                for task in map(Fields, row.many(5))
+                if 2 in task.items
+            }
+        if target == "technologies":
+            result["investments"] = {
+                r.text(2): {
+                    cost.text(1): cost.one(2, 0)
+                    for cost in map(Fields, r.many(4))
+                    if 2 in cost.items
+                }
+                for r in rows
+                if 4 in r.items
+            }
+    if by_name["UnitSquadDTO"]:
+        result["squad_values"] = {
+            s.text(1): s.one(2, 0) for s in map(Fields, by_name["UnitSquadDTO"]) if 2 in s.items
+        }
+    if by_name["CommandersDTO"]:
+        result["commanders"] = [
+            Fields(r).text(1) for r in Fields(by_name["CommandersDTO"][0]).many(1)
+        ]
+    if by_name["AllianceCityDTO"]:
+        result["alliance_city"] = Fields(by_name["AllianceCityDTO"][0]).text(2, b"") or None
+    if by_name["AllianceProductionDTO"]:
+        result["alliance"] = [Fields(r).text(2) for r in by_name["AllianceProductionDTO"]]
+    if by_name["DailyBonusPush"]:
+        daily = Fields(Fields(by_name["DailyBonusPush"][0]).one(1))
+        result.update(
+            daily_index=daily.number(3) if 3 in daily.items else None,
+            daily_time=timestamp(daily.one(4, default=b"")),
+        )
+    events = {}
+    for kind in ("ChestEventDTO", "SeasonPassEventDTO"):
+        for r in map(Fields, by_name[kind]):
+            label = r.text(1) if kind == "ChestEventDTO" else Fields(r.one(1)).text(1)
+            if end := timestamp(r.one(3, default=b""), ceil=True):
+                events[label] = end
+    if events:
+        result["events"] = events
+    result["deadlines"] = list(events.values())
+    for name, fields in (("PlayerEncountersSeasonDTO", (3, 4)), ("TreasureHuntDTO", (5, 6))):
+        for r in map(Fields, by_name[name]):
+            for tag in fields:
+                if stamp := timestamp(r.one(tag, default=b""), ceil=True):
+                    result["deadlines"].append(stamp)
+    return result
+
+
+def trade_slots(data):
+    slots = [Fields(raw) for name, raw in messages(data) if name == "TradeOfferSlotsDTO"]
+    if len(slots) != 1:
+        raise ProtocolError("incomplete")
+    total = slots[0].one(2, 0)
+    if total != len(list(slots[0].many(1))):
+        raise ProtocolError("incomplete")
+    return total

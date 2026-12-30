@@ -7,12 +7,12 @@ from contextlib import AsyncExitStack
 from rocbot.accounts import Runner
 from rocbot.config import ROOT, Paths, password, read_config, validation_details
 from rocbot.logging import event, failure
-from rocbot.providers.eu import ReadOnly
+from rocbot.providers.eu import create_provider
 from rocbot.scheduler import Schedule
 from rocbot.storage import Store, identity
 
 
-async def serve(stop=None, factory=ReadOnly):
+async def serve(stop=None, factory=create_provider):
     paths = Paths()
     paths.data.mkdir(parents=True, exist_ok=True)
     heartbeat = paths.data / "alive"
@@ -61,7 +61,7 @@ async def serve(stop=None, factory=ReadOnly):
                 fields=fields,
             )
         event(settings, "config", "validate", "loaded", level="DEBUG", enabled=len(accounts))
-        event(None, "service", "startup", "read_only" if accounts else "idle")
+        event(None, "service", "startup", "active" if accounts else "idle")
         store = Store(paths.data / "roc.sqlite3")
         stack.callback(store.close)
         clock = Schedule()
@@ -74,6 +74,7 @@ async def serve(stop=None, factory=ReadOnly):
             try:
                 pwd = password(paths.secrets, a)
                 provider = factory(a, pwd)
+                event(a, "accounts", "restore", "ready", mode=a.mode, provider=a.provider)
                 stack.push_async_callback(provider.close)
                 runner = Runner(a, provider, store)
                 clock.plan(runner, due)

@@ -2,7 +2,7 @@
 # Jednorazowy projekt Compose z wyłączonymi kontami i własnym katalogiem danych.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
-image=${1:-rocbot:$(cat VERSION)}
+image=${1-rocbot:$(cat VERSION)}
 [[ $image =~ ^rocbot:[A-Za-z0-9_.-]+$ ]] || exit 2
 work=$(mktemp -d "$PWD/.smoke.XXXXXX")
 cleanup() {
@@ -38,7 +38,8 @@ expect_stopped() {
 }
 expect_stopped
 "$service" start
-"$service" status | grep -q "usługa działa poprawnie"
+status=$("$service" status)
+[[ $status == *"usługa działa poprawnie"* && $status == *"Brak aktywnych kont"* ]]
 cid=$(docker compose ps -q roc)
 "$service" start
 [[ $(docker compose ps -q roc) == "$cid" ]]

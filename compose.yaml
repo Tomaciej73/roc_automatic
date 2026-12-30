@@ -12,6 +12,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      ROC_CONSOLE: ${ROC_CONSOLE}
       ROC_TZ: ${ROC_TZ}
       ROC_LOG_BYTES: ${ROC_LOG_BYTES}
       ROC_ARCHIVES: ${ROC_ARCHIVES}

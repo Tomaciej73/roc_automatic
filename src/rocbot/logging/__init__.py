@@ -43,6 +43,10 @@ def clean(value):
 def _value(name, value):
     if value is None:
         return "brak danych"
+    if name == "mode":
+        return {"observe": "obserwacja", "simulate": "symulacja", "execute": "wykonanie"}.get(
+            value, value
+        )
     if name == "reason":
         return pl.reason(value)
     if name == "city":
@@ -72,7 +76,7 @@ def event(account, module, op, result, *, level="INFO", elapsed=None, **details)
     if elapsed is not None:
         details["ms"] = round(elapsed * 1000, 1)
     fields = " ".join(
-        f"{pl.FIELDS.get(name, name)}={clean(_value(name, value))}"
+        f"{pl.FIELDS.get(name, name)}={clean(_value(name, value)) if not (name == 'target' and op == 'bonus') else '[UKRYTO]'}"
         for name, value in details.items()
     )
     component = pl.COMPONENTS.get(module, module)
@@ -176,6 +180,15 @@ def configure(folder):
     LOG.removeHandler(fallback)
     fallback.close()
     LOG.addHandler(handler)
+    if os.environ.get("ROC_CONSOLE") == "1":
+        # Deskryptory sprzed Streams, aby nie wysyłać logu z powrotem do tej samej rury.
+        for fd, minimum in ((1, logging.DEBUG), (2, logging.ERROR)):
+            sink = logging.StreamHandler(os.fdopen(os.dup(fd), "w", encoding="utf-8"))
+            sink.setLevel(minimum)
+            if fd == 1:
+                sink.addFilter(lambda record: record.levelno < logging.ERROR)
+            sink.setFormatter(fmt)
+            LOG.addHandler(sink)
     return handler
 
 

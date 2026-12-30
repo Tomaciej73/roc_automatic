@@ -11,6 +11,8 @@ from rocbot.storage import Store
 def account():
     return Account(
         id="a",
+        mode="execute",
+        provider="eu_verified",
         username="Tester",
         world="W",
         enabled=True,
@@ -23,6 +25,7 @@ def account():
         research_priority=("writing",),
         army_priority=("troops",),
         battle_priority=("pve",),
+        battle_limits={"pve": 2},
         rewards=True,
         bonus_codes=("TEST",),
     )

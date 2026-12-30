@@ -21,6 +21,8 @@ MODULES = {
     "ArmyManager": "szkolenie wojska",
     "CombatManager": "bitwy",
     "RewardManager": "nagrody",
+    "TradeManager": "handel",
+    "AllianceManager": "sojusz",
     "BonusCodeManager": "kody bonusowe",
 }
 
@@ -41,6 +43,20 @@ OPTIONS = {
     "username": "użytkownik",
     "world": "świat",
     "password_secret": "klucz_hasła",
+    "mode": "tryb",
+    "login_limit": "limit_logowań",
+    "renewal_delay": "wznowienie_sesji_po",
+    "coin_interval": "odstęp_odbioru_monet",
+    "weights": "wagi_produkcji",
+    "reserves": "rezerwy_zasobów",
+    "goals": "cele_zapasów",
+    "building_workers": "pracownicy_budowy",
+    "army_workers": "pracownicy_wojska",
+    "battle_limits": "limity_strat",
+    "trade_rates": "kursy_handlu",
+    "trade_limits": "limity_handlu",
+    "alliance_limits": "limity_sojuszu",
+    "blocked_tiles": "zarezerwowane_pola",
     "provider": "dostawca",
     "city": "miasto",
     "modules": "moduły",
@@ -60,6 +76,14 @@ OPTIONS = {
 
 FIELDS = {
     **OPTIONS,
+    "hour": "zebrano_1h",
+    "day": "zebrano_24h",
+    "wins": "zwycięstwa",
+    "defeats": "porażki",
+    "assigned": "przydziały",
+    "total": "razem",
+    "recommendation": "zalecenie",
+    "queue": "kolejka",
     "id": "identyfikator",
     "enabled": "włączone_konta",
     "ms": "czas_ms",
@@ -142,6 +166,7 @@ COMPONENTS = {
 
 OPERATIONS = {
     "startup": "uruchomienie",
+    "trading/slots": "odczyt miejsc handlowych",
     "startup_or_runtime": "działanie usługi",
     "shutdown": "zatrzymanie",
     "validate": "sprawdzenie ustawień",
@@ -170,6 +195,8 @@ OPERATIONS = {
     "train": "szkolenie jednostek",
     "battle": "bitwa",
     "reward": "odbiór nagrody",
+    "trade": "handel",
+    "alliance": "sojusz",
     "bonus": "wykorzystanie kodu",
 }
 
@@ -209,6 +236,9 @@ RESULTS = {
     "already_used": "kod już wykorzystano",
     "NOT_SUPPORTED": "funkcja nieobsługiwana",
     "read_only": "tylko odczyt danych gry",
+    "simulated": "symulacja bez wysyłania",
+    "observed": "obserwacja",
+    "active": "konta skonfigurowane",
     "idle": "brak aktywnych kont",
 }
 
@@ -218,6 +248,12 @@ REASONS = {
     "validation": "dane nie przeszły weryfikacji",
     "temporary": "przejściowy błąd komunikacji",
     "internal_error": "wewnętrzny błąd aplikacji",
+    "login_limit": "wyczerpano limit logowań w ciągu godziny",
+    "version": "niezweryfikowana wersja gry lub miasto",
+    "uncertain": "nie można przypisać wyniku do operacji",
+    "incomplete": "niepełne dane wymagane do operacji",
+    "requirements": "niespełnione wymagania działania",
+    "expired_offer": "oferta poza terminem",
     "blocked": "serwer zablokował dostęp",
     "challenge": "serwer wymaga dodatkowej weryfikacji lub CAPTCHA",
     "session_expired": "sesja wygasła",

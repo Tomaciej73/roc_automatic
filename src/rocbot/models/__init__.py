@@ -1,4 +1,4 @@
-"""Wewnętrzne modele danych. None oznacza brak danych. Propozycje i potwierdzenia są używane w testach."""
+"""Wewnętrzne modele danych. None oznacza brak danych. Oferta jest tylko zamiarem do czasu weryfikacji wyniku."""
 
 from typing import Annotated, Literal, Self
 
@@ -9,7 +9,17 @@ from rocbot.config import ID, Amount, CityName, Issue
 type Moment = Annotated[int, Field(gt=0, lt=253402300800)]
 type Goods = dict[ID, Amount]
 type Action = Literal[
-    "collect", "produce", "build", "upgrade", "research", "train", "battle", "reward", "bonus"
+    "collect",
+    "produce",
+    "build",
+    "upgrade",
+    "research",
+    "train",
+    "battle",
+    "reward",
+    "bonus",
+    "trade",
+    "alliance",
 ]
 
 
@@ -20,7 +30,7 @@ class Model(BaseModel):
 class Building(Model):
     uid: ID
     name: ID
-    level: Amount
+    level: Amount | None
     x: Amount
     y: Amount
     culture: Amount
@@ -30,12 +40,32 @@ class Building(Model):
     full_at: Amount | None = None
     swappable: bool = False
 
+    thresholds: list[Amount] = Field(default_factory=list, max_length=3)
+    bonus: Amount | None = None
+    slots: Amount | None = None
+    skin: ID | None = None
+    emission: Amount | None = None
+    radius: Amount | None = None
+
+
+class Area(Model):
+    x: Amount
+    y: Amount
+    width: int = Field(gt=0, le=128)
+    height: int = Field(gt=0, le=128)
+
 
 class Production(Model):
     uid: ID
     name: ID
-    end: Moment
-    workers: Amount
+    end: Moment | None
+    workers: Amount | None
+    start: Moment | None = None
+    duration: Amount | None = None
+    serial: Amount | None = None
+    position: Amount = 0
+    ready: bool | None = None
+    recipe: ID | None = None
 
 
 class Offer(Model):
@@ -50,6 +80,19 @@ class Offer(Model):
     quantity: Annotated[int, Field(gt=0, le=2**31 - 1)] | None = None
     premium: bool
     purchase: bool
+    batch: list[ID] = []
+    recipe: ID | None = None
+    output: Goods = {}
+    available_at: Moment | None = None
+    expires_at: Moment | None = None
+    technology: ID | None = None
+    site: Area | None = None
+    battle_type: Literal["pve", "encounters", "treasure", "event"] | None = None
+    commander: ID | None = None
+    attempts: Amount | None = None
+    max_losses: Amount | None = None
+    trade_type: Literal["accept", "create"] | None = None
+    limit: Amount | None = None
 
     @model_validator(mode="after")
     def complete(self) -> Self:
@@ -74,6 +117,29 @@ class Snapshot(Model):
     workers: Amount | None = None
     worker_available_at: Moment | None = None
     production: list[Production] | None = None
+    assignments: dict[ID, Amount] | None = None
+    total_workers: Amount | None = None
+    expansions: list[Area] | None = None
+    technologies: dict[ID, Amount] | None = None
+    investments: dict[ID, Goods] | None = None
+    campaign: dict[ID, Amount] | None = None
+    units: Goods | None = None
+    training: Goods | None = None
+    commanders: list[ID] | None = None
+    quests: dict[ID, Amount] | None = None
+    alliance: list[ID] | None = None
+    events: dict[ID, Moment] | None = None
+    alliance_city: ID | None = None
+    quest_progress: dict[ID, Amount] | None = None
+    trade_slots: Amount | None = None
+    worker_releases: dict[ID, Moment] | None = None
+    era: ID | None = None
+    daily_index: Amount | None = None
+    daily_time: Moment | None = None
+    squad_values: dict[ID, Amount] | None = None
+    dto_counts: dict[ID, Amount] = {}
+    deadlines: list[Moment] = []
+    stale: list[str] = []
     offers: list[Offer] = []
 
     @model_validator(mode="after")
@@ -83,13 +149,23 @@ class Snapshot(Model):
             self.offers
         ):
             raise Issue("powtórzony identyfikator")
+        if self.assignments is not None and (
+            self.workers is None
+            or not self.assignments.keys() <= by_id.keys()
+            or self.total_workers != self.workers + sum(self.assignments.values())
+        ):
+            raise Issue("niespójne przydziały pracowników")
         for p in self.production or []:
             if p.uid not in by_id:
                 raise Issue("brak budynku wskazanego w produkcji")
         for o in self.offers:
             if o.uid is not None and o.uid not in by_id:
                 raise Issue("nieznany budynek")
-            if o.operation == "upgrade" and o.level <= by_id[o.uid].level:
+            if not set(o.batch) <= by_id.keys() or len(set(o.batch)) != len(o.batch):
+                raise Issue("błędna grupa budynków")
+            if o.operation == "upgrade" and (
+                by_id[o.uid].level is None or o.level <= by_id[o.uid].level
+            ):
                 raise Issue("nieprawidłowy docelowy poziom budynku")
         return self
 

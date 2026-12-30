@@ -1,193 +1,128 @@
-# RoCBot 0.1.0-pre.2
+# RoCBot 0.2.0
 
-Autonomiczna usługa dla Debiana. Jeden proces Python 3.15 prowadzi osobne sesje i harmonogramy kont, zapisuje dane w SQLite i loguje na hoście. Po konfiguracji wystarczy uruchomić usługę. Nie ma interaktywnej konsoli ani serwera WWW.
+Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
-**Wersja wstępna obsługuje eksperymentalny odczyt danych w regionie europejskim i lokalną analizę miasta.** Adapter opiera się na kodzie [roc-city-planner](https://github.com/bbqhax42/roc-city-planner). Testy korzystają z MockGameProvider i HTTPX MockTransport. Integracja z działającym serwerem gry pozostaje niezweryfikowana. Włączenie konta oznacza próbę prawdziwego logowania. Może to zamknąć inną sesję gry. Autor plannera ostrzega przed ograniczeniami regulaminu. Używaj wyłącznie w granicach posiadanej zgody.
+**Domyślnie wszystkie konta są wyłączone.** Po włączeniu konto loguje się również w trybie obserwacji i symulacji. Może to zakończyć sesję telefonu. Używaj usługi wyłącznie w zakresie posiadanej zgody. Nie kopiuj tokenów z HAR.
 
-## Co RoCBot robi w grze
+Dostawca EU obsługuje odczyt. Wersja klienta 1.153.0 ma dodatkowy adapter do wybranych odbiorów i uzupełniania czynnych kolejek farm w stolicy. Zakres sprawdzono na lokalnym HAR i przez HTTPX MockTransport. Nie przeprowadzono testów na żywym koncie ani ciągłego testu pracy na VPS. Zobacz [kontrakt z mapą pól i brakującymi danymi](docs/contract.md), [historię zmian](CHANGELOG.md) oraz [listę dalszych prac](.ai/todo.md).
 
-**RoCBot nie zmienia stanu gry.** W poprzedniej wersji komunikat `NOT_SUPPORTED` oznaczał brak obsługi funkcji. Teraz dziennik wyświetla `funkcja nieobsługiwana` i konkretny powód. Gdy dostawca nie obsługuje operacji, bot nie wysyła żądania do gry. Gdy nie ma danych o pracownikach lub progach kultury, pomija zależną analizę. Samo włączenie modułu w konfiguracji tego nie zmieni.
+## Możliwości modułów
 
-W kolumnie „Lokalnie i w testach” opisano funkcje sprawdzone na danych testowych. Nie oznacza to, że można wykonywać te czynności na własnym koncie.
+| Moduł w ACC.ini | Dostawca EU | Dodatkowe reguły testowane lokalnie |
+|---|---|---|
+| Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po 401, pauza po konflikcie, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
+| statystyki | Salda, liczba budynków, wielkość kolejki i statystyki zweryfikowanych przyrostów za 1 h, 24 h i łącznie | Wyniki walk z potwierdzeń syntetycznych |
+| pracownicy | Liczba wolnych i zajętych, przydziały i prognozy zwolnienia | Rezerwa i rozdzielenie dostępnych pracowników na oferty |
+| zbieranie zasobów | Wybrane domy, farmy i iron_pendant, bez ratusza i specjalnych produkcji | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
+| produkcja | Uzupełnienie trzeciego miejsca dwóch receptur pracujących farm z tymi samymi pracownikami | Ranking według wag, kosztów, zapasów, premii i wydajności, jeśli oferta podaje uzysk |
+| budowa i ulepszenia | Odczyt budynków i ekspansji | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
+| badania | Kody stanów i wkłady | Wybór propozycji i rezerwy |
+| szkolenie wojska | Typy oddziałów i pole liczbowe DTO | Limity i uzupełnianie według stanu i szkolenia |
+| bitwy | Regiony kampanii, dowódcy i wybrane terminy | Sprawdzanie prób, dowódcy i limitu strat dla czterech rodzajów walk |
+| sojusz | Typ miasta i lista produkcji | Limity wkładu oraz wybór oferty |
+| handel | Odczyt liczby miejsc handlowych | Wycena nadwyżek i deficytów, limity ofert |
+| nagrody | Stan zadań i codziennego bonusu | Filtr darmowych propozycji i termin ważności |
+| kody bonusowe | Brak zapisu EU | Lista użytkownika, historia, odrzucanie powtórzeń i kodów wygasłych |
+| optymalizacja miasta | Lokalne wskazówki po polsku, jeśli są dostępne definicje | Ruch, obrót, zamiana, zasięg statyczny, progi premii i ochrona wybranych pól. Bez zmian w grze |
 
-| Funkcja lub nazwa modułu | Dostawca europejski | Lokalnie i w testach |
-| --- | --- | --- |
-| Logowanie, odczyt danych startowych, miasta i definicji | Odczyt na podstawie źródła, bez testu na serwerze gry | Testy HTTP, przekierowań, protobuf, limitów i błędów |
-| `statystyki` | Liczba budynków, suma otrzymanej kultury, historia synchronizacji po poprawnym odczycie | Także sumy potwierdzonych zbiorów |
-| `optymalizacja miasta` | Lokalne oszacowanie zamiany dwóch budynków o tych samych wymiarach. Bez przenoszenia budynków w grze | Test progów pełnej premii |
-| `pracownicy` | Brak danych o pracownikach | Rezerwa i najbliższe zwolnienie pracowników |
-| `zbieranie zasobów` | Brak obsługi | Produkcja gotowa do odbioru i potwierdzone zasoby |
-| `produkcja` | Brak obsługi | Kolejność, koszty, zajętość i termin |
-| `budowa i ulepszenia` | Brak obsługi | Budowa i ulepszenia, poziomy, limity |
-| `badania` | Brak obsługi | Wybór według priorytetu |
-| `szkolenie wojska` | Brak obsługi | Typ i liczba jednostek, koszty, termin |
-| `bitwy` | Brak obsługi | Wybór bitwy PvE, wynik, straty i nagrody |
-| `nagrody` | Brak obsługi | Wybór darmowej nagrody |
-| `kody bonusowe` | Brak obsługi | Lista użytkownika, deduplikacja, wygaśnięcie i wcześniejsze użycie |
-| Zakupy, klejnoty, automatyczne zgadywanie kodów | Zabronione | Polityka odrzuca takie działania |
-
-Nie ma zweryfikowanego źródła automatycznego importu kodów. Konfiguracja pozwala wprowadzić własną listę. Brakujące dane o zasobach, pracownikach i produkcjach pozostają nieznane. Dostawcy testowego nie można wybrać w ACC.ini. [Opis analizy i kontraktu](docs/contract.md) wskazuje pola, ograniczenia i źródłową rewizję.
+Reguły lokalne wymagają propozycji z danymi technicznymi. Symulacja na koncie nie tworzy brakujących ofert. Testowego dostawcy nie można wybrać w konfiguracji.
 
 ## Instalacja na Debianie
 
-Zalecany jest Debian 13 z systemowym Docker Engine, BuildKit i Compose v2 obsługującym `up --wait`. Potrzebne są też Bash, coreutils, util-linux, git i update-rc.d. Python działa w obrazie. Polecenia poniżej zakładają powłokę administratora i zaufany katalog źródłowy.
-
-1. Zainstaluj Docker Engine zgodnie z [instrukcją dla Debiana](https://docs.docker.com/engine/install/debian/). Po dodaniu oficjalnego repozytorium Dockera wykonaj poniższe polecenia. Na systemie z czystym SysV użyj skryptu startowego Dockera dostępnego w swojej dystrybucji.
+Wymagany jest Docker Engine z BuildKit, wtyczka Docker Compose obsługująca `up --wait`, Bash, coreutils, util-linux, git i update-rc.d. Python 3.15 jest instalowany w obrazie. Wykonaj [instrukcję dla Debiana](https://docs.docker.com/engine/install/debian/) i sprawdź działanie Dockera. Następne polecenia wykonaj jako administrator z katalogu zawierającego tę wersję kodu.
 
 ```bash
-apt-get update
-apt-get install -y git util-linux docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-systemctl enable --now docker
 docker info
 docker compose version
-```
-
-2. Pobierz gałąź main i zarejestruj usługę. Katalog docelowy jest argumentem instalatora. Pominięcie go instaluje usługę w bieżącym projekcie.
-
-```bash
-git clone --branch main https://github.com/Tomaciej73/roc_automatic.git
-cd roc_automatic
+cp -n .env.example .env
 ./scripts/install.sh /opt/rocbot
 cd /opt/rocbot
 ```
 
-Instalator przygotowuje katalogi, tworzy brakujące ACC.ini i plik sekretów, sprawdza Compose, buduje obraz i rejestruje /etc/init.d/roc przez update-rc.d. Na Debianie z generatorem SysV dla systemd dodaje zależność od docker.service. Nie uruchamia kont przed konfiguracją. Katalog instalacji i skrypty powinny być zapisywalne tylko przez administratora. Przy instalacji do innego katalogu sekrety wprowadź w lokalizacji docelowej.
+Ścieżka docelowa jest argumentem. Bez niego instalator używa bieżącego projektu. Skrypt tworzy brakujące pliki, sprawdza konfigurację, uruchamia testy wydania, buduje obraz i rejestruje usługę. Nie uruchamia kont. Katalog instalacji i skrypty powinny być zapisywalne tylko przez administratora. Instalacja do osobnego katalogu zachowuje istniejące pliki docelowe. Sekrety uzupełnij w katalogu docelowym.
 
-3. Skonfiguruj ACC.ini i sekrety. Pozostawienie wszystkich kont wyłączonych uruchomi usługę bez ruchu do gry. Po zapisaniu plików uruchom usługę.
+1. W ACC.ini zmień `użytkownik` i `świat` na wartości konta. Świat to identyfikator worldId. Host jest odczytywany z odpowiedzi. Niezgodność zatrzyma konto.
+2. Ustaw `klucz_hasła` i w odpowiadającym mu polu lokalnego JSON wprowadź hasło. Domyślna ścieżka to `secrets/passwords.json`. Przykładowy kształt pliku to `{"pierwsze":"","drugie":""}`. Puste hasła są odrzucane. Compose montuje plik jako Docker Secret tylko do odczytu. Instalator nadaje mu uprawnienia 0640 oraz grupę usługi. Jeśli edytor podmienił plik, przywróć prawa i zrestartuj usługę.
+3. Zacznij od `tryb = obserwacja` i `włączone = tak` w wybranej sekcji. Po sprawdzeniu świata, wersji i logów możesz przejść do symulacji. Każde konto musi mieć odrębny login i alias bez danych prywatnych.
 
 ```bash
 /etc/init.d/roc start
 /etc/init.d/roc status
 /etc/init.d/roc logs
-```
-
-## ACC.ini i Docker Secrets
-
-Zapisz ACC.ini w kodowaniu UTF-8. W nazwach kont i kluczach pliku z hasłami można używać polskich liter. Pliki z poprzedniej wersji nadal działają. Przy aktualizacji zachowaj aliasy, nazwy użytkowników, światy, miasta i klucze haseł. W jednej sekcji nie powtarzaj tego samego ustawienia po polsku i po angielsku.
-
-Każda sekcja `[konto:alias]` definiuje jedno konto. Alias jest publiczną nazwą używaną w logach. Użyj stałej wartości bez spacji i bez danych osobowych. Faktyczny login może być adresem e-mail. Nie wpisuj hasła do INI. Przykład w [ACC.example.ini](ACC.example.ini) zawiera dwa konta i wszystkie główne przełączniki.
-
-- Zastąp `UZUPEŁNIJ` w polach `użytkownik` i `świat`. Podaj dokładny identyfikator worldId znany z własnego autoryzowanego źródła. Host eu0 nie przesądza o wartości worldId. Niezgodność wstrzyma konto.
-- Ustaw `klucz_hasła` na nazwę klucza w pliku JSON. Domyślny plik to `secrets/passwords.json`. Wprowadź wartości lokalnie w bezpiecznym edytorze. Poniższy przykład pokazuje schemat z pustymi wartościami, które aplikacja odrzuci.
-- Ustaw `włączone = tak` dla wybranych kont. Zduplikowany login zostanie odrzucony. Sekcja globalna dostarcza ustawienia domyślne. W sekcji konta można je nadpisać.
-- Wybierz jedno miasto dla danego loginu spośród `Stolica`, `Egipt`, `Arabia`, `Majowie`. Konto musi mieć do niego dostęp. Jedyny dopuszczalny dostawca to `eu_tylko_odczyt`.
-
-```json
-{
-  "pierwsze": "",
-  "drugie": ""
-}
-```
-
-Compose udostępnia tylko do odczytu jeden sekret plikowy `passwords` w `/run/secrets/passwords`. Proces odczytuje klucze dla włączonych kont. W lokalnym Compose źródłowy plik na hoście wymaga ochrony. Instalator nadaje INI i sekretom uprawnienia 0640, właściciela root i grupę procesu. Jeśli edytor wymienił plik, przywróć grupę i prawa, a następnie użyj `restart`, żeby odświeżyć montowania. Nie umieszczaj haseł w .env, repozytorium, argumentach poleceń ani logach.
-
-### Ustawienia konta
-
-| Opcja | Działanie |
-| --- | --- |
-| `moduły` | Nazwy z tabeli powyżej rozdzielone przecinkami, w kolejności rozpatrywania. Usunięcie nazwy wyłącza moduł. Pusta wartość pozostawia samą synchronizację |
-| `diagnostyka` | Domyślnie `nie`. Ustaw `tak` w `[ogólne]` lub w konkretnym koncie. Wartość lokalna ma pierwszeństwo niezależnie od wersji |
-| `minimalny_odstęp` | Minimalna przerwa w sekundach między żądaniami konta, domyślnie 10 |
-| `odstęp_synchronizacji` | Zwykły odstęp synchronizacji w sekundach, domyślnie 1800, minimum 60 |
-| `limit_czasu`, `maksymalne_opóźnienie` | Limity HTTP i narastającego opóźnienia w sekundach. Domyślnie 30 i 21600. Retry-After może wydłużyć przerwę |
-| `rezerwa_pracowników`, `limity_wydatków` | Minimalna rezerwa i obiekt JSON z maksymalnymi kwotami na cykl. Każdy brakujący klucz ma limit 0 |
-| `priorytety_produkcji`, `priorytety_budowy`, `priorytety_badań`, `priorytety_szkolenia`, `priorytety_bitew` | Listy dopuszczonych celów od najważniejszego, rozdzielone przecinkami. Pusta lista nie wybierze żadnego celu |
-| `odbieraj_nagrody`, `kody_bonusowe` | Przełącznik darmowych nagród i lista kodów oddzielonych przecinkami. Bez zgadywania |
-| `zezwól_na_klejnoty`, `zezwól_na_zakupy` | Tylko `nie`. Ustawienie `tak` unieważnia konfigurację konta |
-| `numer_wznowienia` | Początkowo 0. Po usunięciu przyczyny trwałej pauzy zwiększ wartość i zrestartuj usługę |
-
-Wzór konfiguracji włącza tylko moduły `statystyki` i `optymalizacja miasta` na pierwszym koncie oraz `statystyki` na drugim. Oba konta pozostają wyłączone do czasu ich skonfigurowania.
-
-## Usługa i harmonogram
-
-```bash
-/etc/init.d/roc start
-/etc/init.d/roc stop
 /etc/init.d/roc restart
-/etc/init.d/roc status
-/etc/init.d/roc logs
-```
-
-Domyślne polecenia mają angielskie nazwy. Komunikaty pozostają po polsku. Dla zgodności z wersją 0.1.0-pre.2 skrypt akceptuje też polskie aliasy.
-
-Usługa pracuje w tle. Skrypt czeka na gotowość kontenera. Powtórzenie polecenia nie tworzy drugiej instancji. Polecenie `status` zwraca 0 dla sprawnego procesu, 1 podczas uruchamiania lub po nieudanej kontroli działania, 3 dla zatrzymania i 4 przy niemożności ustalenia stanu Dockera. Błędne polecenie zwraca 2, brak narzędzia 5, a brak konfiguracji 6. `logs` śledzi plik przez tail -F. Ctrl+C kończy wyłącznie podgląd.
-
-Docker stosuje `unless-stopped`. Ręczne `/etc/init.d/roc stop` dodatkowo zapisuje znacznik .manual-stop, respektowany przy starcie systemu. Jawny start lub restart usuwa znacznik po poprawnym uruchomieniu. Do zarządzania usługą używaj powyższych poleceń. SIGTERM zatrzymuje przydzielanie pracy, daje zadaniom 8 sekund na domknięcie, anuluje pozostałe i zamyka klientów HTTP oraz bazę. Limit zatrzymania kontenera wynosi 35 sekund.
-
-APScheduler odtwarza jeden termin dla każdego włączonego konta. Przeterminowane zadanie rusza przy starcie, przyszły termin pozostaje w mocy. Kolejna synchronizacja uwzględnia potwierdzone końce produkcji i zwalnianie pracowników, jeśli dostawca udostępni te dane. Przekroczenie czasu odczytu gry może skutkować jednym ponowieniem przez Tenacity. Błędy przejściowe opóźniają kolejne cykle. Hasło i sesja nie trafiają do bazy.
-
-SQLite korzysta z WAL, transakcji i migracji user_version. Każde konto ma blokadę asyncio. Plik roc.lock chroni przed drugim demonem na tych samych danych. Przed każdą zmianą oczekującą na potwierdzenie silnik zapisuje jej identyfikator. Po niejednoznacznym wyniku uzgadnia stan z dostawcą i nie wysyła operacji ponownie. Po jednej zmianie czeka na świeży odczyt. Tę ścieżkę testuje MockGameProvider. Nie zmieniaj aliasu, loginu, miasta ani świata bez potrzeby, ponieważ tworzą tożsamość stanu.
-
-## Pliki i logowanie
-
-[.env](.env) zawiera wyłącznie ustawienia infrastruktury. Używaj prostych wpisów KEY=value, bez cudzysłowów, spacji, podstawień i komentarzy na końcu linii. Ścieżki względne są liczone od katalogu projektu. Dla wielu instalacji użyj odrębnych katalogów i nazw COMPOSE_PROJECT_NAME. Instalator rejestruje jedną usługę o nazwie roc.
-
-| Ustawienia | Wartości domyślne |
-| --- | --- |
-| ROC_LOG_DIR, ROC_DATA_DIR | ./var/log, ./var/data |
-| ROC_CONFIG, ROC_SECRETS | ./ACC.ini, ./secrets/passwords.json |
-| ROC_UID, ROC_GID | 10001 i 10001. Zarezerwuj osobne identyfikatory |
-| ROC_MOUNT | /srv/rocbot w kontenerze |
-| ROC_TZ | Europe/Warsaw, nazwa IANA |
-| ROC_LOG_BYTES, ROC_ARCHIVES, ROC_RETENTION_DAYS | 5242880 bajtów, 10 archiwów gzip, 30 dni |
-| ROC_VERSION | Tag obrazu, początkowo 0.1.0-pre.2 |
-
-Aby użyć /var/log/roc, ustaw `ROC_LOG_DIR=/var/log/roc` przed instalacją lub ponów instalator po zmianie. Wskaż dedykowane katalogi. Instalator zmienia ich właściciela i uprawnienia. Przed zmianą katalogu danych zatrzymaj usługę i przenieś całą dotychczasową zawartość.
-
-Plik `roc.log` zawiera czas, poziom, alias, moduł, świat, operację, wynik i czas trwania mierzonej czynności. Strumienie stdout i stderr procesu są przechwytywane od inicjalizacji logowania, stdin nie jest odczytywany. Ustawienie `diagnostyka = tak` dodaje czasy HTTP, statusy, zweryfikowane typy wiadomości, planowanie i ślad stosu bez treści wyjątków, zmiennych lokalnych czy danych żądań. Logi pozostają na hoście po zatrzymaniu i wymianie kontenera. Rotacja jest wewnętrzna, bez potrzeby uruchamiania logrotate. Chronić należy również archiwa i bazę.
-
-Poziomy dziennika to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Wpisy mają polskie etykiety. Techniczne identyfikatory gry, nazwy wyjątków, ścieżki i numery wierszy w śladach stosu zachowują oryginalne brzmienie. Zmieniając wersję, uwzględnij nowe etykiety we własnych filtrach logów. Same pliki archiwalne pozostają bez zmian.
-
-Przykładowy komunikat po uruchomieniu bez aktywnych kont
-
-```text
-2026-01-01 12:00:00 [INFORMACJA] [-] [usługa] świat=- operacja=uruchomienie wynik=brak aktywnych kont
-```
-
-## Aktualizacja i kopia zapasowa
-
-Przed aktualizacją wykonaj kopię. Poniższy przykład zakłada standardowe ścieżki, katalog instalacji /opt/rocbot i oddzielny katalog źródeł.
-
-```bash
 /etc/init.d/roc stop
-umask 077
-tar -C /opt/rocbot -czf "/root/roc-$(date +%F-%H%M%S).tar.gz" .env ACC.ini var/data var/log secrets
 ```
 
-Kopia zawiera sekrety. Przechowuj ją zaszyfrowaną poza VPS. Dla własnych ścieżek uwzględnij także pliki zewnętrzne. Przy odtwarzaniu zatrzymaj usługę, odtwórz komplet plików z tej samej kopii i przywróć prawa właściciela. Nie łącz starego pliku WAL z nową bazą. Przy powrocie do starszego schematu użyj zgodnej wersji obrazu i kopii sprzed migracji.
+Polecenie logs śledzi plik. Ctrl+C kończy podgląd. Status pokazuje stan kontenera, aliasy, stan kont, przyczynę przerwy, ostatnią synchronizację, następny termin i liczbę nierozliczonych operacji. Kod 0 dotyczy zdrowia procesu, nawet gdy część kont jest wstrzymana. Kod 1 oznacza inicjalizację lub awarię, 3 zatrzymanie, 4 niedostępny Docker.
 
-W katalogu źródeł wykonaj poniższe polecenia. Instalator zachowuje istniejące docelowe .env, ACC.ini, sekrety i bazę. Przed budowaniem porównaj .env z nową wersją i ustaw docelowy ROC_VERSION zgodny z VERSION.
+Docker stosuje unless-stopped. Ręczne stop tworzy .manual-stop, uwzględniane podczas rozruchu. Jawny start lub restart usuwa znacznik po udanym uruchomieniu. SIGTERM zamyka harmonogram i klientów HTTP. Po starcie odtwarzane są terminy oraz pauzy, bez zapisywania haseł i sesji w bazie.
 
-```bash
-git fetch origin --prune
-git switch main
-git pull --ff-only
-diff -u /opt/rocbot/.env .env
-./scripts/install.sh /opt/rocbot
-/etc/init.d/roc start
-/etc/init.d/roc status
+## ACC.ini
+
+[Pełny przykład](ACC.example.ini) używa UTF-8. Sekcja ogólna ustawia domyślne czasy i diagnostykę. Ustawienia konta mają pierwszeństwo. Nazwy modułów rozdzielaj przecinkami, w kolejności rozpatrywania. Usunięcie nazwy wyłącza moduł. Pusta lista oznacza samą synchronizację.
+
+Poniższy fragment w sekcji konta pozwala sprawdzić propozycje EU bez wysyłania zmian.
+
+```ini
+dostawca = eu_potwierdzone
+miasto = Stolica
+tryb = symulacja
+moduły = statystyki, pracownicy, zbieranie zasobów, produkcja
+priorytety_produkcji = food
+wagi_produkcji = {"food":50,"coins":40,"goods":10}
 ```
 
-## Budowanie i weryfikacja lokalna
+| Ustawienia | Znaczenie |
+|---|---|
+| dostawca, tryb | eu_tylko_odczyt obsługuje odczyt. eu_potwierdzone wymaga stolicy i wersji 1.153.0. Obserwacja raportuje, symulacja sprawdza propozycje bez zapisu zamiaru, wykonanie zezwala wyłącznie na obsługiwane zmiany. Wymaga eu_potwierdzone |
+| diagnostyka | tak w przykładzie włącza DEBUG. Własne ustawienia dla każdego konta |
+| minimalny_odstęp, odstęp_synchronizacji, limit_czasu, maksymalne_opóźnienie | W sekundach. Odpowiednio 10, 1800, 30 i 21600. Zdarzenie lub potrzeba potwierdzenia może przyspieszyć odczyt. Retry-After może wydłużyć przerwę |
+| limit_logowań, wznowienie_sesji_po | Limit logowań w ciągu godziny, domyślnie 3. Ogranicza też kolejne nieudane cykle logowania. Po 401 domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. W razie gry na telefonie warto użyć 0, gdyż sam 401 nie określa przyczyny |
+| numer_wznowienia | Po usunięciu przyczyny trwałej pauzy zwiększ liczbę i zrestartuj usługę. Nie usuwa nierozliczonych operacji |
+| odstęp_odbioru_monet | Domyślnie 7200 sekund od czasu naliczania. Jest to ustawienie użytkownika, bez informacji o minimalnym progu serwera |
+| rezerwa_pracowników, pracownicy_budowy, pracownicy_wojska | Liczby chronione przed przydziałem innym zadaniom. Uzupełnienie czynnej farmy nie zajmuje nowych pracowników |
+| rezerwy_zasobów, cele_zapasów, limity_wydatków | Obiekty JSON z ilościami według identyfikatorów zasobów. Brak limitu wydatków oznacza zero. Planowanie uwzględnia koszt wybranego badania i budowy, jeśli dostawca go przekazał |
+| priorytety_produkcji, priorytety_budowy, priorytety_badań, priorytety_szkolenia, priorytety_bitew | Listy dozwolonych celów. Pusta lista wyłącza wybór. W produkcji kolejność rozstrzyga remis, a wagi nie narzucają procentowego podziału czasu |
+| limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
+| kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |
+| odbieraj_nagrody, kody_bonusowe | Przełącznik oraz lista własnych kodów. Brak automatycznego wyszukiwania |
+| zarezerwowane_pola | Lista współrzędnych zajętych na potrzeby rozbudowy |
+| zezwól_na_klejnoty, zezwól_na_zakupy | Tylko przy symulacji można dopuścić analizę płatnej propozycji. Brak obsługi płatnych operacji EU |
+
+Przed wysłaniem zmiany baza zapisuje zamiar. Wstępny dowód z odpowiedzi zostaje w SQLite do ponownego odczytu. Po potwierdzeniu można od razu wybrać następną akcję. Przy utracie odpowiedzi system zachowuje zamiar i blokuje kolejne zmiany. Sprawdź konto i logi. Samo wznowienie nie potwierdzi operacji. Nie kasuj bazy i nie zmieniaj aliasu w celu ponowienia.
+
+## Środowisko, diagnostyka i aktualizacja
+
+Plik .env jest lokalny i ignorowany przez Git. [Wzór](.env.example) zawiera wszystkie wymagane klucze Compose. Używaj wpisów KEY=value bez spacji, cudzysłowów, podstawiania i komentarzy na końcu. Nie wpisuj haseł. Ścieżki względne liczone są od katalogu projektu.
+
+| Zmienne | Zastosowanie |
+|---|---|
+| COMPOSE_PROJECT_NAME, ROC_VERSION | Nazwa instalacji i lokalny tag obrazu zgodny z VERSION |
+| ROC_LOG_DIR, ROC_DATA_DIR | Katalogi na hoście. Domyślnie ./var/log i ./var/data. Przed zmianą katalogu danych zatrzymaj usługę i przenieś kompletną bazę |
+| ROC_CONFIG, ROC_SECRETS | Ścieżki do ACC.ini i pliku Docker Secrets |
+| ROC_UID, ROC_GID, ROC_MOUNT | Dedykowane identyfikatory procesu i punkt montowania w kontenerze |
+| ROC_TZ, ROC_CONSOLE | Strefa IANA i kopia logów w Docker Logs. 1 włącza, 0 wyłącza kopię |
+| ROC_LOG_BYTES, ROC_ARCHIVES, ROC_RETENTION_DAYS | Rotacja, liczba archiwów gzip i retencja w dniach |
+
+Domyślny plik to `var/log/roc.log`. Poziomy to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Logi obejmują alias, świat, czynność, wynik, czasy, powody pominięcia i dane dotyczące danej operacji. Debugowanie nie wypisuje treści HTTP, haseł, cookies ani kodów bonusowych. Przed udostępnieniem sprawdź aliasy, identyfikatory i stan konta w logach. Surowy HAR, baza i kopie zapasowe mogą zawierać dane prywatne.
+
+Przed aktualizacją zatrzymaj usługę i wykonaj chronioną kopię .env, ACC.ini, sekretów i całego ROC_DATA_DIR. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj ROC_CONSOLE, ustaw ROC_VERSION zgodnie z VERSION, ponów instalację i wykonaj start. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
+
+## Testy i analiza nowego HAR
+
+Na Linuxie z Dockerem, po utworzeniu .env, uruchom lokalne wydanie bez publikacji.
 
 ```bash
 docker compose config -q
-./scripts/prerelease.sh
+./scripts/release.sh "$(cat VERSION)"
 ```
 
-Skrypt korzysta z VERSION lub argumentu w formacie `X.Y.Z-pre.N`. Weryfikuje składnię Bash, Compose, Ruff, formatowanie i Pytest w etapie verify, a potem buduje tymczasowy obraz i testuje go przez scripts/smoke.sh. Test używa osobnego projektu z wyłączonymi kontami. Sprawdza wszystkie polecenia init.d, ponowny start bez dublowania procesu, kontrolę działania, awarię przy niepoprawnym INI, automatyczny restart, wymianę kontenera, trwałość SQLite i ręczny stop. Po sukcesie nadaje lokalny tag. Za firmowym proxy można wskazać zaufany pakiet CA przez PIP_CA_FILE. BuildKit montuje go tylko na czas instalacji zależności.
+Skrypt uruchamia Ruff i Pytest w obrazie, buduje obraz tymczasowy i sprawdza osobny projekt Compose z wyłączonymi kontami. Test obejmuje awarię konfiguracji, ponowne uruchomienie, trwałość danych, status i ręczny stop. Dla własnego pakietu certyfikatów można ustawić PIP_CA_FILE.
 
-Dla przyszłego wydania stabilnego użyj na przykład `./scripts/release.sh 0.1.0`. Przed nadaniem znacznika muszą przejść te same testy. Skrypty nie publikują obrazów ani nie zmieniają tagu uruchomionej usługi. Aby przełączyć obraz lokalnie, ustaw ROC_VERSION i użyj restart. Wersja widoczna przy starcie pochodzi z pliku VERSION wewnątrz obrazu. Tryb diagnostyczny jest od niej niezależny.
+Do weryfikacji nagrania na hoście użyj Pythona 3.15 w środowisku z zależnościami z requirements.txt. Plik pozostaw poza repozytorium.
 
-## Diagnostyka
+```bash
+PYTHONPATH=src python -m rocbot.har /ścieżka/do/nagrania.har
+```
 
-| Objaw | Co sprawdzić |
-| --- | --- |
-| Usługa działa poprawnie, ale brak synchronizacji | Kontrola działania sprawdza blokadę procesu i aktualność pliku alive. Sprawdź `włączone`, `oczekujące_zadania`, `kolejna_synchronizacja` i `wstrzymano` w roc.log |
-| Nieprawidłowa konfiguracja konta lub błędna konfiguracja | Sprawdź numer sekcji, nazwy pól, składnię i powtórzenia. Błąd struktury INI lub ustawień ogólnych zatrzymuje start. Błąd wartości jednego konta wyłącza tę sekcję |
-| Sprawdzenie danych logowania i dostawcy | Sprawdź JSON, klucz konta i prawa pliku. Po poprawce uruchom usługę ponownie |
-| Świat gry jest inny niż w konfiguracji lub utracono sesję | Sprawdź świat i inne sesje. Po usunięciu przyczyny zwiększ `numer_wznowienia` i uruchom usługę ponownie |
-| Serwer zablokował dostęp, wymaga weryfikacji lub wystąpił błąd protokołu | Konto pozostaje wstrzymane również po restarcie. Wyjaśnij blokadę z dostawcą lub zweryfikuj kontrakt przed wznowieniem. RoCBot nie obchodzi CAPTCHA ani mechanizmów antybotowych |
-| Odroczono ponowienie | Poczekaj na zapisany termin. Częste restarty nie przyspieszą pracy |
-| Brak roc.log lub nie udało się uruchomić usługi | Sprawdź dostępność Dockera, wersję obrazu, ścieżki i prawa UID/GID do katalogów. Przy braku zapisu na hoście sam proces nie może utrwalić błędu w tym pliku |
-| Funkcja nieobsługiwana | Sprawdź pole `powód` i tabelę funkcji. Moduły bez obsługi w grze możesz usunąć z listy `moduły` |
+Raport jest lokalny. Liczby zgodnych żądań opisują porównanie pól z nagraniem. Wynik nie poświadcza działania klienta na serwerze. [Procedura po aktualizacji gry](.ai/workflow.md) opisuje dalsze kroki.

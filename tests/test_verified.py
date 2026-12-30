@@ -1,0 +1,344 @@
+"""Syntetyczne odpowiedzi w kształcie obserwowanym w wersji 1.153.0."""
+
+import asyncio
+import time
+
+import httpx
+import pytest
+from pydantic import SecretStr
+from test_eu import portal, wrap
+
+from rocbot.accounts import Runner
+from rocbot.models import Snapshot
+from rocbot.providers.eu import GAME, ReadOnly, Verified, create_provider
+from rocbot.providers.production import VERSION, body, evidence, prepare, verify
+from rocbot.providers.wire import Fields, inventory, startup
+from rocbot.providers.wire import field as f
+from rocbot.storage import Store, identity
+from rocbot.validation import Pause, ProtocolError
+
+
+def wallet(amount, asset=b"food"):
+    definition = f(1, b"type.googleapis.com/ResourceDefinitionDTO") + f(2, f(1, asset))
+    return f(1, f(1, definition) + (f(2, amount) if amount else b""))
+
+
+def farm(now, jobs):
+    raw = f(1, f(1, f(1, b"unit"))) + f(2, b"Building_BronzeAge_Farm_Rural_3") + f(11, 3) + f(18, 6)
+    for position, serial in enumerate(jobs):
+        start = {1: now - 3700, 2: now - 100}.get(serial, 0)
+        row = (
+            f(1, serial)
+            + f(2, b"Production4_Building_BronzeAge_Farm_Rural_3")
+            + f(3, f(1, start))
+            + f(6, position)
+            + f(7, int(serial == 1))
+            + f(14, 3600)
+        )
+        raw += f(6, row)
+    return raw
+
+
+def packet(now, jobs=(1, 2, 3), amount=2):
+    raw = f(3, b"City_Capital") + f(4, farm(now, jobs))
+    for n in range(4):
+        raw += f(
+            5, f(1, f(1, f"worker{n}".encode())) + (f(3, f(2, f(1, b"unit"))) if n < 3 else b"")
+        )
+    return wrap(b"CityDTO", raw) + wrap(
+        b"InventoryDTO", wallet(amount) + wallet(10, b"coins") + wallet(1, b"premium")
+    )
+
+
+def response(now, jobs, amount=None):
+    raw = wrap(b"VoidResponse", b"") + wrap(b"BuildingDTO", farm(now, jobs))
+    return raw + (wrap(b"InventoryUpdateDTO", wallet(amount)) if amount else b"")
+
+
+@pytest.fixture
+def live(account, monkeypatch):
+    async def no_wait(_):
+        pass
+
+    monkeypatch.setattr(asyncio, "sleep", no_wait)
+    return account.model_copy(
+        update={"modules": ("ResourceCollector", "ProductionManager"), "min_interval": 1}
+    )
+
+
+def client(a, handler, kind=Verified):
+    def dispatch(req):
+        if req.url.path.startswith("/game/"):
+            return handler(req)
+        if str(req.url) == GAME + "/":
+            return httpx.Response(200, text=f'clientVersion="{VERSION}"')
+        return portal(req)
+
+    return kind(a, SecretStr("local"), httpx.MockTransport(dispatch))
+
+
+async def test_two_phase_and_restart(live, tmp_path):
+    now = int(time.time())
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            state = [packet(now), packet(now, (2, 3), 12), packet(now, (2, 3, 4), 12)][len(writes)]
+            return httpx.Response(200, content=state)
+        request = Fields(req.content)
+        writes.append(req.url.path)
+        if len(writes) == 1:
+            assert req.url.path == "/game/production/collect-any-production"
+            assert request.text(4) == "food" and request.number(3) == 1
+            return httpx.Response(200, content=response(now, (2, 3), 12))
+        assert req.url.path == "/game/production/queue"
+        row = Fields(request.one(2))
+        assert row.text(2).startswith("Production4_") and len(list(row.many(4))) == 3
+        return httpx.Response(200, content=response(now, (2, 3, 4)))
+
+    key = identity(live)
+    path = tmp_path / "restart.sqlite"
+    for stage in range(3):
+        store = Store(path)
+        store.restore(live)
+        provider = client(live, handler)
+        due = await Runner(live, provider, store).cycle()
+        await provider.close()
+        assert due is not None
+        assert store.stats(key) == ({"food": 10} if stage else {})
+        assert store.period(key, 3600) == store.stats(key)
+        assert len(store.unsettled(key)) == int(stage < 2)
+        assert len(writes) == min(stage + 1, 2)
+        if stage == 2:
+            assert 0 < due - time.time() <= live.sync_interval
+            assert (
+                store.db.execute(
+                    "SELECT COUNT(*) FROM history WHERE result='confirmed'"
+                ).fetchone()[0]
+                == 2
+            )
+        else:
+            assert due < time.time() + 5
+        store.close()
+
+
+@pytest.mark.parametrize("mode", ["simulate", "observe"])
+async def test_no_write_in_passive_mode(mode, live, store):
+    a = live.model_copy(update={"mode": mode})
+    paths = []
+
+    def handler(req):
+        paths.append(req.url.path)
+        return httpx.Response(200, content=packet(int(time.time())))
+
+    provider = client(a, handler)
+    assert await Runner(a, provider, store).cycle()
+    with pytest.raises(Pause):
+        await provider.execute(provider.current.offers[0])
+    assert paths == ["/game/startup"]
+    assert not store.db.execute("SELECT 1 FROM intents").fetchone()
+    await provider.close()
+
+
+async def test_unknown_version_and_empty_queue(live):
+    p = create_provider(live, SecretStr("local"))
+    p.version = "changed"
+    with pytest.raises(Pause, match="version"):
+        p.parse(packet(5000))
+    await p.close()
+    state = Snapshot.model_validate(startup(packet(5000, ()), live.city))
+    assert state.production == [] and state.assignments == {"unit": 3}
+    assert inventory(wallet(0)) == {}
+    assert inventory(
+        f(1, f(1, f(1, b"ResourceDefinitionDTO") + f(2, f(1, b"coins"))) + b"\x10\x00")
+    ) == {"coins": 0}
+    with pytest.raises(ProtocolError):
+        inventory(wallet(1) + wallet(2))
+
+
+def test_queue_details_and_confirmation(live):
+    state, people = prepare(packet(5000), None, live, 5000)
+    assert len(state.production) == 3 and state.production[2].start is None
+    assert (state.workers, state.total_workers) == (1, 4)
+    assert state.production[0].ready and state.production[1].end == 8500
+    offer = state.offers[0]
+    ts = f(1, 5000)
+    proof = evidence(response(5000, (2, 3), 12), offer, state, ts)
+    assert verify(offer, proof, state) is None
+    new, people = prepare(packet(5000, (2, 3), 12), None, live, 5000)
+    assert verify(offer, proof, new).gained == {"food": 10}
+    with pytest.raises(ProtocolError):
+        body(new.offers[0], {}, ts)
+    assert len(list(Fields(Fields(body(new.offers[0], people, ts)).one(2)).many(4))) == 3
+    for bad in [
+        response(5000, (2, 3)),
+        response(5000, (2, 3), 2),
+        response(5000, (1, 2, 3), 12),
+        response(5000, (2, 3), 12) + wrap(b"InventoryUpdateDTO", wallet(1, b"premium")),
+    ]:
+        with pytest.raises(ProtocolError):
+            evidence(bad, offer, state, ts)
+
+
+async def test_write_lost_never_retried(live, store):
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(int(time.time())))
+        writes.append(1)
+        raise httpx.ReadTimeout("no response")
+
+    provider = client(live, handler)
+    runner = Runner(live, provider, store)
+    assert await runner.cycle()
+    assert await runner.cycle()
+    assert writes == [1] and store.unsettled(runner.key) and not store.stats(runner.key)
+    await provider.close()
+
+
+@pytest.mark.parametrize("status,reason", [(401, "session_expired"), (202, "session_taken")])
+async def test_relogin_or_conflict(live, store, status, reason):
+    counter = []
+
+    def handler(req):
+        counter.append(1)
+        if len(counter) == 1:
+            return httpx.Response(status, content=f(5, 555876709))
+        return httpx.Response(200, content=packet(5000, ()))
+
+    provider = client(live, handler, ReadOnly)
+    runner = Runner(live, provider, store)
+    due = await runner.cycle()
+    assert provider.needs_login
+    if status == 401:
+        assert due >= time.time() + live.renewal_delay - 2
+        assert await runner.cycle() and not provider.needs_login
+        assert store.stored(runner.key).workers == 1
+    else:
+        assert due is None and store.restore(live) == (None, reason)
+    await provider.close()
+
+
+async def test_login_limit_and_retry_after(live, store):
+    def limited(req):
+        return httpx.Response(503, headers={"Retry-After": "900"})
+
+    for _ in range(live.login_limit):
+        provider = client(live, limited)
+        assert await Runner(live, provider, store).cycle() >= time.time() + 899
+        await provider.close()
+    provider = client(live, limited)
+    assert await Runner(live, provider, store).cycle() is None
+    assert store.restore(live) == (None, "login_limit")
+    await provider.close()
+
+
+def test_partial_history(live, store):
+    state, _ = prepare(packet(5000), None, live, 5000)
+    key = identity(live)
+    store.save(key, state)
+    partial = state.model_copy(update={"resources": {"coins": 0}, "production": None})
+    store.save(key, partial)
+    history = store.stored(key)
+    assert history.resources == {"coins": 0, "food": 2, "premium": 1}
+    assert "resources.food" in history.stale and "production" in history.stale
+    assert history.production == state.production and partial.production is None
+    assert not history.offers
+    store.save(key, state.model_copy(update={"production": []}))
+    assert store.stored(key).production == []
+
+
+async def test_read_trade_slots(live):
+    account = live.model_copy(update={"modules": ("TradeManager",)})
+    calls = []
+
+    def handler(req):
+        calls.append(req.url.path)
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(5000, ()))
+        assert Fields(Fields(req.content).one(1)).number(1) > 0
+        return httpx.Response(
+            200, content=wrap(b"TradeOfferSlotsDTO", f(1, f(2, b"")) * 2 + f(2, 2))
+        )
+
+    p = client(account, handler)
+    state = await p.sync()
+    assert state.trade_slots == 2 and calls == ["/game/startup", "/game/trading/slots"]
+    await p.close()
+
+
+def test_har_report(live, tmp_path):
+    import base64
+    import json
+
+    from rocbot.har import check
+
+    def entry(op, raw, req=b""):
+        return {
+            "request": {
+                "url": "https://eu3.riseofcultures.com/game/" + op,
+                "method": "POST",
+                "postData": {"text": req.decode("latin1")},
+                "headers": [{"name": "x-clientversion", "value": VERSION}],
+            },
+            "response": {
+                "status": 200,
+                "content": {
+                    "mimeType": "application/x-protobuf",
+                    "text": base64.b64encode(raw).decode(),
+                    "encoding": "base64",
+                },
+            },
+        }
+
+    before = packet(5000)
+    state, people = prepare(before, None, live, 5000)
+    req = body(state.offers[0], people, f(1, 5000))
+    path = tmp_path / "test.har"
+    path.write_text(
+        json.dumps(
+            {
+                "log": {
+                    "entries": [
+                        entry("startup", before),
+                        entry("production/collect-any-production", response(5000, (2, 3), 12), req),
+                    ]
+                }
+            }
+        )
+    )
+    report = check(path)
+    assert report["odbiory"] == report["zgodna_wersja"] == 1
+
+
+def test_reject_incomplete_or_spent_premium(live):
+    from rocbot.providers.production import offers
+
+    state, _ = prepare(packet(5000), None, live, 5000)
+    assert not offers(state.model_copy(update={"resources": {"food": 2}}), live, 5000)
+    offer = state.offers[0]
+    proof = evidence(response(5000, (2, 3), 12), offer, state, f(1, 5000))
+    after, _ = prepare(packet(5000, (2, 3), 12), None, live, 5000)
+    assert (
+        verify(
+            offer, proof, after.model_copy(update={"resources": dict(after.resources, premium=0)})
+        )
+        is None
+    )
+
+
+async def test_unavailable_definitions_only_disable_analysis(live):
+    account = live.model_copy(update={"modules": ("CityOptimizer",)})
+
+    def handler(req):
+        raw = (
+            packet(5000, ())
+            if req.url.path == "/game/startup"
+            else wrap(b"GameDesignResponse", f(1, b"version"))
+        )
+        return httpx.Response(200, content=raw)
+
+    p = client(account, handler)
+    assert (await p.sync()).workers == 1 and p.design is None
+    await p.close()

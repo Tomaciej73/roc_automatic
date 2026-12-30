@@ -26,7 +26,7 @@ case "${1-}" in
     *) echo "Sposób użycia: $0 {start|stop|restart|status|logs}" >&2; exit 2 ;;
 esac
 auto=false
-if [[ ${0##*/} =~ ^[SK][0-9]+roc$ || ${ROC_BOOT:-} == 1 ]]; then
+if [[ ${0##*/} =~ ^[SK][0-9]+roc$ || ${ROC_BOOT-} == 1 ]]; then
     auto=true
 fi
 report() {
@@ -84,5 +84,5 @@ case "$action" in
     start) start_service ;;
     stop) stop_service ;;
     restart) stop_service; start_service --force-recreate ;;
-    status) status_service ;;
+    status) status_service; compose exec -T roc python -m rocbot.status ;;
 esac
