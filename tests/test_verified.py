@@ -498,7 +498,6 @@ def refusing(live, answer):
         ((401, b""), "session_expired"),
         ((417, b""), "session_expired"),
         ((202, f(5, EXPIRED)), "session_taken"),
-        ((200, f(5, EXPIRED)), "session_taken"),
         ((202, f(5, SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT)), "temporary"),
         ((429, b""), "temporary"),
         # Bez połączenia żądanie w ogóle nie wyszło.
@@ -591,13 +590,22 @@ async def test_unexplained_refusal_stops_account(live, store, raw, reason, unset
     await provider.close()
 
 
-async def test_refusal_with_status_200_is_not_a_reply(live, store):
+@pytest.mark.parametrize(
+    "code, lost", [(SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT, False), (EXPIRED, True)]
+)
+async def test_refusal_with_status_200_is_not_a_reply(live, store, code, lost):
     """Klient gry nie sprawdza statusu, wystarcza mu errorType."""
-    full = f(5, SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT)
-    a, provider, writes = refusing(live, (200, full))
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+
+    def handler(req):
+        raw = packet(now) if req.url.path == "/game/startup" else f(5, code)
+        return httpx.Response(200, content=raw)
+
+    provider = client(a, handler)
     runner = Runner(a, provider, store)
-    assert await runner.cycle() and len(writes) == 1
-    assert results(store) == ["pending", "rejected"] and not store.failures(runner.key)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    assert provider.needs_login is lost
     await provider.close()
 
 
