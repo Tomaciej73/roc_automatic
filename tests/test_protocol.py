@@ -2,17 +2,24 @@
 
 import base64
 import json
+import re
 import struct
 from importlib.resources import files
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from rocbot.protocol import extract, har, names, proto
 from rocbot.protocol.client import Module, archive
-from rocbot.protocol.protobuf import field
-from rocbot.protocol.schema import Schema, schema
+from rocbot.protocol.protobuf import encode, field
+from rocbot.protocol.schema import NUMBERS, VERSION, Schema, load
 from rocbot.validation import ProtocolError
+
+
+@pytest.fixture
+def book():
+    return Schema(load())
 
 
 def wrap(kind, body):
@@ -45,11 +52,11 @@ def call(path, sent, reply, status=200):
     )
 
 
-def test_decoder_names_fields_and_enums():
+def test_decoder_names_fields_and_enums(book):
     worker = field(1, field(1, b"w-1")) + field(2, 1) + field(3, field(1, 4) + field(3, 7))
     worker += field(4, field(1, 1767175200) + field(2, 500_000_000))
     raw = field(1, 12) + field(2, field(1, field(1, b"w-0"))) + field(2, worker)
-    assert schema().decode("WorkersPush", raw) == {
+    assert book.decode("WorkersPush", raw) == {
         "city_id": 12,
         "workers": [
             {"id": {"value": "w-0"}},
@@ -63,8 +70,8 @@ def test_decoder_names_fields_and_enums():
     }
 
 
-def test_decoder_reads_numbers_lists_and_maps():
-    decode = schema().decode
+def test_decoder_reads_numbers_lists_and_maps(book):
+    decode = book.decode
     assert decode("HappinessChangeDTO", field(2, 2**64 - 20)) == {"change": -20}
     effect = field(1, 300) + b"\x11" + struct.pack("<d", 0.25)
     assert decode("HappinessEffectDTO", effect) == {"happiness": 300, "effect": 0.25}
@@ -80,17 +87,33 @@ def test_decoder_reads_numbers_lists_and_maps():
     assert (row["duration"], row["min_collection_period"]) == (90, 1.5)
 
 
-def test_decoder_reports_fields_outside_schema():
-    book = Schema(json.loads((files(extract.__package__) / "schema-1.153.0.json").read_text()))
-    assert book.decode("UUID", field(1, b"x") + field(99, 5) + field(98, b"abc")) == {
-        "value": "x",
-        "?99": 5,
-        "?98": "3 B",
-    }
-    assert book.envelope(wrap("NowyTypDTO", b"abc"))["content"] == [
-        {"@type": "NowyTypDTO", "?": "3 B"}
+def test_decoder_reports_fields_outside_schema(book):
+    raw = field(1, b"x") + field(99, 5) + field(99, 6) + field(98, b"abc")
+    assert book.decode("UUID", raw) == {"value": "x", "?99": [5, 6], "?98": ["3 B"]}
+    assert har.envelope(wrap("NowyTypDTO", b"abc") + field(1, b""), book)["response"] == [
+        {"@type": "NowyTypDTO", "?": "3 B"},
+        {"@type": ""},
     ]
     assert book.unknown.keys() == {"UUID.99", "UUID.98", "NowyTypDTO"}
+
+
+@pytest.mark.parametrize(
+    "message, raw, expected, unknown",
+    [
+        ("ProductionDTO", field(14, b"hello"), {"?14": ["5 B"]}, "ProductionDTO.14"),
+        ("QuestlineDTO", field(5, 7), {"?5": [7]}, "QuestlineDTO.5"),
+        ("UUID", field(1, 7), {"?1": [7]}, "UUID.1"),
+        ("HappinessEffectDTO", b"\x15" + bytes(4), {"?2": ["4 B"]}, "HappinessEffectDTO.2"),
+        ("WorkerDTO", field(2, 77), {"type": 77}, "WorkerType 77"),
+    ],
+)
+def test_changed_field_type_is_not_guessed(book, message, raw, expected, unknown):
+    assert book.decode(message, raw) == expected and list(book.unknown) == [unknown]
+
+
+def test_cut_list_is_an_error(book):
+    with pytest.raises(ProtocolError):
+        book.decode("BattleLogEntryUnitAttack", field(3, b"\x01\x80"))
 
 
 def test_recording_shows_refusals_and_hides_people(tmp_path):
@@ -100,6 +123,7 @@ def test_recording_shows_refusals_and_hides_people(tmp_path):
     # Numer gracza powtarza się w polu, którego nazwa o tym nie mówi.
     worker = wrap("WorkersPush", field(1, 900100))
     refused = field(names.WrappedResponse.ERROR_TYPE, 1344618096)
+    refused += field(names.WrappedResponse.ERROR_MESSAGE, b"Nick nie ma miejsca")
     broken = call("/game/startup", b"", b"\x0a\xff")
     foreign = call("/game/startup", b"", joined)
     foreign["request"]["url"] = "https://example.org/game/startup"
@@ -111,7 +135,7 @@ def test_recording_shows_refusals_and_hides_people(tmp_path):
         call("/game/startup", b"", worker),
         broken,
     )
-    first, refusal, repeated, failed = har.rows(path)
+    (first, refusal, repeated, failed), _ = har.rows(path)
     assert first["response"] == [
         {"@type": "ChatJoinedMessage", "player": {"id": "<ukryto-1>", "name": "<ukryto-2>"}},
         {"@type": "SocketLoginResponse", "url": "wss://x", "token": "<ukryto>"},
@@ -122,25 +146,117 @@ def test_recording_shows_refusals_and_hides_people(tmp_path):
         "@type": "ProductionQueueMultipleRequest",
         "started_at": "1970-01-01T00:00:05Z",
     }
+    assert "Nick" not in json.dumps(refusal)
     assert repeated["response"][0]["city_id"] == "<ukryto-1>"
     assert failed["error"] == "decode_failed"
-    open_names = har.rows(path, names=True)
+    open_names, _ = har.rows(path, names=True)
+    assert open_names[1]["errorMessage"] == "Nick nie ma miejsca"
     assert open_names[0]["response"][0]["player"] == {"id": 900100, "name": "Nick"}
     assert "jwt" not in json.dumps(open_names) and "tajny-token" not in json.dumps(open_names)
     assert "202 PRODUCTION_NO_FREE_PRODUCTION_SLOT" in har.line(refusal)
 
 
+def test_unreadable_reply_keeps_status_and_request(tmp_path):
+    queue = field(1, field(1, 5))
+    gateway = call("/game/production/queue", queue, b"", 502)
+    gateway["response"]["content"] = dict(mimeType="text/html", text="<html>Bad Gateway</html>")
+    unsaved = call("/game/production/queue", queue, b"")
+    del unsaved["response"]["content"]["text"]
+    odd = call("/game/production/queue", b"", wrap("WorkersPush", field(1, 200)))
+    odd["request"]["postData"]["text"] = "\u0105"
+    path = recording(
+        tmp_path, gateway, unsaved, odd, call("/game/startup", b"", wrap("UUID", field(1, b"x")))
+    )
+    (page, empty, reply, good), _ = har.rows(path)
+    for row in (page, empty):
+        assert row["request"]["started_at"] == "1970-01-01T00:00:05Z"
+    assert (page["status"], page["response"]) == (502, "24 zn.")
+    assert (empty["status"], empty["error"]) == (200, "decode_failed")
+    assert reply["response"][0]["city_id"] == 200 and reply["error"] == "decode_failed"
+    assert good["response"] == [{"@type": "UUID", "value": "x"}] and "error" not in good
+    assert "502" in har.line(page) and "ProductionQueueMultipleRequest" in har.line(page)
+
+
+def test_newer_client_is_reported(tmp_path):
+    entry = call("/game/nowosc", b"\x08\x01", wrap("UUID", b""))
+    entry["request"]["headers"] += [dict(name="X-ClientVersion", value="1.999.0")]
+    (row,), book = har.rows(recording(tmp_path, entry))
+    assert row["request"] == "2 zn." and book.client == VERSION
+    assert book.unknown.keys() == {"klient 1.999.0", "/game/nowosc"}
+
+
+def test_incident_number_stays_visible(tmp_path):
+    """Lista mergedSeeds zawiera numer gracza i numer incydentu, więc nie służy do numeracji osób."""
+    seeds = field(2, encode(900100) + encode(700200))
+    path = recording(tmp_path, call("/game/startup", b"", wrap("RandomSeedInfoDTO", seeds)))
+    assert har.rows(path)[0][0]["response"][0]["mergedSeeds"] == ["<ukryto>"] * 2
+    solve = wrap("RandomSeedInfoDTO", seeds) + wrap("IncidentDTO", field(1, 700200))
+    (row,), _ = har.rows(recording(tmp_path, call("/game/startup", b"", solve)))
+    assert row["response"][1]["id"] == 700200
+
+
 def test_json_answers_hide_account_data():
     text = json.dumps(
-        dict(sessionId="s-1", accountId=900100, worldId=2, meta=dict(nickname="Nick", device="PC"))
+        dict(
+            sessionId="s-1",
+            accountId=900100,
+            worldId=2,
+            meta=dict(playerName="Nick", device="PC"),
+            info="Napisz do gracz@example.org",
+            nested=json.dumps(dict(jwt="tajny", ok=True)),
+        )
     )
     assert har.body(text, har.Mask()) == dict(
         sessionId="<ukryto>",
         accountId="<ukryto-1>",
         worldId=2,
-        meta=dict(nickname="<ukryto-2>", device="PC"),
+        meta=dict(playerName="<ukryto-2>", device="PC"),
+        info="Napisz do <ukryto>",
+        nested=dict(jwt="<ukryto>", ok=True),
     )
     assert har.body("to nie jest JSON", har.Mask()) == "16 zn."
+    assert har.body('"sam-token"', har.Mask()) == "11 zn."
+
+
+def test_new_personal_fields_need_a_decision():
+    """Nowe pole z nazwą gracza trzeba zakryć w PERSON albo dopisać tutaj jako techniczne."""
+    technical = """button_text commander_name commander_names commander_names_used eventName
+        context_definition_id event_name file_name friends_cap playerdb_selection text_loca_key
+        player_portrait_definition_id player_portrait_frame_id player_portrait_id variable_name
+        AllianceTechnologyDefinitionDTO.name CityDTO.name CommanderAbilityDTO.name
+        CommanderDefinitionDTO.name ContinentDefinitionDTO.name FactionDefinitionDTO.name
+        OriginComponentDTO.name OriginTraitDTO.name OtherCityDTO.name RegionDefinitionDTO.name
+        TechnologyDefinitionDTO.name""".split()
+    hint = re.compile("name|player|friend|(?<!re)search|text|nick", re.I)
+    kinds = NUMBERS - {"bool"} | {"string"}
+    found = {
+        f"{message}.{label}"
+        for message, fields in load()["messages"].items()
+        for label, kind, *_ in fields.values()
+        if kind in kinds and hint.search(label) and not har.private(message, label)
+    }
+    assert {name for name in found if not {name, name.split(".")[-1]} & set(technical)} == set()
+
+
+def test_command_line(tmp_path, monkeypatch, capsys):
+    entries = [call("/game/startup", b"", wrap("UUID", field(1, value))) for value in (b"a", b"b")]
+    for value in (True, 5, [1, 2]):
+        reply = call("/core/api/x", b"", b"")
+        reply["response"]["content"] = dict(mimeType="application/json", text=json.dumps(value))
+        entries.append(reply)
+    path, target = recording(tmp_path, *entries), tmp_path / "wynik.json"
+
+    def run(*args):
+        monkeypatch.setattr("sys.argv", ["har", str(path), *args])
+        return har.main(), capsys.readouterr().out
+
+    code, text = run()
+    assert code == 0 and text.count("UUID") == 2 and "Poza schematem" not in text
+    assert run("--wpis", "1", "-o", str(target))[0] == 0
+    (row,) = json.loads(target.read_text(encoding="utf-8"))
+    assert (row["entry"], row["response"]) == (1, [{"@type": "UUID", "value": "b"}])
+    path.write_text("[]", encoding="utf-8")
+    assert run() == (2, "Nie udało się odczytać nagrania (TypeError).\n")
 
 
 def test_socket_frames(tmp_path):
@@ -164,11 +280,11 @@ def test_socket_frames(tmp_path):
     ]
     entry = call("/ws/stomp", b"", b"")
     entry |= dict(_webSocketMessages=frames)
-    connect, push, talk, other = har.rows(recording(tmp_path, entry))
+    (connect, push, talk, other), _ = har.rows(recording(tmp_path, entry))
     assert (connect["time"], connect["command"]) == ("2025-12-31T10:00:00.250Z", "CONNECT")
     assert push["response"] == [{"@type": "WorkersPush", "city_id": 200}]
     assert (talk["plugin"], talk["method"], talk["topic"]) == ("chat", "send", "alliance")
-    assert other["error"] == "decode_failed"
+    assert (other["time"], other["error"]) == ("2025-12-31T10:00:04.000Z", "decode_failed")
     text = json.dumps([connect, push, talk, other], ensure_ascii=False)
     assert not any(secret in text for secret in ("jwt", "cześć", "900100", "spoza"))
     assert "receive MESSAGE events → WorkersPush" in har.line(push)
@@ -177,14 +293,13 @@ def test_socket_frames(tmp_path):
 def test_names_match_schema_and_code():
     """Po zmianie importów albo schematu uruchom python -m rocbot.protocol.extract."""
     package = Path(str(files("rocbot.protocol")))
-    data = json.loads((package / "schema-1.153.0.json").read_text(encoding="utf-8"))
-    expected = extract.names(data, extract.used(package.parent))
-    assert (package / "names.py").read_text(encoding="utf-8") == expected
+    ((path, expected),) = extract.bindings(load(), package).items()
+    assert path.read_text(encoding="utf-8") == expected
 
 
 def test_shared_layouts_stay_equal():
     """Kod czyta te wiadomości wspólnie, więc numery i typy pól muszą pozostać zgodne."""
-    messages = schema().messages
+    messages = load()["messages"]
     entries = [["entries", "InventoryEntryDTO", "repeated"]]
     assert [messages[name]["1"] for name in ("InventoryDTO", "InventoryUpdateDTO")] == entries * 2
     for owner, row in (
@@ -213,7 +328,8 @@ def descriptor():
         return field(2, head + (field(6, type_name) if type_name else b"") + extra)
 
     entry = field(1, b"StockEntry") + item(b"key", 1, 9) + item(b"value", 2, 3)
-    message = field(1, b"SampleDTO") + item(b"kind", 1, 14, type_name=b".SampleKind")
+    old = field(8, field(3, 1))
+    message = field(1, b"SampleDTO") + item(b"kind", 1, 14, type_name=b".SampleKind", extra=old)
     message += item(b"stock", 2, 11, many=True, type_name=b".SampleDTO.StockEntry")
     message += item(b"parts", 3, 11, many=True, type_name=b".SampleDTO")
     message += item(b"note", 4, 9, extra=b"\x48\x01" + field(17, 1))
@@ -240,7 +356,8 @@ def test_descriptor_becomes_proto_file_and_schema():
     for line in (
         "enum SampleKind {\n  SampleKind_NONE = 0;\n  SampleKind_BIG = 1;\n}",
         '  reserved 7 to 8;\n  reserved "old";',
-        "  SampleKind kind = 1;\n  map<string, int64> stock = 2;\n  repeated SampleDTO parts = 3;",
+        "  SampleKind kind = 1 [deprecated = true];\n  map<string, int64> stock = 2;\n"
+        "  repeated SampleDTO parts = 3;",
         "  optional string note = 4;\n  oneof side {\n    bool left = 5;\n  }",
     ):
         assert line in source
@@ -251,21 +368,95 @@ def test_descriptor_becomes_proto_file_and_schema():
     assert "class Timestamp:\n    SECONDS = 1\n    NANOS = 2\n" in code
     with pytest.raises(ProtocolError, match="descriptor_missing_Brak"):
         extract.names(data, {"Brak"})
-    with pytest.raises(ProtocolError, match="descriptor_unknown"):
-        proto.render(raw + field(99, b"x"), "1.0")
+    # Nieznana część pliku oraz opcja pola, której zapis .proto by nie pokazał.
+    packed = field(4, field(1, b"X") + field(2, field(1, b"n") + field(5, 5) + field(8, b"\x10\0")))
+    for extra in (field(99, b"x"), packed):
+        with pytest.raises(ProtocolError, match="descriptor_unknown"):
+            proto.render(raw + extra, "1.0")
+
+
+class FakeClient:
+    """Klient z jednym plikiem .proto o podanej nazwie i jedną operacją."""
+
+    types = range(2)
+
+    def __init__(self, name=b"sample.proto", namespace=proto.MESSAGES):
+        raw = descriptor().replace(field(1, b"sample.proto"), field(1, name), 1)
+        self.text = base64.b64encode(raw).decode()
+        self.namespace, self.meta = namespace, self
+
+    def type(self, index):
+        name, space = (
+            ("SampleReflection", self.namespace),
+            ("RequestMapping", proto.NETWORK),
+        )[index]
+        return dict(name=name, namespace=space, methods=[index])
+
+    def method(self, index):
+        return dict(name=(".cctor", "Sample")[index], index=index, result=0, parameters=[])
+
+    def type_name(self, index):
+        return "NetworkRequest"
+
+    def steps(self, method):
+        if method["index"]:
+            return [("text", "/game/sample"), ("const", 1)]
+        return [("text", self.text[i : i + 60]) for i in range(0, len(self.text), 60)]
+
+
+def test_extraction_writes_everything_or_nothing(tmp_path):
+    docs, package = tmp_path / "docs", tmp_path / "bot/protocol"
+    package.mkdir(parents=True)
+    code = package.parent / "bot.py"
+    code.write_text("from rocbot.protocol.names import Usuniety\n", encoding="utf-8")
+    for client, reason in (
+        (FakeClient(), "descriptor_missing_Usuniety"),
+        (FakeClient(b"../../poza.proto"), "descriptor_name"),
+        (FakeClient(namespace="Nowe"), "descriptor_unknown"),
+    ):
+        with pytest.raises(ProtocolError, match=reason):
+            extract.write(client, "1.0", docs, package)
+        assert not docs.exists() and not list(package.iterdir())
+    code.write_text("from rocbot.protocol.names import SampleDTO\n", encoding="utf-8")
+    data = extract.write(FakeClient(), "1.0", docs, package)
+    assert data["endpoints"] == {"/game/sample": dict(method="POST", request=None, response=None)}
+    assert {path.name for path in tmp_path.rglob("*") if path.is_file()} == {
+        "bot.py",
+        "endpoints.md",
+        "names.py",
+        "sample.proto",
+        "schema-1.0.json",
+    }
+
+
+def test_interrupted_download_is_repeated(tmp_path, monkeypatch):
+    calls = []
+
+    def get(url, **options):
+        calls.append(url)
+        return SimpleNamespace(raise_for_status=lambda: None, content=b"abc")
+
+    def interrupted(path, content):
+        path.open("wb").close()
+        raise OSError
+
+    monkeypatch.setattr(extract.httpx, "get", get)
+    urls = {"data": f"https://{extract.CDN}/Build/{'0' * 32}.data"}
+    with monkeypatch.context() as patch, pytest.raises(OSError):
+        patch.setattr(Path, "write_bytes", interrupted)
+        extract.download(urls, tmp_path)
+    for _ in range(2):
+        assert extract.download(urls, tmp_path) == {"data": b"abc"}
+    assert len(calls) == 2
 
 
 def test_schema_changes_are_listed():
-    before = Schema(
-        dict(client="1", endpoints={}, enums={}, messages={"A": {"1": ["id", "int32"]}})
-    )
-    after = Schema(
-        dict(
-            client="2",
-            endpoints={"/game/b": {}},
-            enums={},
-            messages={"A": {"1": ["id", "int64"], "2": ["name", "string"]}},
-        )
+    before = dict(client="1", endpoints={}, enums={}, messages={"A": {"1": ["id", "int32"]}})
+    after = dict(
+        client="2",
+        endpoints={"/game/b": {}},
+        enums={},
+        messages={"A": {"1": ["id", "int64"], "2": ["name", "string"]}},
     )
     assert list(extract.changes(before, after)) == ["+ Operacja /game/b", "~ Typ A: 1, 2"]
 
@@ -309,8 +500,8 @@ def test_client_files():
         inner = bytes([len(items)]) + b"".join(items)
         return bytes([kind, len(inner)]) + inner
 
-    # Jedna funkcja importowana i jedna własna: stała 16, odczyt pamięci, wywołanie importu.
-    code = b"\x00\x41\x10\x28\x02\x04\x10\x00\x0b"
+    # Jedna funkcja importowana i jedna własna: stałe 16 i -1, odczyt pamięci, wywołanie importu.
+    code = b"\x00\x41\x10\x41\x7f\x28\x02\x04\x10\x00\x0b"
     module = Module(
         b"\0asm\1\0\0\0"
         + section(2, b"\x01a\x01b\x00\x00")
@@ -320,4 +511,4 @@ def test_client_files():
     )
     assert module.table == {5: 1} and module.word(8) == 42
     steps = [step for step in module.steps(1) if step[0] != "other"]
-    assert steps == [("const", 16), ("load", 4), ("call", 0)]
+    assert steps == [("const", 16), ("const", 2**32 - 1), ("load", 4), ("call", 0)]

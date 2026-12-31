@@ -1,7 +1,6 @@
 """Raport zgodności lokalnego HAR. Brak klienta HTTP i zapisu stanu usługi."""
 
 import argparse
-import base64
 import json
 from collections import Counter
 from pathlib import Path
@@ -10,6 +9,7 @@ from urllib.parse import urlsplit
 
 from rocbot.har_events import TRACKED, Observations
 from rocbot.models import Snapshot
+from rocbot.protocol.har import read_content
 from rocbot.protocol.names import (
     UUID,
     Any,
@@ -27,15 +27,6 @@ from rocbot.protocol.names import (
 )
 from rocbot.providers import production, wire
 from rocbot.validation import ProtocolError
-
-
-def read_content(entry):
-    content = entry["response"]["content"]
-    if content["mimeType"].split(";")[0].strip().lower() != "application/x-protobuf":
-        raise ProtocolError("decode_failed")
-    if content.get("encoding") == "base64":
-        return base64.b64decode(content["text"], validate=True)
-    return content["text"].encode("latin1")
 
 
 def normalize(raw, collect):

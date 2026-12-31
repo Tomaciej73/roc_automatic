@@ -5,11 +5,13 @@ po 60 znaków. Nieznana konstrukcja przerywa odczyt, żeby nie pominąć jej bez
 """
 
 import base64
+import re
 
 from rocbot.protocol.protobuf import Fields
 from rocbot.validation import ProtocolError
 
 MESSAGES = "InnoGames.Generated.Protobuf"
+FILE = re.compile(r"[\w-]+(/[\w-]+)*\.proto", re.ASCII)
 NETWORK = "InnoGames.Generated.Network"
 SCALARS = {
     1: "double",
@@ -35,9 +37,12 @@ KNOWN = {
     "file": {1, 3, 4, 5, 8, 12},
     "options": set(OPTIONS),
     "message": {1, 2, 3, 4, 7, 8, 9, 10},
-    "field": {1, 3, 4, 5, 6, 8, 9, 10, 17},
+    "message_options": {7},
+    "field": {1, 3, 4, 5, 6, 8, 9, 17},
+    "field_options": {3},
     "enum": {1, 2},
     "value": {1, 2, 3},
+    "value_options": {1},
 }
 
 
@@ -78,14 +83,19 @@ def classes(client, namespace):
 
 
 def descriptors(client):
+    """Każda klasa Reflection to jeden plik .proto. Nazwa pliku trafia do ścieżki na dysku."""
     files = {}
-    for row in classes(client, MESSAGES):
+    for row in map(client.meta.type, client.types):
         if not row["name"].endswith("Reflection"):
             continue
-        for method in map(client.meta.method, row["methods"]):
-            if method["name"] == ".cctor":
-                raw = join(fragments(client.steps(method)))
-                files[Fields(raw).text(1)] = raw
+        starts = [m for m in map(client.meta.method, row["methods"]) if m["name"] == ".cctor"]
+        if row["namespace"] != MESSAGES or len(starts) != 1:
+            raise ProtocolError("descriptor_unknown")
+        raw = join(fragments(client.steps(starts[0])))
+        name = Fields(raw).text(1)
+        if name in files or not FILE.fullmatch(name):
+            raise ProtocolError("descriptor_name")
+        files[name] = raw
     return dict(sorted(files.items()))
 
 
@@ -125,8 +135,13 @@ def signed(value):
     return value - 2**64 if value >= 2**63 else value
 
 
+def option(row, key, kind):
+    """Jedyna obsługiwana opcja: deprecated albo znacznik wpisu mapy."""
+    return key in row.items and checked(row.one(key), kind).number(min(KNOWN[kind])) == 1
+
+
 def is_map(message):
-    return 7 in message.items and Fields(message.one(7)).number(7) == 1
+    return option(message, 7, "message_options")
 
 
 def type_of(field):
@@ -147,7 +162,7 @@ def field_line(field, maps):
         label = "repeated "
     elif field.number(17):
         label = "optional "
-    old = " [deprecated = true]" if 8 in field.items and Fields(field.one(8)).number(3) else ""
+    old = " [deprecated = true]" if option(field, 8, "field_options") else ""
     return f"{label}{kind} {field.text(1)} = {field.number(3)}{old};"
 
 
@@ -196,7 +211,7 @@ def enum_lines(raw):
     values = [checked(item, "value") for item in enum.many(2)]
     yield f"enum {enum.text(1)} {{"
     for row in values:
-        old = " [deprecated = true]" if 3 in row.items and Fields(row.one(3)).number(1) else ""
+        old = " [deprecated = true]" if option(row, 3, "value_options") else ""
         yield f"  {row.text(1)} = {signed(row.number(2))}{old};"
     yield "}"
 

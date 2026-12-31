@@ -8,6 +8,7 @@ import argparse
 import ast
 import json
 import re
+import struct
 from collections import defaultdict
 from importlib.resources import files
 from pathlib import Path
@@ -17,7 +18,8 @@ import httpx
 
 from rocbot.protocol import proto
 from rocbot.protocol.client import Client
-from rocbot.protocol.schema import VERSION, Schema
+from rocbot.protocol.har import entries, versions
+from rocbot.protocol.schema import VERSION, load
 from rocbot.validation import ProtocolError
 
 CDN = "moceu.innogamescdn.com"
@@ -28,6 +30,9 @@ REASONS = {
     "metadata_unreadable": "Metadane klienta nie są już jawne. Odczyt przerwano.",
     "descriptor_unknown": "Definicje używają konstrukcji, której proto.py jeszcze nie zapisuje.",
 }
+LAYOUT = (
+    "Nagranie albo pliki klienta mają nieznany układ. Pliki klienta czytają client.py i proto.py."
+)
 # Typy standardowe protobuf. Klient ich nie zawiera, bo są w bibliotece Google.
 # MapEntry to budowa każdego wpisu mapy.
 STANDARD = {
@@ -41,26 +46,17 @@ BUILD = re.compile(r"/Build/[0-9a-f]{32}\.(data|wasm)")
 
 def addresses(path):
     """Wersja klienta oraz adresy plików .data i .wasm użytych w nagraniu."""
-    with path.open(encoding="utf-8-sig") as src:
-        entries = json.load(src)["log"]["entries"]
-    found, versions = {}, set()
-    for entry in entries:
+    content, found = entries(path), {}
+    for entry in content:
         frames = ((entry.get("_initiator") or {}).get("stack") or {}).get("callFrames", [])
         for url in [entry["request"]["url"], *(frame.get("url", "") for frame in frames)]:
             parts = urlsplit(url)
             if parts.netloc == CDN and (match := BUILD.fullmatch(parts.path)):
                 found[match[1]] = f"https://{CDN}{parts.path}"
-        versions |= {
-            header["value"]
-            for header in entry["request"]["headers"]
-            if header["name"].lower() == "x-clientversion"
-        }
-    if found.keys() != {"data", "wasm"} or len(versions) != 1:
+    used = versions(content)
+    if found.keys() != {"data", "wasm"} or len(used) != 1:
         raise ProtocolError("client_files_missing")
-    version = versions.pop()
-    if not re.fullmatch(r"\d+(\.\d+){1,3}", version):
-        raise ProtocolError("client_version")
-    return version, found
+    return used.pop(), found
 
 
 def download(urls, target):
@@ -72,7 +68,10 @@ def download(urls, target):
             print(f"Pobieram {path.name}")
             reply = httpx.get(url, timeout=120, trust_env=False)
             reply.raise_for_status()
-            path.write_bytes(reply.content)
+            # Przerwany zapis nie może zostać uznany za gotowy plik.
+            part = path.with_suffix(".part")
+            part.write_bytes(reply.content)
+            part.replace(path)
         result[kind] = path.read_bytes()
     return result
 
@@ -129,7 +128,7 @@ def dump(data):
 def changes(old, new):
     """Różnice istotne dla bota i dokumentacji. Kolejność pól nie ma znaczenia."""
     for title, key in (("Operacja", "endpoints"), ("Typ", "messages"), ("Lista", "enums")):
-        before, after = getattr(old, key), getattr(new, key)
+        before, after = old[key], new[key]
         for name in sorted(before.keys() | after.keys()):
             if name not in after:
                 yield f"- {title} {name}"
@@ -153,7 +152,8 @@ def endpoint_table(data):
     lines += [
         "Lista pochodzi z klasy `RequestMapping` w kodzie gry. Obecność adresu nie oznacza, że bot",
         "może go używać. Dozwolone zapisy opisuje [kontrakt](../../contract.md). Każda odpowiedź",
-        "ma kopertę `WrappedResponse` i może zawierać dodatkowe wiadomości.",
+        "ma kopertę `WrappedResponse` i może zawierać dodatkowe wiadomości. Kreska w kolumnie",
+        "odpowiedzi oznacza samo potwierdzenie `VoidResponse`.",
         "",
         "Adresy z członem `cheat` to narzędzia deweloperskie. Nie wywołuj ich.",
     ]
@@ -166,24 +166,28 @@ def endpoint_table(data):
     return "\n".join(lines) + "\n"
 
 
+def save(content):
+    for path, text in content.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def bindings(data, package):
+    return {package / "names.py": names(data, used(package.parent))}
+
+
 def write(client, version, docs, package):
-    """Zapisz pliki .proto, tabelę operacji, schemat dekodera i numery pól dla bota."""
+    """Pliki .proto, tabela operacji, schemat dekodera i numery pól. Zapis po całym odczycie."""
     descriptors = proto.descriptors(client)
     data = proto.schema(descriptors, proto.endpoints(client), version)
     target = docs / version
-    for name, raw in descriptors.items():
-        path = target / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(proto.render(raw, version), encoding="utf-8", newline="\n")
-    (target / "endpoints.md").write_text(endpoint_table(data), encoding="utf-8", newline="\n")
-    (package / f"schema-{version}.json").write_text(dump(data), encoding="utf-8", newline="\n")
-    refresh(data, package)
+    save(
+        {target / name: proto.render(raw, version) for name, raw in descriptors.items()}
+        | {target / "endpoints.md": endpoint_table(data)}
+        | {package / f"schema-{version}.json": dump(data)}
+        | bindings(data, package)
+    )
     return data
-
-
-def refresh(data, package):
-    code = names(data, used(package.parent))
-    (package / "names.py").write_text(code, encoding="utf-8", newline="\n")
 
 
 def main():
@@ -198,16 +202,18 @@ def main():
     parser.add_argument("--dokumentacja", type=Path, default=Path("docs/protocol"))
     args = parser.parse_args()
     package = Path(str(files("rocbot.protocol")))
-    previous = package / f"schema-{VERSION}.json"
     if args.har is None:
-        refresh(json.loads(previous.read_text(encoding="utf-8")), package)
+        save(bindings(load(), package))
         print(f"Odświeżono names.py ze schematu {VERSION}.")
         return 0
     try:
         version, urls = addresses(args.har)
         content = download(urls, args.pliki / version)
         data = write(Client(content["data"], content["wasm"]), version, args.dokumentacja, package)
-    except (OSError, ValueError, KeyError, httpx.HTTPError, ProtocolError) as exc:
+    except (LookupError, StopIteration, TypeError, struct.error) as exc:
+        print(f"Nie odtworzono schematu. {LAYOUT} ({type(exc).__name__})")
+        return 2
+    except (OSError, ValueError, httpx.HTTPError, ProtocolError) as exc:
         reason = REASONS.get(str(exc)) or f"{type(exc).__name__}: {exc}"
         print(f"Nie odtworzono schematu. {reason}")
         return 2
@@ -215,10 +221,10 @@ def main():
         f"Klient {version}: {len(data['messages'])} wiadomości, {len(data['enums'])} list wartości,"
         f" {len(data['endpoints'])} operacji."
     )
-    if version != VERSION and previous.exists():
-        before = Schema(json.loads(previous.read_text(encoding="utf-8")))
+    if version != VERSION:
         print(f"Zmiany względem {VERSION}:")
-        print("\n".join(changes(before, Schema(data))) or "brak")
+        print("\n".join(changes(load(), data)) or "brak")
+        print(f'Sprawdź je, a potem ustaw VERSION = "{version}" w schema.py i uruchom testy.')
     return 0
 
 

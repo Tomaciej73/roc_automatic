@@ -2,7 +2,8 @@
 
 Lista pochodzi z klasy `RequestMapping` w kodzie gry. Obecność adresu nie oznacza, że bot
 może go używać. Dozwolone zapisy opisuje [kontrakt](../../contract.md). Każda odpowiedź
-ma kopertę `WrappedResponse` i może zawierać dodatkowe wiadomości.
+ma kopertę `WrappedResponse` i może zawierać dodatkowe wiadomości. Kreska w kolumnie
+odpowiedzi oznacza samo potwierdzenie `VoidResponse`.
 
 Adresy z członem `cheat` to narzędzia deweloperskie. Nie wywołuj ich.
 

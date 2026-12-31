@@ -7,17 +7,26 @@ from datetime import UTC, datetime, timedelta
 from functools import cache
 from importlib.resources import files
 
-from rocbot.protocol.protobuf import decode, unpack
+from rocbot.protocol.protobuf import _varint, decode, unpack
 
 VERSION = "1.153.0"
+# Rodzaj zapisu pola: 0 to liczba o zmiennej długości, 1 i 5 to 8 i 4 bajty, 2 to treść z długością.
+NUMBERS = {"bool", "int32", "int64", "sint32", "sint64", "uint32", "uint64"}
 FIXED = {
-    "double": "<d",
-    "float": "<f",
-    "fixed64": "<Q",
-    "sfixed64": "<q",
-    "fixed32": "<I",
-    "sfixed32": "<i",
+    "double": ("<d", 1),
+    "float": ("<f", 5),
+    "fixed64": ("<Q", 1),
+    "sfixed64": ("<q", 1),
+    "fixed32": ("<I", 5),
+    "sfixed32": ("<i", 5),
 }
+
+
+@cache
+def load(version=VERSION):
+    """Schemat podanej wersji klienta albo None, gdy jeszcze go nie odtworzono."""
+    path = files("rocbot.protocol") / f"schema-{version}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
 def varint(kind, value):
@@ -42,97 +51,80 @@ def period(raw):
 
 
 class Schema:
-    """Pominięte pole ma w proto3 wartość domyślną: zero, pusty napis albo pierwszą z listy."""
+    """Pominięte pole ma w proto3 wartość domyślną: zero, pusty napis albo pierwszą z listy.
 
-    def __init__(self, data):
-        self.client = data["client"]
-        self.messages = data["messages"]
-        self.enums = data["enums"]
-        self.endpoints = data["endpoints"]
-        self.unknown = Counter()
+    hide dostaje nazwę wiadomości, nazwę pola i wartość. Zwraca to, co wolno pokazać.
+    Wszystko, czego schemat nie zna, zlicza unknown.
+    """
 
-    def decode(self, name, raw, hide=None):
-        """Pole spoza schematu dostaje klucz `?numer` i trafia do unknown."""
+    def __init__(self, data, hide=lambda message, label, value: value):
+        self.client, self.endpoints = data["client"], data["endpoints"]
+        self.messages, self.enums = data["messages"], data["enums"]
+        self.hide, self.unknown = hide, Counter()
+
+    def decode(self, name, raw):
+        """Pole nieznane albo zapisane inaczej, niż wynika z typu, dostaje klucz `?numer`."""
         if name not in self.messages:
             self.unknown[name] += 1
             return {"?": f"{len(raw)} B"}
-        fields, result = self.messages[name], {}
+        result = {}
         for key, wire, value in decode(raw):
-            if str(key) not in fields:
+            label, kind, *shape = self.messages[name].get(str(key), [None, None])
+            if not label or not self._fits(wire, kind, shape):
                 self.unknown[f"{name}.{key}"] += 1
-                result[f"?{key}"] = value if wire == 0 else f"{len(value)} B"
-                continue
-            label, kind, *shape = fields[str(key)]
-            if shape == ["map"]:
-                index, item = self._entry(kind, value, hide)
+                result.setdefault(f"?{key}", []).append(value if wire == 0 else f"{len(value)} B")
+            elif shape == ["map"]:
+                index, item = self._entry(kind, value)
                 result.setdefault(label, {})[str(index)] = item
-                continue
-            found = list(self._values(kind, wire, value, hide))
-            if hide:
-                found = [hide(name, label, item) for item in found]
-            if shape == ["repeated"]:
-                result.setdefault(label, []).extend(found)
-            elif found:
-                result[label] = found[-1]
+            else:
+                found = [self.hide(name, label, item) for item in self._values(kind, wire, value)]
+                if shape == ["repeated"]:
+                    result.setdefault(label, []).extend(found)
+                else:
+                    result[label] = found[-1]
         return result
 
-    def envelope(self, raw, hide=None):
-        """Odpowiedź serwera: lista wiadomości i ewentualna odmowa."""
-        reply = self.decode("WrappedResponse", raw, hide)
-        reply.setdefault("content", [])
-        if "errorType" in reply:
-            reply["errorType"] = str(reply["errorType"]).removeprefix("SoftErrorType_")
-        return reply
+    def _fits(self, wire, kind, shape):
+        """Lista liczb może być spakowana w jednym polu, więc ma też zapis z długością."""
+        plain = 0 if kind in NUMBERS or kind in self.enums else FIXED.get(kind, (None, 2))[1]
+        return wire == plain or wire == 2 and shape == ["repeated"]
 
-    def _entry(self, name, raw, hide):
+    def _entry(self, name, raw):
         """Klucz i wartość mapy. Serwer pomija je, gdy są domyślne."""
-        row = self.decode(name, raw, hide)
+        row = self.decode(name, raw)
         for label, kind in self.messages[name].values():
-            empty = self._values(kind, 2, b"", hide)
+            empty = self._values(kind, 2, b"")
             yield row.get(label, next(empty, self._plain(kind, 0)))
 
-    def _values(self, kind, wire, value, hide):
+    def _values(self, kind, wire, value):
         if wire == 0:
             yield self._plain(kind, value)
         elif kind in FIXED:
-            # Lista liczb może być spakowana w jednym polu.
-            yield from (row[0] for row in struct.iter_unpack(FIXED[kind], value))
+            yield from (row[0] for row in struct.iter_unpack(FIXED[kind][0], value))
+        elif kind in NUMBERS or kind in self.enums:
+            pos = 0
+            while pos < len(value):
+                number, pos = _varint(value, pos)
+                yield self._plain(kind, number)
         elif kind == "string":
             yield bytes(value).decode("utf-8", errors="replace")
-        elif kind == "bytes":
-            yield f"{len(value)} B"
         elif kind == "google.protobuf.Any":
-            name, body = unpack(value)
-            yield {"@type": name, **self.decode(name, body, hide)}
+            name, body = unpack(value) if value else ("", b"")
+            yield {"@type": name, **(self.decode(name, body) if name else {})}
         elif kind == "google.protobuf.Timestamp":
             yield moment(value)
         elif kind == "google.protobuf.Duration":
             yield period(value)
-        elif kind.startswith("google."):
-            # Struct jest tylko w telemetrii, więc wystarcza jego rozmiar.
-            yield f"{len(value)} B"
         elif kind in self.messages:
-            yield self.decode(kind, value, hide)
+            yield self.decode(kind, value)
         else:
-            yield from self._packed(kind, value)
-
-    def _packed(self, kind, raw):
-        number = shift = 0
-        for byte in raw:
-            number |= (byte & 127) << shift
-            shift += 7
-            if byte < 128:
-                yield self._plain(kind, number)
-                number = shift = 0
+            # Pole bytes oraz Struct, który występuje tylko w telemetrii.
+            yield f"{len(value)} B"
 
     def _plain(self, kind, value):
-        if kind in self.enums:
-            value = varint("int64", value)
-            return self.enums[kind].get(str(value), value)
-        return varint(kind, value)
-
-
-@cache
-def schema(version=VERSION):
-    path = files("rocbot.protocol") / f"schema-{version}.json"
-    return Schema(json.loads(path.read_text(encoding="utf-8")))
+        if kind not in self.enums:
+            return varint(kind, value)
+        value = varint("int64", value)
+        if str(value) not in self.enums[kind]:
+            self.unknown[f"{kind} {value}"] += 1
+        return self.enums[kind].get(str(value), value)

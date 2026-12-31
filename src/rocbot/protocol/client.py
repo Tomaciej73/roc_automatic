@@ -136,11 +136,16 @@ class Module:
                 return value, pos
             shift += 7
 
+    def signed(self, pos):
+        """Stałe instrukcji mają znak w najstarszym bicie ostatniego bajtu."""
+        value, end = self.unsigned(pos)
+        return value - (1 << 7 * (end - pos)) if self.raw[end - 1] & 64 else value, end
+
     def constant(self, pos):
         """Wyrażenie początkowe segmentu ma postać i32.const i end."""
         if self.raw[pos] != 0x41:
             raise ProtocolError("client_module")
-        value, pos = self.unsigned(pos + 1)
+        value, pos = self.signed(pos + 1)
         return value & 0xFFFFFFFF, pos + 1
 
     def _imports(self, pos):
@@ -213,7 +218,7 @@ class Module:
             code = self.raw[pos]
             pos += 1
             if code == 0x41 or code == 0x42:
-                value, pos = self.unsigned(pos)
+                value, pos = self.signed(pos)
                 yield "const", value & (0xFFFFFFFF if code == 0x41 else 0xFFFFFFFFFFFFFFFF)
             elif 0x28 <= code <= 0x3E:
                 _, pos = self.unsigned(pos)
