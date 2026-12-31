@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from rocbot.models import Recipe
 from rocbot.validation import ProtocolError
 
 
@@ -127,6 +128,79 @@ class Definition:
     thresholds: tuple[int, ...] = ()
     radius: int | None = None
     emission: int | None = None
+    level: int | None = None
+    recipes: tuple[Recipe, ...] = ()
+    recipe_issue: bool = False
+
+
+FARM = re.compile(r"Building_[A-Za-z0-9]+_Farm_(?:Rural|Domestic)_[0-9]+")
+BARRACKS = re.compile(r"Building_[A-Za-z0-9]+_Barracks_(?:Infantry|Cavalry|Ranged)_[0-9]+")
+
+
+def training_cost(row):
+    """Wartości ujemne zasobów w katalogu dla pełnego oddziału."""
+    cost = {}
+    for asset in map(Fields, row.many(8)):
+        name, amount = asset.text(1), asset.number(2)
+        if name in cost or name not in {"coins", "food"} or not 2**64 - 2**31 < amount < 2**64:
+            return None
+        cost[name] = 2**64 - amount
+    return cost if cost.keys() == {"coins", "food"} else None
+
+
+def recipe_for(name, raw):
+    row = Fields(raw)
+    recipe = row.text(1)
+    kind, worker = unpack(row.one(14))
+    count = Fields(Fields(worker).one(3))
+    duration = Fields(row.one(5)).number(1)
+    if (
+        not re.fullmatch(r"Production[1-9][0-9]*_" + re.escape(name), recipe)
+        or kind != "WorkerBehaviourDTO"
+        or count.number(1) != Fields(count.one(4)).number(1)
+        or duration != Fields(row.one(6)).number(1)
+        or any(Fields(row.one(i)).number(2) for i in (5, 6))
+    ):
+        raise ProtocolError("incomplete")
+    if FARM.fullmatch(name) and row.number(2) == 1 and 8 not in row.items:
+        output = Fields(row.one(15))
+        food = Fields(output.one(2))
+        if food.text(1) != "food" or 3 in output.items:
+            raise ProtocolError("incomplete")
+        target, quantity, cost = "food", food.number(2), {}
+    elif BARRACKS.fullmatch(name) and row.number(2) == 3:
+        try:
+            cost = training_cost(row)
+        except ProtocolError, UnicodeDecodeError:
+            cost = None
+        target, quantity = "units", Fields(row.one(10)).number(2)
+    else:
+        raise ProtocolError("incomplete")
+    return Recipe(
+        name=recipe,
+        target=target,
+        duration=duration,
+        workers=count.number(1),
+        quantity=quantity,
+        cost=cost,
+    )
+
+
+def building_recipes(name, definition, components):
+    if not (FARM.fullmatch(name) or BARRACKS.fullmatch(name)):
+        return None, (), False
+    raw = [data for kind, data in components if kind == "ProductionComponentDTO"]
+    if not raw:
+        return None, (), False
+    try:
+        level = definition.number(12)
+        recipes = tuple(recipe_for(name, data) for data in raw)
+        if not level or len(set(r.name for r in recipes)) != len(recipes):
+            raise ProtocolError("incomplete")
+        return level, recipes, False
+    except ProtocolError, ValueError:
+        # Nie wykorzystuj wzorca z sąsiedniej farmy wbrew definicji tej farmy.
+        return None, (), True
 
 
 def definitions(data):
@@ -153,9 +227,8 @@ def definitions(data):
                 if boost in (0.25, 0.5, 1.0):
                     levels[boost] = t.number(1)
         thresholds = tuple(levels[k] for k in sorted(levels)) if len(levels) == 3 else ()
-        emitters = [
-            Fields(data) for kind, data in map(unpack, d.many(5)) if kind == "CultureComponentDTO"
-        ]
+        components = list(map(unpack, d.many(5)))
+        emitters = [Fields(data) for kind, data in components if kind == "CultureComponentDTO"]
         radius = emission = None
         if (
             len(emitters) == 1
@@ -174,6 +247,7 @@ def definitions(data):
             thresholds,
             radius,
             emission,
+            *building_recipes(name, d, components),
         )
     if not result:
         raise ProtocolError("missing_building_definitions")
@@ -245,6 +319,10 @@ def city_state(data, expected, design=None, *, complete=False):
                 buildings.append(building)
                 continue
             d = design[name]
+            if d.recipe_issue or (d.level is not None and d.level != building["level"]):
+                building["recipe_issue"] = True
+            elif d.recipes and not building["skin"]:
+                building["recipes"] = list(d.recipes)
             w, h = (d.height, d.width) if turn else (d.width, d.height)
             building.update(
                 width=w,
@@ -297,6 +375,7 @@ def inventory(raw):
 
 
 INCIDENT = "!incident"
+WONDER = "!wonder"
 
 
 def workers(city):
@@ -347,7 +426,16 @@ def worker_rows(rows, ids):
             ):
                 result[worker] = INCIDENT
                 continue
-            if 2 not in link.items or bytes(link.one(2)) not in ids:
+            if (
+                set(row.items) <= {1, 2, 3}
+                and set(link.items) == {1, 2}
+                and link.number(1) == 4
+                and bytes(link.one(2)) not in ids
+                and Fields(link.one(2)).text(1)
+            ):
+                result[worker] = WONDER
+                continue
+            if 2 not in link.items or bytes(link.one(2)) not in ids or link.number(1) == 4:
                 return None, {
                     **info,
                     "worker_issue": "worker_binding_unknown",
@@ -369,10 +457,11 @@ def city_details(city, buildings):
     people, result = worker_roster(city)
     assigned = None
     if people is not None:
-        assigned = Counter(uid for uid in people.values() if uid and uid != INCIDENT)
+        assigned = Counter(uid for uid in people.values() if uid and uid not in (INCIDENT, WONDER))
         result.update(
             workers=sum(uid is None for uid in people.values()),
             incident_workers=sum(uid == INCIDENT for uid in people.values()),
+            wonder_workers=sum(uid == WONDER for uid in people.values()),
             total_workers=len(people),
             assignments=dict(assigned),
         )
@@ -410,6 +499,7 @@ def city_details(city, buildings):
                     duration=duration,
                     position=p.number(6),
                     ready=bool(p.number(7)),
+                    quantity=(p.number(10) or None) if BARRACKS.fullmatch(b["name"]) else None,
                     workers=assigned[uid] if assigned is not None else None,
                 )
             )
@@ -460,6 +550,43 @@ def squad_mark(row):
         + field(3, row.one(3))
         + field(5, row.one(5, 0))
     ).hexdigest()
+
+
+STONEHENGE = "Wonder_Capital_Stonehenge"
+
+
+def wonder_production(raw):
+    row = Fields(raw)
+    if (
+        row.text(1) != STONEHENGE
+        or row.text(10, b"") != "source_capital"
+        or 11 in row.items
+        or 6 not in row.items
+    ):
+        return None
+    job = Fields(row.one(6))
+    start = timestamp(job.one(3), ceil=True)
+    duration = job.number(14)
+    if (
+        not start
+        or not duration
+        or not job.number(1)
+        or job.number(7) not in (0, 1)
+        or job.text(2) != "Production1_" + STONEHENGE
+        or start + duration >= 253402300800
+    ):
+        return None
+    return dict(
+        uid=STONEHENGE,
+        name=STONEHENGE,
+        recipe=job.text(2),
+        serial=job.number(1),
+        ready=bool(job.number(7)),
+        start=start,
+        duration=duration,
+        end=start + duration,
+        workers=0,
+    )
 
 
 def startup(data, expected, design=None, *, fallback_city=None):
@@ -527,12 +654,30 @@ def startup(data, expected, design=None, *, fallback_city=None):
     if by_name["UnitSquadDTO"]:
         totals = defaultdict(int)
         marks = []
+        positions = defaultdict(dict)
+        unknown = False
+        barracks = {b["uid"] for b in result["buildings"] if BARRACKS.fullmatch(b["name"])}
         for squad in map(Fields, by_name["UnitSquadDTO"]):
             if 2 not in squad.items:
+                unknown = True
                 continue
             totals[squad.text(1)] += squad.number(2)
             if squad.number(5) and 3 in squad.items:
                 marks.append(squad_mark(squad))
+                try:
+                    link = Fields(squad.one(3))
+                    uid = Fields(Fields(link.one(2)).one(1)).text(1)
+                    pos = str(link.number(3))
+                    if uid in barracks:
+                        if pos in positions[uid]:
+                            unknown = True
+                        positions[uid][pos] = squad.number(2)
+                except ProtocolError, UnicodeDecodeError:
+                    unknown = True
+            else:
+                unknown = True
+        if not unknown:
+            result["squad_slots"] = {k: positions[k] for k in barracks}
         if len(marks) != len(set(marks)):
             raise ProtocolError("duplicate")
         result["squad_values"] = dict(totals)
@@ -551,6 +696,8 @@ def startup(data, expected, design=None, *, fallback_city=None):
             daily_index=daily.number(3) if 3 in daily.items else None,
             daily_time=timestamp(daily.one(4, default=b"")),
         )
+        if result["daily_time"] and result["daily_time"] < 253402300800 - 86400:
+            result["daily_next"] = result["daily_time"] + 86400
     try:
         rows = by_name["CityIncidentsDTO"] or [
             row for player in by_name["PlayerIncidentsDTO"] for row in Fields(player).many(1)
@@ -569,6 +716,19 @@ def startup(data, expected, design=None, *, fallback_city=None):
     result["deadlines"] = list(events.values()) + [
         b["upgrade_end"] for b in result["buildings"] if b.get("upgrade_end")
     ]
+    if expected == "City_Capital" and len(by_name["ReworkedWondersDTO"]) == 1:
+        try:
+            wonders = [
+                job
+                for raw in Fields(by_name["ReworkedWondersDTO"][0]).many(1)
+                if (job := wonder_production(raw))
+            ]
+            if len(wonders) == 1:
+                result["wonder"] = wonders[0]
+                if not wonders[0]["ready"]:
+                    result["deadlines"].append(wonders[0]["end"])
+        except ProtocolError, UnicodeDecodeError:
+            pass
     for name, fields in (("PlayerEncountersSeasonDTO", (3, 4)), ("TreasureHuntDTO", (5, 6))):
         for r in map(Fields, by_name[name]):
             for tag in fields:

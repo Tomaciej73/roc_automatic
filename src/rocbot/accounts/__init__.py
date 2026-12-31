@@ -12,6 +12,10 @@ from rocbot.tasks import run_modules
 from rocbot.validation import Pause, SessionExpired, Temporary, snapshot
 
 
+class LoginWindowFull(Exception):
+    """Następne logowanie musi poczekać na zwolnienie miejsca w limicie godzinnym."""
+
+
 class Runner:
     def __init__(self, account, provider: GameProvider, store):
         self.a = account
@@ -32,11 +36,11 @@ class Runner:
             reason = None
             due = None
             try:
-                if getattr(self.provider, "needs_login", False) and (
-                    self.store.failures(self.key) >= a.login_limit
-                    or not self.store.login(self.key, a.login_limit)
-                ):
-                    raise Pause("login_limit")
+                if getattr(self.provider, "needs_login", False):
+                    if self.store.failures(self.key) >= a.login_limit:
+                        raise Pause("login_limit")
+                    if not self.store.login(self.key, a.login_limit):
+                        raise LoginWindowFull
                 data = await self.provider.sync()
                 state = snapshot(data, a)
                 previous = self.store.save(self.key, state)
@@ -69,19 +73,15 @@ class Runner:
                     wait_s=delay,
                     attempt=count + 1,
                 )
+            except LoginWindowFull:
+                reason = "login_window"
+                due = max(
+                    time.time() + a.min_interval, self.store.next_login(self.key, a.login_limit)
+                )
             except SessionExpired as exc:
                 reason = str(exc)
-                if reason == "session_expired" and a.renewal_delay:
+                if reason in SessionExpired.recoverable and a.renewal_delay:
                     due = time.time() + max(a.renewal_delay, a.min_interval)
-                    event(
-                        a,
-                        "accounts",
-                        "login",
-                        "backoff",
-                        level="WARNING",
-                        reason=reason,
-                        next_sync=due,
-                    )
                 else:
                     failure(a, "accounts", "pause", exc, reason=reason)
             except Pause as exc:
@@ -99,6 +99,7 @@ class Runner:
                 "scheduler",
                 "cycle",
                 "paused" if due is None else "backoff" if reason else "scheduled",
+                level="WARNING" if reason else "INFO",
                 elapsed=time.monotonic() - start,
                 **({"next_sync": due} if due is not None else {}),
                 **({"reason": reason} if reason else {}),

@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from rocbot.models import Offer, Receipt
 from rocbot.providers import production
 from rocbot.providers.wire import (
+    STONEHENGE,
+    WONDER,
     Fields,
     field,
     inventory,
@@ -15,23 +17,25 @@ from rocbot.providers.wire import (
     squad_mark,
     trade_slots,
     unpack,
+    wonder_production,
     worker_rows,
 )
 from rocbot.validation import ProtocolError
 
 INFANTRY = "Building_BronzeAge_Barracks_Infantry_1"
 UPGRADED = "Building_MinoanEra_Barracks_Infantry_1"
+UPGRADES = {
+    INFANTRY: UPGRADED,
+    "Building_BronzeAge_Farm_Rural_3": "Building_MinoanEra_Farm_Rural_1",
+}
 
 OPERATIONS = {
+    "collect_wonder": ("ResourceCollector", "production/collect-any-production"),
     "finish_upgrade": ("ConstructionManager", "building/finish-upgrade"),
     "collect_sale": ("TradeManager", "trading/collect-accepted-offer"),
     "collect_units": ("ArmyManager", "production/collect-any-production"),
 }
-UNITS = {
-    "Production2_Building_BronzeAge_Barracks_Infantry_1": "Unit_BronzeAge_Player_Swordsmen",
-    "Production2_Building_BronzeAge_Barracks_Cavalry_1": "Unit_BronzeAge_Player_CavalrySpearmen",
-    "Production2_Building_MinoanEra_Barracks_Infantry_1": "Unit_MinoanEra_Player_CopisWarriors",
-}
+UNITS = production.UNITS
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,26 @@ def offers(state, account, book, now):
         or not {"food", "coins", "premium"} <= (state.resources or {}).keys()
     ):
         return
+    job = state.wonder
+    if (
+        account.collect_wonders
+        and job
+        and job.uid == STONEHENGE
+        and job.ready
+        and job.start
+        and job.start <= now
+        and "research_points" in state.resources
+    ):
+        yield Offer(
+            operation="collect_wonder",
+            target="research_points",
+            recipe=job.recipe,
+            request_id=production.request_key("collect_wonder", STONEHENGE, [job]),
+            cost={},
+            workers=0,
+            premium=False,
+            purchase=False,
+        )
     if (
         account.collect_sales
         and book is not None
@@ -122,7 +146,7 @@ def offers(state, account, book, now):
         if b.upgrading:
             if (
                 account.finish_upgrades
-                and b.name == INFANTRY
+                and b.name in UPGRADES
                 and b.upgrade_recipe == "Upgrade_" + b.name
                 and b.upgrade_serial
                 and b.upgrade_end
@@ -141,7 +165,7 @@ def offers(state, account, book, now):
                     operation="finish_upgrade",
                     request_id=key,
                     uid=b.uid,
-                    target=UPGRADED,
+                    target=UPGRADES[b.name],
                     level=b.level + 1,
                     cost={},
                     workers=0,
@@ -186,7 +210,12 @@ def offers(state, account, book, now):
 
 
 def body(offer, ts, book):
-    if offer.operation == "finish_upgrade" and offer.target == UPGRADED:
+    if offer.operation == "collect_wonder" and offer.target == "research_points":
+        location = field(1, b"type.googleapis.com/WonderProductionLocationDTO") + field(
+            2, field(1, STONEHENGE.encode())
+        )
+        return field(1, location) + field(2, ts) + field(3, 1) + field(4, b"research_points")
+    if offer.operation == "finish_upgrade" and offer.target in UPGRADES.values():
         return field(1, field(1, field(1, offer.uid.encode()))) + field(2, ts)
     if offer.operation == "collect_sale" and book and offer.request_id in book.sales:
         return field(1, ts) + field(2, book.sales[offer.request_id].ref)
@@ -195,9 +224,10 @@ def body(offer, ts, book):
     raise ProtocolError("NOT_SUPPORTED")
 
 
-def unit_rewards(raw, uid):
+def unit_rewards(raw, uid, previous=None):
     """Porównaj każdy przyznany oddział z zawartością nagrody, łącznie z powtórzeniami."""
     rewards, squads, marks = Counter(), Counter(), []
+    positions = set()
     for name, payload in messages(raw):
         row = Fields(payload)
         if name == "RewardsReceivedResponse":
@@ -217,7 +247,12 @@ def unit_rewards(raw, uid):
                 or not row.number(2)
             ):
                 raise ProtocolError("uncertain")
-            squads[row.text(1), row.number(2)] += 1
+            position = str(link.number(3))
+            gained = row.number(2) - (previous or {}).get(position, 0)
+            if position in positions or gained <= 0:
+                raise ProtocolError("uncertain")
+            positions.add(position)
+            squads[row.text(1), gained] += 1
             marks.append(squad_mark(row))
     if not marks or len(set(marks)) != len(marks) or rewards != squads:
         raise ProtocolError("uncertain")
@@ -227,10 +262,30 @@ def unit_rewards(raw, uid):
     return dict(amounts), marks
 
 
-def evidence(raw, offer, state, book, people=None):
+def evidence(raw, offer, state, book, people=None, ts=None):
     parts = messages(raw)
     kinds = Counter(name for name, _ in parts)
     proof = {"previous": state.resources}
+    if offer.operation == "collect_wonder":
+        if kinds != Counter(["VoidResponse", "ReworkedWonderDTO", "InventoryUpdateDTO"]):
+            raise ProtocolError("uncertain")
+        rows = dict(parts)
+        job = wonder_production(rows["ReworkedWonderDTO"])
+        balances = inventory(rows["InventoryUpdateDTO"])
+        if (
+            not job
+            or not state.wonder
+            or not state.wonder.ready
+            or job["ready"]
+            or job["serial"] != state.wonder.serial
+            or job["duration"] != state.wonder.duration
+            or job["start"] <= state.wonder.start
+            or Fields(Fields(rows["ReworkedWonderDTO"]).one(6)).one(3) != ts
+            or set(balances) != {"research_points"}
+            or balances["research_points"] <= state.resources["research_points"]
+        ):
+            raise ProtocolError("uncertain")
+        return dict(**proof, job=job, balance=balances["research_points"])
     if offer.operation == "finish_upgrade":
         if kinds != Counter(["BuildingDTO", "WorkersPush"]):
             raise ProtocolError("uncertain")
@@ -241,7 +296,12 @@ def evidence(raw, offer, state, book, people=None):
         roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(2), targets)
         if (
             people is None
-            or roster != people
+            or not roster
+            or roster.keys() != people.keys()
+            or any(
+                roster[k] != old and not (old == WONDER and roster[k] is None)
+                for k, old in people.items()
+            )
             or Fields(Fields(row.one(1)).one(1)).text(1) != offer.uid
             or row.text(2) != offer.target
             or row.number(18) != offer.level
@@ -292,7 +352,7 @@ def evidence(raw, offer, state, book, people=None):
         raise ProtocolError("uncertain")
     row = Fields(dict(parts)["BuildingDTO"])
     entries = list(map(Fields, row.many(6)))
-    gains, marks = unit_rewards(raw, offer.uid)
+    gains, marks = unit_rewards(raw, offer.uid, state.squad_slots.get(offer.uid))
     if (
         Fields(Fields(row.one(1)).one(1)).text(1) != offer.uid
         or row.text(2) != offer.recipe.partition("_")[2]
@@ -327,7 +387,15 @@ def verify(offer, proof, state, book):
         ):
             return None
         return Receipt(operation=offer.operation, request_id=offer.request_id, outcome="confirmed")
-    if offer.operation == "collect_sale":
+    if offer.operation == "collect_wonder":
+        if (
+            not state.wonder
+            or any(getattr(state.wonder, k) != v for k, v in proof["job"].items())
+            or state.resources.get("research_points") != proof["balance"]
+        ):
+            return None
+        gained = {"research_points": proof["balance"] - previous["research_points"]}
+    elif offer.operation == "collect_sale":
         if (
             not book
             or book.total != proof["total"]

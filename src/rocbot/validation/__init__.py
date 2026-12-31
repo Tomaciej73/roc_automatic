@@ -10,7 +10,7 @@ class ProtocolError(Pause):
 
 
 class SessionExpired(Pause):
-    pass
+    recoverable = frozenset({"session_expired", "session_taken"})
 
 
 class Temporary(Exception):

@@ -11,6 +11,8 @@ from rocbot.validation import ProtocolError
 # Wyłącznie rodzaje obiektów widoczne w nagraniach. Nie eksportuj surowych danych.
 BUILDINGS = {
     "Building_BronzeAge_Farm_Rural_3",
+    "Building_MinoanEra_Farm_Rural_1",
+    "Building_BronzeAge_Barracks_Ranged_1",
     "Building_BronzeAge_Farm_Domestic_3",
     "Building_BronzeAge_Barracks_Infantry_1",
     "Building_BronzeAge_Barracks_Cavalry_1",

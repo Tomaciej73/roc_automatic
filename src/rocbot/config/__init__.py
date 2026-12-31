@@ -106,6 +106,8 @@ def options(section):
             "allow_purchases",
             "rewards",
             "empty_farms",
+            "empty_barracks",
+            "collect_wonders",
             "finish_upgrades",
             "collect_units",
             "collect_sales",
@@ -191,6 +193,8 @@ class Account(Settings):
     modules: tuple[ID, ...] = ("StatisticsManager",)
     production_priority: tuple[ID, ...] = ()
     empty_farms: bool = False
+    empty_barracks: bool = False
+    collect_wonders: bool = False
     collect_sales: bool = False
     collect_units: bool = False
     finish_upgrades: bool = False

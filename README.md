@@ -1,10 +1,16 @@
-# RoCBot 0.5.0
+# RoCBot 0.6.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
 **Domyślnie wszystkie konta są wyłączone.** Po włączeniu konto loguje się również w trybie obserwacji i symulacji. Może to zakończyć sesję telefonu. Używaj usługi wyłącznie w zakresie posiadanej zgody. Nie kopiuj tokenów z HAR.
 
-Dostawca EU odczytuje stan miasta. W stolicy na kliencie 1.153.0 może też odbierać wybrane zasoby, uzupełniać kolejki i uruchomić potwierdzony wariant pustej farmy domowej. Od wersji 0.5.0 osobne ustawienia pozwalają odebrać zapłatę za zaakceptowaną sprzedaż, gotowe oddziały oraz ukończone ulepszenie koszar piechoty. Logi z VPS potwierdzają odczyt w wersji 0.3.1. Zapisy sprawdzono lokalnie na HAR i przez HTTPX MockTransport. Zobacz [kontrakt z mapą pól i brakującymi danymi](docs/contract.md), [historię zmian](CHANGELOG.md) oraz [listę dalszych prac](.ai/todo.md).
+W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS potwierdzono odczyty i symulację 0.5.0. Zmiany 0.6.0 sprawdzono lokalnie na danych HAR, wyciągu z katalogu i testach HTTPX. Szczegóły zawierają [kontrakt EU](docs/contract.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
+
+### Powrót po konflikcie sesji
+
+Po HTTP 401 podczas odczytu lub rozpoznanym konflikcie HTTP 202 bot usuwa lokalną sesję i wyświetla termin kolejnego logowania. Domyślne `wznowienie_sesji_po = 1800` oznacza 30 minut. Ustawienie 0 pozostawia ręczne wznowienie. Jeśli konto ma w SQLite pauzę `session_taken` z wersji 0.5.0, dodatnia wartość wystarczy do jego przywrócenia przy starcie usługi. Termin jest liczony od wystąpienia konfliktu. Jeśli już minął, konto może wystartować od razu.
+
+Przy wyczerpaniu godzinowego limitu bot czeka na zwolnienie miejsca. Kolejne konflikty nie zwiększają licznika awarii. Nadal obowiązują blokady z powodu błędu uwierzytelnienia, dodatkowej weryfikacji lub nierozliczonego zapisu. Ponowne logowanie pobiera świeży stan i nie ponawia wysłanych zleceń.
 
 ## Co odświeża bot
 
@@ -16,15 +22,15 @@ Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne sa
 
 | Moduł w ACC.ini | Dostawca EU | Dodatkowe reguły testowane lokalnie |
 |---|---|---|
-| Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po 401, pauza po konflikcie, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
+| Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po 401 i rozpoznanym konflikcie 202, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
 | statystyki | Salda, liczba budynków, wielkość kolejki i statystyki zweryfikowanych przyrostów za 1 h, 24 h i łącznie | Wyniki walk z potwierdzeń syntetycznych |
 | pracownicy | Liczba wolnych i zajętych, przydziały i prognozy zwolnienia | Rezerwa i rozdzielenie dostępnych pracowników na oferty |
-| zbieranie zasobów | Wybrane domy, farmy i iron_pendant, bez ratusza i specjalnych produkcji | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
-| produkcja | Znana receptura farmy domowej od pustej kolejki do trzeciej pozycji, wiejskiej z 2 do 3. Czas, obsada i pojemność z aktualnego odczytu | Ranking według czasu, wag, kosztów i wydajności. Plony z konfiguracji są orientacyjne |
+| zbieranie zasobów | Wybrane domy, farmy, iron_pendant, bronze_bracelet i opcjonalnie punkty badań ze Stonehenge | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
+| produkcja | Start pustych farm wiejskich i domowych, uzupełnianie czynnej kolejki z zachowaniem receptury. Poziom, czasy, plon bazowy i obsada z gry | Ranking według preferencji i wydajności na pracownika |
 | incydenty | Zdarzenia własnego miasta, przydzieleni pracownicy i wolna załoga po rezerwie | Brak przydziału i rozwiązywania |
-| budowa i ulepszenia | Odczyt budynków, ekspansji i terminów oraz opcjonalny odbiór ukończonego ulepszenia koszar piechoty | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
+| budowa i ulepszenia | Odczyt budynków, ekspansji i terminów oraz opcjonalny odbiór ukończonego ulepszenia koszar piechoty i farmy wiejskiej | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
 | badania | Kody stanów i wkłady | Wybór propozycji i rezerwy |
-| szkolenie wojska | Kolejki koszar, obsada i opcjonalny odbiór gotowych oddziałów | Limity i uzupełnianie według stanu i szkolenia |
+| szkolenie wojska | Kolejki, obsada, liczebność i opcjonalny odbiór oddziałów. Opcjonalny start pełnych oddziałów piechoty i kawalerii | Częściowe uzupełnienia i łucznicy tylko w symulacji |
 | bitwy | Regiony kampanii, dowódcy i wybrane terminy | Sprawdzanie prób, dowódcy i limitu strat dla czterech rodzajów walk |
 | sojusz | Typ miasta i lista produkcji | Limity wkładu oraz wybór oferty |
 | handel | Wolne miejsca, zakończone sprzedaże i opcjonalny odbiór zapłaty | Wycena nadwyżek i deficytów, limity ofert |
@@ -49,7 +55,7 @@ Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy ka�
 
 ### Aktualizacja w istniejącym klonie z init.d
 
-Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem 0.5.0 sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
+Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem 0.6.0 sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
 
 ```bash
 cd /opt/roc_automatic
@@ -120,11 +126,32 @@ Przy przełączniku TAK pominięcie klucza priorytetów daje `AUTO`. Wpis `prior
 
 Puste `czasy_produkcji` dopuszcza wszystkie obsługiwane czasy, w tym zmienione po ulepszeniu. Lista w minutach, np. `60, 120`, ogranicza wybór do dokładnie tych czasów w podanej kolejności.
 
-Czynna farma korzysta z czasu i przydziału bieżącej receptury. Dla pustej farmy domowej bot porównuje czynne farmy bez skórek o tej samej nazwie budynku, poziomie i obsługiwanej recepturze. Przy braku wzorca lub rozbieżności parametrów pomija start. Po ulepszeniu zmieniającym identyfikator receptury potrzebne jest potwierdzenie jej obsługi. Przykładowo, jeśli bieżące zlecenie ma obsadę 4, a rezerwa wynosi 2, do rozpoczęcia drugiej farmy potrzeba 6 wolnych osób.
+Przy pustej liście czasów bot porównuje plon na godzinę i pracownika, uwzględniając premię kultury, wagi i zapasy. Na farmie wiejskiej poziomu 6 katalog zawierał 200, 810 i 3200 żywności za 2, 10 i 60 minut. Przy premii 50% daje to około 300, 1215 i 4800. W tym przykładzie w trybie automatycznym wygrywają 2 minuty. Wpis `czasy_produkcji = 10, 2, 60, 120` preferuje 10 minut. Inne czasy pomija.
+
+Na pustej farmie bot sprawdza aktualny poziom, odblokowane miejsca, wariant bez kosztu, przydział pracowników i rezerwy. Po każdym zleceniu ponownie pobiera stan. Czynna kolejka wymaga tej samej receptury, zgodnego czasu i tej samej obsady. Przy braku katalogu pozostają wcześniejsze warianty potwierdzone w HAR. Start bez katalogu jest możliwy tylko dla znanej farmy domowej z aktywnym wzorcem tego samego typu i poziomu. Konflikt definicji blokuje zlecenie. W DEBUG sprawdź `farm_variants`, `queue`, `barracks` i `roster`.
 
 `plony_farmy_wiejskiej = {"6":{"2":300,"10":1215,"60":4800}}` podaje plon dla poziomu i czasu. To opcjonalne, ręczne porównanie w DEBUG. Nie wpływa na kolejność rzeczywistych zleceń. Dostępność receptury na serwerze wymaga osobnego potwierdzenia. Faktycznie zebrane ilości wynikają z potwierdzonych zmian salda.
 
-### Odbiory dodane w 0.5.0
+### Szkolenie i odbiory
+
+Poniższy przykład pozwala sprawdzić w **symulacji** koszt szkolenia, wolnych pracowników i planowane ilości. Zmień istniejące pola w sekcji konta. Limity wydatków dotyczą pojedynczej operacji, nie doby. Wartości z przykładu umożliwią wydatki po przejściu na wykonanie.
+
+```ini
+dostawca = eu_potwierdzone
+tryb = symulacja
+moduł_szkolenie_wojska = TAK
+priorytety_szkolenia = AUTO
+start_pustych_koszar = TAK
+limity_wydatków = {"coins":5400,"food":3240}
+moduł_zbieranie_zasobów = TAK
+odbieraj_cud_świata = TAK
+```
+
+Wykonanie wymaga pustej kolejki bez przydziałów i oddziałów w tych koszarach, znanej obsady, cen z katalogu oraz odpowiednich rezerw i limitów. Obsługiwane są pełne oddziały piechoty z brązu i minojskiej oraz kawalerii z brązu. Niepełny skład i łucznicy pozostają w symulacji. Brak danych o oddziałach lub kosztach blokuje start. Sprawdź najpierw liczby i cenę z grą, ponieważ ceny w zapisanym wyciągu z katalogu były ukryte. Nowe zezwolenia domyślnie mają wartość NIE.
+
+Nagroda dzienna ma prognozowany termin po 24 godzinach od czasu z serwera. Moduł nagród uwzględnia go przy planowaniu odczytu. Do automatycznego odbioru nadal brakuje potwierdzenia darmowej opcji.
+
+### Pozostałe odbiory
 
 W każdej sekcji konta nowe zezwolenia domyślnie mają wartość NIE. Do sprawdzenia planu w symulacji użyj poniższych ustawień. Zmień istniejące wpisy, aby nie powielać kluczy.
 
@@ -140,9 +167,9 @@ moduł_budowa_i_ulepszenia = TAK
 odbieraj_ulepszenia = TAK
 ```
 
-Odbiór nie wymaga ustawiania priorytetów nowych zleceń, limitu zakupów ani zgody na klejnoty. Każdy odbiór wymaga osobnego zezwolenia i odpowiedniego modułu. Obsługiwane są rozliczone własne oferty, piechota z epoki brązu i minojskiej, kawaleria z epoki brązu oraz zakończone ulepszenie koszar piechoty z brązu do epoki minojskiej. Logi pokazują też terminy i obłożenie koszar.
+Odbiór nie wymaga priorytetów nowych zleceń, limitu zakupów ani zgody na klejnoty. Każdy odbiór ma osobne zezwolenie i wymaga odpowiedniego modułu. Dodatkowo rozpoznawane są odebranie brakującego łucznika oraz ukończenie ulepszenia farmy wiejskiej z poziomu 6 na 7.
 
-Automatyczne kupowanie, anulowanie, rozpoczynanie szkolenia i budowy, rozwiązywanie incydentów oraz prowadzenie bitwy pozostają wyłączone. Szczegóły nagrania opisuje [kontrakt EU](docs/contract.md).
+Automatyczne kupowanie, wystawianie ofert, anulowanie, rozpoczynanie budowy, rozwiązywanie incydentów oraz prowadzenie bitwy pozostają wyłączone. Szczegóły nagrań opisuje [kontrakt EU](docs/contract.md).
 
 Samą konfigurację i obecność wpisu hasła można sprawdzić bez logowania do gry i bez otwierania SQLite. Walidator zwraca kod 6 przy błędzie dowolnego konta.
 
@@ -157,7 +184,7 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | diagnostyka | tak włącza DEBUG dla danego konta. Wielkość liter nie ma znaczenia. Ustawienie konta ma pierwszeństwo przed ogólnym |
 | alias_logów | Opcjonalna publiczna nazwa wyświetlana w obu dziennikach, konsoli i statusie. Domyślna nazwa pochodzi z nagłówka sekcji. Każde włączone konto musi mieć odrębną nazwę |
 | minimalny_odstęp, odstęp_synchronizacji, limit_czasu, maksymalne_opóźnienie | W sekundach. Odpowiednio 10, 1800, 30 i 21600. Zdarzenie lub potrzeba potwierdzenia może przyspieszyć odczyt. Retry-After może wydłużyć przerwę |
-| limit_logowań, wznowienie_sesji_po | Limit logowań w ciągu godziny, domyślnie 3. Ogranicza też kolejne nieudane cykle logowania. Po 401 domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. W razie gry na telefonie warto użyć 0, gdyż sam 401 nie określa przyczyny |
+| limit_logowań, wznowienie_sesji_po | Domyślnie 3 logowania na godzinę i do 3 kolejnych awarii. Po utracie lub konflikcie sesji domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. Ponowne logowanie może wylogować telefon |
 | numer_wznowienia | Po usunięciu przyczyny trwałej pauzy zwiększ liczbę i zrestartuj usługę. Nie usuwa nierozliczonych operacji |
 | odstęp_odbioru_monet | Domyślnie 7200 sekund od czasu naliczania. Jest to ustawienie użytkownika, bez informacji o minimalnym progu serwera |
 | rezerwa_pracowników, pracownicy_budowy, pracownicy_wojska | Liczby chronione przed przydziałem innym zadaniom. Uzupełnienie czynnej farmy nie zajmuje nowych pracowników |

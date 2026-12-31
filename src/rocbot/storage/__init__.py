@@ -8,6 +8,7 @@ from pathlib import Path
 
 from rocbot.logging import event
 from rocbot.models import Offer, Snapshot
+from rocbot.validation import SessionExpired
 
 MIGRATIONS = (
     """
@@ -134,6 +135,24 @@ class Store:
             )
             row = self.db.execute("SELECT * FROM accounts WHERE account=?", (key,)).fetchone()
             if (
+                row["state"] in {"paused", "backoff"}
+                and row["reason"] in SessionExpired.recoverable
+                and row["generation"] >= a.resume_generation
+            ):
+                if not a.renewal_delay:
+                    self.db.execute("DELETE FROM pending WHERE account=?", (key,))
+                    self.db.execute("UPDATE accounts SET state='paused' WHERE account=?", (key,))
+                    return None, row["reason"]
+                # Starsze wersje kasowały termin po konflikcie sesji. Zachowaj
+                # pierwotny czas zdarzenia również po kolejnym restarcie.
+                due = max(now, row["updated"] + max(a.renewal_delay, a.min_interval))
+                self.db.execute("INSERT OR REPLACE INTO pending VALUES(?,?)", (key, due))
+                self.db.execute(
+                    "UPDATE accounts SET state='backoff',failures=0 WHERE account=?", (key,)
+                )
+                event(a, "accounts", "restore", "backoff", reason=row["reason"], next_sync=due)
+                return due, None
+            if (
                 row["state"] == "paused"
                 and row["reason"] != "configuration"
                 and row["generation"] >= a.resume_generation
@@ -169,14 +188,18 @@ class Store:
             "INSERT INTO history VALUES(?,?,?,?,?)", (key, time.time(), op, result, detail)
         )
 
+    def next_login(self, key, limit):
+        row = self.db.execute(
+            "SELECT at FROM logins WHERE account=? ORDER BY at DESC LIMIT 1 OFFSET ?",
+            (key, limit - 1),
+        ).fetchone()
+        return row[0] + 3600 if row else 0
+
     def login(self, key, limit):
         with self.db:
             now = time.time()
             self.db.execute("DELETE FROM logins WHERE account=? AND at<=?", (key, now - 3600))
-            if (
-                self.db.execute("SELECT COUNT(*) FROM logins WHERE account=?", (key,)).fetchone()[0]
-                >= limit
-            ):
+            if self.next_login(key, limit) > now:
                 return False
             self.db.execute("INSERT INTO logins VALUES(?,?)", (key, now))
             return True
@@ -237,12 +260,14 @@ class Store:
             retained["production"] = [p for p in retained["production"] if p.uid in ids]
         if "assignments" in retained:
             retained["incident_workers"] = old.incident_workers
+            retained["wonder_workers"] = old.wonder_workers
         if "assignments" in retained and (
             not retained["assignments"].keys() <= ids or state.workers is not None
         ):
             retained.pop("assignments")
             retained.pop("total_workers", None)
             retained.pop("incident_workers", None)
+            retained.pop("wonder_workers", None)
         if state.production is not None:
             retained.pop("worker_available_at", None)
         saved = state.model_copy(update={**retained, "stale": stale, "offers": []})
@@ -271,6 +296,10 @@ class Store:
         status = ("backoff" if due is not None else "paused") if reason else "scheduled"
         with self.db:
             count = self.failures(key) + 1 if reason else 0
+            if reason in SessionExpired.recoverable:
+                count = 0
+            elif reason == "login_window":
+                count = self.failures(key)
             self.db.execute(
                 "UPDATE accounts SET state=?,reason=?,failures=?,updated=? WHERE account=?",
                 (status, reason, count, time.time(), key),
@@ -350,7 +379,12 @@ class Store:
                         "INSERT INTO battles VALUES(?,?,?)",
                         (key, offer.request_id, result.model_dump_json()),
                     )
-                if offer.operation in ("collect", "collect_units", "collect_sale"):
+                if offer.operation in (
+                    "collect",
+                    "collect_units",
+                    "collect_sale",
+                    "collect_wonder",
+                ):
                     self.db.executemany(
                         "INSERT INTO earnings VALUES(?,?,?,?)",
                         [(key, time.time(), k, v) for k, v in result.gained.items()],

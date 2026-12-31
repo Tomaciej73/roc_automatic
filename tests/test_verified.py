@@ -216,12 +216,40 @@ async def test_relogin_or_conflict(live, store, status, reason):
     runner = Runner(live, provider, store)
     due = await runner.cycle()
     assert provider.needs_login
-    if status == 401:
-        assert due >= time.time() + live.renewal_delay - 2
-        assert await runner.cycle() and not provider.needs_login
-        assert store.stored(runner.key).workers == 1
-    else:
-        assert due is None and store.restore(live) == (None, reason)
+    assert due >= time.time() + live.renewal_delay - 2
+    assert store.failures(runner.key) == 0
+    assert store.restore(live)[0] == pytest.approx(due, abs=0.1)
+    assert await runner.cycle() and not provider.needs_login
+    assert store.stored(runner.key).workers == 1
+    await provider.close()
+
+
+async def test_conflict_after_migration_respects_hourly_login_limit(live, store, monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    a = live.model_copy(update={"login_limit": 1, "renewal_delay": 60})
+    provider = client(a, lambda req: httpx.Response(202, content=f(5, 555876709)), ReadOnly)
+    runner = Runner(a, provider, store)
+    key = runner.key
+    store.finish(key, None, "session_taken")
+    assert store.restore(a.model_copy(update={"renewal_delay": 0})) == (None, "session_taken")
+    assert store.restore(a) == (now + 60, None)
+    now += 60
+    assert await runner.cycle() == now + 60
+    now += 60
+    assert await runner.cycle() == now + 3540
+    assert store.restore(a) == (now + 3540, None)
+    now += 3540
+    assert await runner.cycle() == now + 60
+    assert not store.failures(key)
+    await provider.close()
+
+
+async def test_conflict_can_still_require_manual_resume(live, store):
+    a = live.model_copy(update={"renewal_delay": 0})
+    provider = client(a, lambda req: httpx.Response(202, content=f(5, 555876709)), ReadOnly)
+    assert await Runner(a, provider, store).cycle() is None
+    assert store.restore(a) == (None, "session_taken")
     await provider.close()
 
 

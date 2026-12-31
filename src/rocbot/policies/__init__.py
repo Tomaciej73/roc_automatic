@@ -3,9 +3,22 @@
 from rocbot.models import Offer, Snapshot
 
 
-def farm_yield(account, building, seconds):
+def expected_yield(building, base):
+    return base * (100 + (building.bonus or 0)) // 100
+
+
+def farm_yield(account, building, seconds, recipe=None):
     """Wartość orientacyjna z konfiguracji. Nie służy do rozliczania zbiorów."""
-    if not seconds or seconds % 60 or "_Farm_Rural_" not in building.name:
+    if building.recipes:
+        return next(
+            (
+                expected_yield(building, r.quantity)
+                for r in building.recipes
+                if r.name == recipe and r.duration == seconds and r.target == "food"
+            ),
+            None,
+        )
+    if building.recipe_issue or not seconds or seconds % 60 or "_Farm_Rural_" not in building.name:
         return None
     return account.farm_yields.get(building.level, {}).get(seconds // 60)
 
@@ -85,6 +98,7 @@ def refusal(a, s: Snapshot, o: Offer, now):
     if o.operation in (
         "bonus",
         "collect",
+        "collect_wonder",
         "reward",
         "collect_units",
         "collect_sale",
@@ -102,7 +116,19 @@ def refusal(a, s: Snapshot, o: Offer, now):
         return "requirements"
     if o.operation == "build" and not fits(o.site, s, set(a.blocked_tiles)):
         return "requirements"
-    if o.operation == "train":
+    if o.operation == "train" and o.training_sizes:
+        squads = s.squad_slots.get(o.uid)
+        if (
+            not a.empty_barracks
+            or squads is None
+            or o.limit is None
+            or s.production is None
+            or priority_rank(a.army_priority, o.target) is None
+            or any(p.uid == o.uid for p in s.production)
+            or sum(squads.values()) + o.quantity != o.limit
+        ):
+            return "requirements"
+    elif o.operation == "train":
         if (
             o.limit is None
             or s.units is None
@@ -131,6 +157,15 @@ def refusal(a, s: Snapshot, o: Offer, now):
     if o.operation in ("produce", "collect"):
         if (
             o.operation == "produce"
+            and o.recipe
+            and (
+                priority_rank(a.production_priority, o.target) is None
+                or not a.weights.get(o.target if o.target in {"food", "coins"} else "goods")
+            )
+        ):
+            return "requirements"
+        if (
+            o.operation == "produce"
             and a.production_minutes
             and o.duration not in {minutes * 60 for minutes in a.production_minutes}
         ):
@@ -150,10 +185,12 @@ def refusal(a, s: Snapshot, o: Offer, now):
                     return "occupied"
             if o.operation == "collect":
                 if o.batch:
-                    from rocbot.providers.production import RECIPES
+                    from rocbot.providers.production import asset_for
+
+                    building = next(b for b in s.buildings if b.uid == uid)
 
                     ready = any(
-                        RECIPES.get(p.recipe) == o.target
+                        asset_for(building, p.recipe) == o.target
                         and (
                             (p.ready and p.end and p.end <= now)
                             if o.target != "coins"
@@ -176,6 +213,8 @@ def refusal(a, s: Snapshot, o: Offer, now):
 
 def next_sync(a, state, now, ends=()):
     candidates = [now + a.sync_interval, *ends, *state.deadlines, state.worker_available_at]
+    if "RewardManager" in a.modules:
+        candidates.append(state.daily_next)
     candidates.extend(p.end for p in state.production or ())
     candidates.extend((state.worker_releases or {}).values())
     candidates.extend(o.available_at for o in state.offers)

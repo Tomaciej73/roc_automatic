@@ -71,7 +71,9 @@ def describe_queue(request, response, results):
 def check(path):
     with path.open(encoding="utf-8-sig") as src:
         entries = json.load(src)["log"]["entries"]
-    account = SimpleNamespace(city="City_Capital", coin_interval=600, empty_farms=True)
+    account = SimpleNamespace(
+        city="City_Capital", coin_interval=600, empty_farms=True, empty_barracks=False
+    )
     results = Counter()
     state = None
     for entry in entries:
@@ -112,6 +114,8 @@ def check(path):
                 produkcje=len(state.production),
                 zasoby=len(balances),
                 pracownicy=state.total_workers or 0,
+                wolni=state.workers or 0,
+                przy_cudzie=state.wonder_workers,
                 technologie=len(state.technologies or {}),
             )
             results["zgodna_wersja"] += int(
@@ -136,7 +140,12 @@ def check(path):
             ts = bytes(wire.Fields(request).one(2 if collect else 1))
             if not collect:
                 describe_queue(request, response, results)
-            elif wire.Fields(request).text(4, b"") in {"food", "coins", "iron_pendant"}:
+            elif wire.Fields(request).text(4, b"") in {
+                "food",
+                "coins",
+                "iron_pendant",
+                "bronze_bracelet",
+            }:
                 results["odbiór_" + wire.Fields(request).text(4)] += 1
             matches = []
             if (collect and 4 in wire.Fields(request).items) or (
@@ -194,8 +203,19 @@ def check(path):
             if k in (3, 4, 5)
         )
         packet = wire.field(1, wire.field(1, b"CityDTO") + wire.field(2, updated))
+        squads = {uid: dict(slots) for uid, slots in state.squad_slots.items()}
+        for name, raw in parts:
+            if name == "UnitSquadDTO":
+                squad = wire.Fields(raw)
+                link = wire.Fields(squad.one(3))
+                uid = wire.Fields(wire.Fields(link.one(2)).one(1)).text(1)
+                squads.setdefault(uid, {})[str(link.number(3))] = squad.number(2)
         state = Snapshot.model_validate(
-            dict(**wire.city_state(packet, account.city, complete=True), resources=balances)
+            dict(
+                **wire.city_state(packet, account.city, complete=True),
+                resources=balances,
+                squad_slots=squads,
+            )
         )
     if state is None:
         raise ProtocolError("incomplete")

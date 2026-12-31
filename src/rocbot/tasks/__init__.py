@@ -6,7 +6,7 @@ from itertools import combinations
 from time import monotonic, time
 
 from rocbot.logging import event
-from rocbot.policies import priority_rank, protected, refusal, reserve_workers
+from rocbot.policies import expected_yield, priority_rank, protected, refusal, reserve_workers
 from rocbot.providers import Pending
 from rocbot.tasks.layout import footprint, improvement
 from rocbot.validation import Temporary, receipt
@@ -30,7 +30,7 @@ class Manager:
 
 
 class ResourceCollector(Manager):
-    operations = ("collect",)
+    operations = ("collect", "collect_wonder")
 
 
 class ProductionManager(Manager):
@@ -51,7 +51,7 @@ class ProductionManager(Manager):
         urgency = a.weights.get(category, 0) * (1 + deficit) / (1 + cost)
         if not output:
             return (urgency, 0, not passive, b.bonus or 0, b.level or 0)
-        hourly = output * (1 + (b.bonus or 0) / 100) * 3600 / o.duration
+        hourly = expected_yield(b, output) * 3600 / o.duration
         effective = o.workers or (state.assignments or {}).get(o.uid, 0)
         return (
             urgency * hourly / max(1, effective),
@@ -429,6 +429,8 @@ async def run_modules(a, key, provider, state, store):
                     duration=o.duration,
                     cost=o.cost,
                     quantity=o.quantity,
+                    level_now=o.level,
+                    recipe=o.recipe,
                 )
                 reason = None
                 break
@@ -444,6 +446,10 @@ async def run_modules(a, key, provider, state, store):
                 uid=o.uid,
                 duration=o.duration,
                 workers=o.workers,
+                quantity=o.quantity,
+                level_now=o.level,
+                recipe=o.recipe,
+                cost=o.cost,
                 selection=manager.priority or "eligible",
             )
             # Po awarii, przekroczeniu limitu czasu lub błędnym potwierdzeniu zapis czeka na uzgodnienie.

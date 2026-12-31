@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2026-12-30** · Lokalnie **0.5.0** · Ostatnia wersja potwierdzona w logach VPS **0.3.1**
+**Aktualizacja 2026-12-31** · Lokalnie **0.6.0** · Ostatnia wersja potwierdzona w logach VPS **0.5.0**
 
-**Następny krok** — sprawdzić na VPS w symulacji 0.5.0 trzy odbiory i uzyskać wyciąg z katalogu gry. Potrzebny jest pełny odczyt w trakcie incydentu i po jego zakończeniu. Nadal brakuje startu farmy wiejskiej 2/10/60 min, darmowego bonusu dziennego i polecenia rozpoczęcia budowy.
+**Następny krok** — sprawdzić w symulacji na VPS powrót ze starej pauzy po aktualizacji do 0.6.0. Porównać `farm_variants`, `queue`, `barracks`, `roster` i koszt pełnych oddziałów z widokiem gry. Dla pustej farmy wymagane jest `start_pustych_farm = TAK`. Potrzebne są nagrania rzeczywistego startu pustej farmy wiejskiej, odbioru darmowej nagrody dziennej i odczytu po tych operacjach.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -21,11 +21,17 @@
 - [x] **Lokalnie 0.4.0** — 192 testy w obrazie verify, Ruff i formatowanie. Sprawdzono pomyślną budowę brakującego tagu przy restarcie i trwałość bazy w odizolowanym projekcie Compose.
 - [x] **Lokalnie 0.4.1** — pełny odczyt po logowaniu niezależnie od włączonych modułów, nowy startup co cykl i usuwanie starych ofert po utracie sesji. Sprawdzono 197 testów, Ruff i formatowanie w Dockerze.
 - [x] **Lokalnie 0.5.0** — 207 testów w verify, Ruff, formatowanie, testy Compose i init.d. W kontenerze bez sieci sprawdzono prywatny ACC.ini i nowe nagranie. Nowe odbiory domyślnie wyłączone.
-- [ ] **Wydanie 0.5.0** — potwierdzić publikację i sprawdzić `/etc/init.d/roc restart` na VPS.
-- [ ] **VPS** — po zatrzymaniu usługi wykonać kopię katalogu danych, uruchomić aktualizację w symulacji i sprawdzić wersję w logu startowym.
-- [ ] **VPS** — sprawdzić wpis `[Baza] Odnaleziono zapisany profil`, termin synchronizacji i liczbę nierozliczonych operacji w statusie.
+- [x] **Wydanie 0.5.0** — lokalny origin/main pod 168a2a8 zawiera VERSION 0.5.0. Opis commita podaje 0.4.1. Start 0.5.0 w logu VPS o 21:52:12.
+- [x] **VPS 0.5.0** — odnaleziono zapisany profil, aktywnych 14 modułów, tryb symulacji. Trzy pełne odczyty w jednej sesji i trzy symulacje zbioru żywności. Brak zapisów w grze w tym fragmencie.
+- [x] **VPS 0.5.0** — w JSONL znaleziono wyciąg z katalogu. Zawiera pięć definicji budynków i jedną definicję incydentu. Zanonimizowane koszty szkolenia wymagają osobnego sprawdzenia.
+- [x] **Lokalnie 0.6.0** — po konflikcie i wygaśnięciu sesji bot ponownie loguje się po skonfigurowanej zwłoce. Limit godzinowy odkłada próbę. Zero nadal wymaga ręcznego wznowienia.
+- [x] **Migracja 0.5.0 → 0.6.0** — dwa lokalne obrazy bez sieci, testowa baza z pauzą po konflikcie. Przywrócono termin względem czasu błędu, zachowano limit i nierozliczony zamiar. W teście HTTP po utracie sesji rozliczono zapis bez jego powtórzenia.
+- [x] **Lokalnie 0.6.0** — 224 testy w Dockerze, Ruff, formatowanie, testy Compose i init.d. W obrazie bez sieci zweryfikowano prywatny ACC.ini i nowe nagranie.
+- [ ] **VPS** — sprawdzić wznowienie po konflikcie sesji, liczbę nierozliczonych operacji w statusie, wykonanie kopii danych oraz restart przez init.d.
+- [ ] **VPS** — sprawdzić w symulacji trzy nowe odbiory przy spełnionych warunkach i włączonych zezwoleniach.
 - [ ] **VPS** — porównać `roster` i `queue` w `roc.jsonl` z widokiem gry z tej samej chwili. Przy braku danych sprawdzić `details.reason`.
-- [ ] **VPS** — porównać dwa kolejne odczyty `startup` i `snapshot` w jednej sesji. Sprawdzić kompletność miasta, puste kolejki i zerowe salda.
+- [x] **VPS** — porównano trzy odczyty startup i snapshot w 0.5.0. Liczba budynków i zleceń była stabilna, a na jednej farmie przybyła gotowa produkcja. Rozpoznano puste kolejki.
+- [ ] **VPS** — zweryfikować interpretację jawnie zerowych sald.
 - [ ] **Sesje** — ustalić, czy serwer zwraca jednoznaczny sygnał odróżniający wygaśnięcie sesji od przejęcia jej przez telefon. Sam HTTP 401 nie wystarcza.
 
 ## ○ P1 — pracownicy, zbiory i kolejki produkcji
@@ -42,6 +48,7 @@
 - [x] **Diagnostyka** — puste farmy pokazują m.in. wymaganych pracowników, rezerwę, wyłączenie startu i brak potwierdzonego wariantu. W przekazanym stanie 5 wolnych osób przy rezerwie 2 nie wystarczy do przydzielenia 4.
 - [x] **Lokalnie 0.4.1** — czas i obsada farm pochodzą z bieżącej kolejki. Dla pustej domowej wymagany jest aktywny wzorzec tego samego typu i poziomu. Plony z konfiguracji są wyłącznie porównaniem w DEBUG.
 - [ ] **VPS** — sprawdzić zmiany poziomu, pracowników, pojemności, czasu i sald po ulepszeniu. Potrzebny odczyt parametrów pustej farmy, gdy w mieście nie ma żadnej czynnej farmy tego samego typu i poziomu.
+- [x] **Lokalnie 0.6.0** — odczyt receptur, poziomu, czasu, obsady i plonu bazowego farm domowych i wiejskich z katalogu. Wybór według czasu, wydajności i rezerw. Testowano start bez czynnego wzorca, uzupełnianie, odbiór i zmianę poziomu. Rozpoznano zajętych przy cudzie świata, odbiór Stonehenge i zbiór bransolet.
 - [ ] **Farma wiejska** — potwierdzić na osobnym nagraniu start od zera, czasy 2/10/60 min, przydział, zmianę receptury, koszt i zachowanie po odmowie. Start od zera potwierdzono dotychczas tylko dla farmy domowej.
 - [x] **HAR 0.5.0** — trzy osobne anulowania pierwszej pozycji na farmie prowadzące do pustej kolejki. Potwierdzono sumę przyrostów salda monet z czterech odbiorów.
 - [ ] Ustalić zasady zwrotu kosztów i ochrony gotowych wpisów przed ewentualnym anulowaniem. Brak automatycznego kasowania.
@@ -55,6 +62,7 @@
 - [ ] Zweryfikować miejsce, koszty, wymagania, odmowę i rozpoczęcie budowy oraz ulepszenia. Brak żądania rozpoczęcia budowy w ostatnim HAR.
 - [ ] Potwierdzić zmianę stanu badań i koszt bez klejnotów. W nagraniu odblokowanie technologii zmniejszyło saldo premium o 5.
 - [x] Odczyt indeksu i czasu bonusu dziennego oraz liczby incydentów własnego miasta i pracowników po rezerwie.
+- [x] **Lokalnie 0.6.0** — odbiór ulepszenia farmy wiejskiej 6→7 i planowanie odczytu po 24 h od czasu z DailyBonusPush. Termin jest prognozą.
 - [ ] **Bonus dzienny** — potwierdzić dostępność, wybór darmowej opcji, żądanie `/game/daily-bonus/collect`, przyrost i stan po ponownym odczycie. Sprawdzić postęp zadań.
 - [x] **Incydenty 0.5.0** — powiązano solve, sync i collect dla skrzyni. Rozpoznano cztery osoby na incydencie i ich zwolnienie po 120 s. Saldo wzrosło o 3 punkty badań.
 - [ ] Ustalić wymagania i termin wygaśnięcia konkretnego incydentu przed wysłaniem załogi. Porównać startup przed rozwiązaniem, w trakcie oraz po odbiorze. Nie przenosić wymagań skrzyni na mamuta.
@@ -66,6 +74,8 @@
 - [x] Odczyt typów oddziałów, dowódców i wybranych terminów. Lokalne reguły kwalifikacji i testy statystyk walk.
 - [x] **HAR i testy 0.5.0** — trzy kolejki po dwa zlecenia, odczyt czasu, kosztów i obsady. Odbiór gotowych oddziałów po osobnym zezwoleniu, pełne rozliczenie na podstawie wpisów oddziałów po synchronizacji przetestowane syntetycznie.
 - [x] Powiązano cztery etapy bitwy. Wynik przegranej pochodzi z opisu, nie naliczono statystyki za VoidResponse.
+- [x] **HAR i testy 0.6.0** — odczyt ilości 12+10 piechoty, 1 łucznika oraz 4+4 kawalerii, przyrost oddziału 7→8 i wycena symulacji. Osobny przełącznik startu pełnych oddziałów w pustych koszarach piechoty i kawalerii, limity, rezerwy i rozliczenie żądania.
+- [ ] **VPS 0.6.0** — porównać z grą ilości, obsadę i ceny z pola 8 katalogu. W eksporcie 0.5.0 kwoty pozostają zamaskowane. Łucznicy i częściowe uzupełnienia w symulacji.
 - [ ] Potwierdzić limity, cenę przed wyborem szkolenia, straty i odbudowę oddziału.
 - [ ] Ustalić dostępność dowódcy, czas oczekiwania, liczbę prób i sposób potwierdzenia wyniku każdego trybu bitwy.
 
@@ -73,6 +83,7 @@
 
 - [x] Odczyt liczby miejsc handlowych, produkcji sojuszu i terminów wydarzeń. Lokalne filtry ofert.
 - [x] **HAR i testy 0.5.0** — wolne miejsca i odbiór rozliczonej sprzedaży. W raporcie HAR powiązano zakup globalny z konkretną ofertą, ilością i spadkiem salda żetonów.
+- [x] **HAR 0.6.0** — powiązano dwie oferty po 20 wisiorków z akceptacją oraz osobnymi odbiorami po 300 żetonów. Raport nie gubi drugiej sprzedaży.
 - [ ] Potwierdzić ceny przed zakupem, ważność, prowizję, odmowy i samodzielne wystawianie ofert.
 - [ ] Sprawdzić wymagania i limity sojuszu oraz stan wkładu przed i po operacji.
 - [ ] Ustalić zasady uczestnictwa, koszty i potwierdzenia odbioru nagród w wydarzeniach.
@@ -89,6 +100,8 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2026-12-31 | 0.6.0 | Porównano MFBot i obsługę utraty sesji. Dodano automatyczne wznowienie, bieżące receptury, obsadę i plony, szkolenie, dodatkowe odbiory i prognozę dzienną. Zweryfikowano nowe2.har oraz poprzednie nagrania, 224 testy Docker, Compose i init.d, przejście między obrazami oraz konfigurację offline. Brak publikacji, logowania do gry i wdrożenia na VPS. Do weryfikacji na VPS w symulacji pozostają przede wszystkim ceny i parametry produkcji. |
+| 2026-12-31 | 0.5.0 | Porównano 329 wpisów JSONL i 388 wierszy tekstowych z 30 grudnia. Po trzech cyklach symulacji o 22:04:08 nastąpiła odpowiedź HTTP 202 i pauza session_taken. Dwa testy zachowania sesji i próba wznowienia na tymczasowej bazie przeszły. Na VPS trzeba potwierdzić bieżący status. |
 | 2026-12-30 | 0.5.0 | Przeanalizowano nowe nagranie z 18:25, 152 wpisy gry. Dodano trzy opcjonalne odbiory, obsadę incydentów, analizator HAR i wyciąg z gamedesign. Przeszło 207 testów, Compose i init.d. Bez logowania do gry i bez publikacji. Pozostaje test w symulacji na VPS. |
 | 2026-12-30 | 0.4.1 | Odświeżanie wszystkich obsługiwanych danych przy każdym logowaniu. Po zmianie poziomu bot odczytuje aktualną obsadę, czas i pojemność. Testy symulowały ulepszenie oraz wygaśnięcie sesji. W obu kopiach nagrania odtworzono start i dwa uzupełnienia. Testy Compose i init.d przeszły. Obraz 0.4.1 zweryfikował lokalny ACC.ini bez sieci. Pozostaje weryfikacja na VPS. |
 | 2026-12-30 | 0.4.0 | Przeszły 192 testy Docker verify, Ruff i formatowanie. Przeszedł test Compose i init.d z budową brakującego obrazu z Dockerfile. Walidator w obrazie rocbot:0.4.0 przy wyłączonej sieci zwrócił kod 0 dla lokalnego ACC.ini i pliku haseł. Dopisano powody pominięcia pustych farm i sprawdzono je na danych z HAR. Do sprawdzenia na VPS w symulacji. |

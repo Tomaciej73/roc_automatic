@@ -21,6 +21,7 @@ _DESIGN_LOCK = asyncio.Lock()
 OPERATIONS = {
     "collect": ("ResourceCollector", production.PATHS["collect"]),
     "produce": ("ProductionManager", production.PATHS["produce"]),
+    "train": ("ArmyManager", production.PATHS["produce"]),
     **collections.OPERATIONS,
 }
 READS = frozenset({"startup", "city", "gamedesign", "trading/slots"})
@@ -545,7 +546,10 @@ class Verified(ReadOnly):
             or refusal(self.account, state, offer, now)
         ):
             return dict(request_id=offer.request_id, operation=offer.operation, outcome="rejected")
-        selected_at = production.stamp() if offer.workers else None
+        if offer.operation == "train":
+            selected_at = [production.stamp() for _ in offer.training_sizes]
+        else:
+            selected_at = production.stamp() if offer.workers else None
         ts = production.stamp()
         headers = self._headers()
         headers["x-request-id"] = str(uuid.uuid4())
@@ -560,7 +564,7 @@ class Verified(ReadOnly):
         )
         if extra:
             return Pending(
-                collections.evidence(reply.content, offer, state, self.book, self.people)
+                collections.evidence(reply.content, offer, state, self.book, self.people, ts)
             )
         return Pending(production.evidence(reply.content, offer, state, ts, people=self.people))
 

@@ -1,12 +1,15 @@
-"""Zamknięty zbiór wariantów potwierdzonych w HAR 1.153.0. Bez odtwarzania identyfikatorów sesji."""
+"""Produkcja EU z bieżącego katalogu i miasta. Bez odtwarzania sesji z HAR."""
 
 import hashlib
 import math
+import re
 import time
 from collections import defaultdict
 
 from rocbot.models import Offer, Receipt, Snapshot
+from rocbot.policies import expected_yield
 from rocbot.providers.wire import (
+    FARM,
     Fields,
     field,
     inventory,
@@ -29,8 +32,51 @@ RECIPES = {
     "Production1_Building_MinoanEra_Home_Small_1": "coins",
     "Production1_Building_BronzeAge_Home_Average_3": "coins",
     "Production3_Building_MinoanEra_Workshop_Artisan_1": "iron_pendant",
+    "Production2_Building_MinoanEra_Workshop_Artisan_1": "bronze_bracelet",
     **dict.fromkeys(FARMS, "food"),
 }
+UNITS = {
+    "Production2_Building_BronzeAge_Barracks_Infantry_1": "Unit_BronzeAge_Player_Swordsmen",
+    "Production2_Building_BronzeAge_Barracks_Cavalry_1": "Unit_BronzeAge_Player_CavalrySpearmen",
+    "Production2_Building_BronzeAge_Barracks_Ranged_1": "Unit_BronzeAge_Player_Archers",
+    "Production2_Building_MinoanEra_Barracks_Infantry_1": "Unit_MinoanEra_Player_CopisWarriors",
+}
+
+
+def food_variants(building):
+    if (
+        not FARM.fullmatch(building.name)
+        or building.skin
+        or building.upgrading
+        or not building.level
+        or not building.slots
+        or building.recipe_issue
+    ):
+        return []
+    return [
+        r
+        for r in building.recipes
+        if r.target == "food" and r.cost == {} and r.name.partition("_")[2] == building.name
+    ]
+
+
+def asset_for(building, recipe):
+    if any(v.name == recipe for v in food_variants(building)):
+        return "food"
+    return RECIPES.get(recipe)
+
+
+def catalog_order(offer):
+    return bool(
+        offer.target == "food"
+        and not offer.cost
+        and offer.level
+        and offer.duration
+        and offer.output.get("food")
+        and offer.recipe
+        and re.fullmatch(r"Production[1-9][0-9]*", offer.recipe.partition("_")[0])
+        and FARM.fullmatch(offer.recipe.partition("_")[2])
+    )
 
 
 def stamp():
@@ -49,7 +95,11 @@ def crew(offer, people):
         raise ProtocolError("workers")
     assigned = [person for person, building in people.items() if building == offer.uid]
     if offer.workers:
-        if assigned or offer.recipe not in STARTS:
+        if assigned or (
+            offer.recipe not in STARTS
+            and not catalog_order(offer)
+            and not (offer.operation == "train" and offer.recipe in UNITS)
+        ):
             raise ProtocolError("workers")
         assigned = [person for person, building in people.items() if building is None][
             : offer.workers
@@ -67,16 +117,27 @@ def body(offer, people, ts, *, selected_at=None):
             + field(3, 1)
             + field(4, offer.target.encode())
         )
-    if offer.operation != "produce" or offer.recipe not in FARMS:
+    if offer.operation == "train":
+        if (
+            offer.recipe not in UNITS
+            or not offer.training_sizes
+            or not offer.workers
+            or sum(offer.training_sizes) != offer.quantity
+            or set(offer.cost) != {"coins", "food"}
+        ):
+            raise ProtocolError("NOT_SUPPORTED")
+    elif offer.operation != "produce" or (offer.recipe not in FARMS and not catalog_order(offer)):
         raise ProtocolError("NOT_SUPPORTED")
     assigned = crew(offer, people)
-    slot = (
-        field(1, location(offer.uid))
-        + field(2, offer.recipe.encode())
-        + field(3, selected_at or ts)
+    count = len(offer.training_sizes) if offer.operation == "train" else 1
+    stamps = selected_at if isinstance(selected_at, list) else [selected_at or ts] * count
+    if len(stamps) != count:
+        raise ProtocolError("incomplete")
+    location_and_recipe = field(1, location(offer.uid)) + field(2, offer.recipe.encode())
+    team = b"".join(field(4, field(1, w.encode())) for w in assigned) + field(5, b"")
+    return field(1, ts) + b"".join(
+        field(2, location_and_recipe + field(3, selected) + team) for selected in stamps
     )
-    slot += b"".join(field(4, field(1, w.encode())) for w in assigned) + field(5, b"")
-    return field(1, ts) + field(2, slot)
 
 
 def jobs_by_building(state):
@@ -112,7 +173,7 @@ def active_farm(building, jobs, assigned, now):
     jobs = sorted(jobs, key=lambda p: p.position)
     first = jobs[0]
     if (
-        first.recipe not in FARMS
+        (first.recipe not in FARMS and asset_for(building, first.recipe) != "food")
         or first.recipe.partition("_")[2] != building.name
         or not first.duration
         or first.duration > 31536000
@@ -160,9 +221,55 @@ def farm_profiles(state, by_building, now):
     return active, templates
 
 
+def catalog_offers(state, account, building, jobs, active):
+    uid = building.uid
+    if jobs:
+        profile = active.get(uid)
+        if not profile:
+            return
+        expires = profile[3]
+    else:
+        if not account.empty_farms or state.assignments.get(uid) or state.workers is None:
+            return
+        expires = None
+    for recipe in food_variants(building):
+        if jobs and (recipe.name, recipe.duration, recipe.workers) != profile[:3]:
+            continue
+        if (not jobs and recipe.workers > state.workers) or expected_yield(
+            building, recipe.quantity
+        ) >= 2**31:
+            continue
+        target = "food" if jobs else (uid, recipe.name, state.resources["food"])
+        yield Offer(
+            operation="produce",
+            target="food",
+            uid=uid,
+            recipe=recipe.name,
+            request_id=request_key("produce", target, jobs),
+            cost={},
+            workers=0 if jobs else recipe.workers,
+            duration=recipe.duration,
+            level=building.level,
+            expires_at=expires,
+            premium=False,
+            purchase=False,
+            output={"food": recipe.quantity},
+            quantity=expected_yield(building, recipe.quantity),
+        )
+
+
 def queue_offers(state, account, building, jobs, active, templates):
     uid = building.uid
-    if not building.slots or len(jobs) >= building.slots or state.assignments is None:
+    if (
+        not building.slots
+        or len(jobs) >= building.slots
+        or state.assignments is None
+        or state.production is None
+        or building.recipe_issue
+    ):
+        return
+    if building.recipes:
+        yield from catalog_offers(state, account, building, jobs, active)
         return
     if jobs:
         profile = active.get(uid)
@@ -199,6 +306,74 @@ def queue_offers(state, account, building, jobs, active, templates):
     )
 
 
+def training_sizes(state, b, recipe):
+    """Liczebność na stanowisku odczytujemy oddzielnie dla każdych koszar."""
+    troops = state.squad_slots.get(b.uid)
+    if troops is None or not b.slots or b.slots > 100 or not b.level or b.skin or b.upgrading:
+        return []
+    positions = [str(i) for i in range(b.slots)]
+    if not troops.keys() <= set(positions) or any(v > recipe.quantity for v in troops.values()):
+        return []
+    return sorted(
+        (
+            recipe.quantity - troops.get(i, 0)
+            for i in positions
+            if troops.get(i, 0) < recipe.quantity
+        ),
+        reverse=True,
+    )
+
+
+def training_offer(state, account, b):
+    if (
+        not account.empty_barracks
+        or len(b.recipes) != 1
+        or b.recipe_issue
+        or state.production is None
+        or state.assignments is None
+        or state.assignments.get(b.uid)
+        or state.workers is None
+    ):
+        return None
+    r = b.recipes[0]
+    if (
+        r.target != "units"
+        or r.name not in UNITS
+        or not r.cost
+        or r.name.partition("_")[2] != b.name
+    ):
+        return None
+    sizes = training_sizes(state, b, r)
+    if not sizes or sum(sizes) >= 2**31:
+        return None
+    # Przy częściowym uzupełnianiu widoczna cena jest proporcjonalna.
+    # Wykonanie wymaga pełnych oddziałów i dokładnych kosztów z katalogu.
+    partial = any(n != r.quantity for n in sizes)
+    if account.mode == "execute" and (partial or len(sizes) != b.slots or "_Ranged_" in b.name):
+        return None
+    cost = {
+        asset: sum((amount * n + r.quantity - 1) // r.quantity for n in sizes)
+        for asset, amount in r.cost.items()
+    }
+    key = (b.uid, r.name, b.level, sizes, state.resources["food"], state.resources["coins"])
+    return Offer(
+        operation="train",
+        target=UNITS[r.name],
+        recipe=r.name,
+        level=b.level,
+        uid=b.uid,
+        duration=r.duration,
+        workers=r.workers,
+        quantity=sum(sizes),
+        training_sizes=sizes,
+        limit=b.slots * r.quantity,
+        cost=cost,
+        premium=False,
+        purchase=False,
+        request_id=request_key("train", key, []),
+    )
+
+
 def offers(state, account, now):
     if (
         state.city != "City_Capital"
@@ -214,8 +389,10 @@ def offers(state, account, now):
         if b.upgrading:
             continue
         jobs = by_building[b.uid]
+        if not jobs and (training := training_offer(state, account, b)):
+            queues.append(training)
         for p in jobs:
-            target = RECIPES.get(p.recipe)
+            target = asset_for(b, p.recipe)
             if (
                 not target
                 or target not in state.resources
@@ -293,7 +470,7 @@ def evidence(raw, offer, state, ts, *, people=None):
     expected = set(offer.batch or [offer.uid])
     if voids != 1 or set(changes) != expected:
         raise ProtocolError("uncertain")
-    starting = offer.operation == "produce" and offer.workers > 0
+    starting = offer.operation in ("produce", "train") and offer.workers > 0
     if len(pushes) != int(starting):
         raise ProtocolError("uncertain")
     if starting:
@@ -329,10 +506,32 @@ def evidence(raw, offer, state, ts, *, people=None):
                 removed = {
                     p.serial
                     for p in previous.values()
-                    if p.ready and RECIPES.get(p.recipe) == offer.target
+                    if p.ready and asset_for(building, p.recipe) == offer.target
                 }
                 if not removed or set(after) != set(previous) - removed:
                     raise ProtocolError("uncertain")
+        elif offer.operation == "train":
+            ordered = sorted(entries, key=lambda p: p.number(6))
+            if (
+                previous
+                or 0 in after
+                or not starting
+                or row.number(11) != building.slots
+                or row.number(18) != building.level
+                or len(ordered) != len(offer.training_sizes)
+                or len(ordered) > building.slots
+                or any(
+                    p.number(6) != i
+                    or p.text(2) != offer.recipe
+                    or p.number(7)
+                    or p.number(10) != offer.training_sizes[i]
+                    or p.number(14) != offer.duration
+                    or (not i and bytes(p.one(3)) != ts)
+                    or (i and timestamp(p.one(3, default=b"")) is not None)
+                    for i, p in enumerate(ordered)
+                )
+            ):
+                raise ProtocolError("uncertain")
         else:
             added = set(after) - set(previous)
             if (
@@ -377,6 +576,9 @@ def evidence(raw, offer, state, ts, *, people=None):
             or updates[0][offer.target] <= state.resources[offer.target]
         ):
             raise ProtocolError("uncertain")
+    elif offer.operation == "train":
+        if updates != [{k: state.resources[k] - v for k, v in offer.cost.items()}]:
+            raise ProtocolError("uncertain")
     elif updates:
         raise ProtocolError("uncertain")
     return {
@@ -386,10 +588,10 @@ def evidence(raw, offer, state, ts, *, people=None):
         "assigned": offer.workers or (state.assignments or {}).get(offer.uid),
         "end": timestamp(ts, ceil=True) if starting else offer.expires_at,
         "starting": starting,
-        "queue_slots": building.slots if offer.operation == "produce" else None,
+        "queue_slots": building.slots if offer.operation in ("produce", "train") else None,
         "total_workers": state.total_workers if starting else None,
         "queue_order": [p.one(1, 0) for p in sorted(entries, key=lambda x: x.number(6))]
-        if offer.operation == "produce"
+        if offer.operation in ("produce", "train")
         else None,
     }
 
@@ -410,8 +612,9 @@ def verify(offer, proof, state):
         ):
             return None
     previous = proof["previous"]
+    cost = offer.cost if offer.operation == "train" else {}
     if state.resources.get("premium") != previous.get("premium") or any(
-        state.resources.get(k, -1) < v for k, v in previous.items()
+        state.resources.get(k, -1) < v - cost.get(k, 0) for k, v in previous.items()
     ):
         return None
     if offer.operation == "collect":
@@ -423,18 +626,27 @@ def verify(offer, proof, state):
             operation="collect", request_id=offer.request_id, outcome="confirmed", gained=gained
         )
     building = next(b for b in state.buildings if b.uid == offer.uid)
-    if (offer.level is not None and building.level != offer.level) or (
-        proof.get("queue_slots") is not None and building.slots != proof["queue_slots"]
+    if (
+        (offer.level is not None and building.level != offer.level)
+        or (proof.get("queue_slots") is not None and building.slots != proof["queue_slots"])
+        or not offer.recipe
+        or offer.recipe.partition("_")[2] != building.name
     ):
         return None
     if (state.assignments or {}).get(offer.uid) != proof["assigned"]:
         return None
     if proof.get("starting"):
+        ordered = sorted(jobs[offer.uid], key=lambda j: j.position)
         if (
             state.total_workers is None
             or state.total_workers != proof["total_workers"]
-            or len(jobs[offer.uid]) != 1
-            or jobs[offer.uid][0].start != proof["end"]
+            or len(ordered) != (len(offer.training_sizes) or 1)
+            or ordered[0].start != proof["end"]
+        ):
+            return None
+        if offer.operation == "train" and (
+            [j.quantity for j in ordered] != offer.training_sizes
+            or any(state.resources.get(k) != v for k, v in proof["balances"].items())
         ):
             return None
     if any(p.duration != offer.duration or p.recipe != offer.recipe for p in jobs[offer.uid]):
@@ -444,7 +656,7 @@ def verify(offer, proof, state):
             return None
     remaining = len(jobs[offer.uid]) if proof.get("starting") else len(jobs[offer.uid]) - 1
     return Receipt(
-        operation="produce",
+        operation=offer.operation,
         request_id=offer.request_id,
         outcome="confirmed",
         end=proof["end"] + remaining * offer.duration,

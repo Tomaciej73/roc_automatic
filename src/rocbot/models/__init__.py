@@ -10,6 +10,7 @@ type Moment = Annotated[int, Field(gt=0, lt=253402300800)]
 type Goods = dict[ID, Amount]
 type Action = Literal[
     "collect",
+    "collect_wonder",
     "collect_sale",
     "collect_units",
     "finish_upgrade",
@@ -28,6 +29,15 @@ type Action = Literal[
 
 class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class Recipe(Model):
+    name: ID
+    target: Literal["food", "units"]
+    duration: int = Field(gt=0, le=31536000)
+    workers: int = Field(gt=0, le=1000000)
+    quantity: int = Field(gt=0, le=2**31 - 1)
+    cost: Goods | None = None
 
 
 class Building(Model):
@@ -54,6 +64,8 @@ class Building(Model):
     upgrade_serial: Amount | None = None
     emission: Amount | None = None
     radius: Amount | None = None
+    recipes: list[Recipe] = []
+    recipe_issue: bool = False
 
 
 class Area(Model):
@@ -74,6 +86,7 @@ class Production(Model):
     position: Amount = 0
     ready: bool | None = None
     recipe: ID | None = None
+    quantity: Amount | None = None
 
 
 class Offer(Model):
@@ -91,6 +104,7 @@ class Offer(Model):
     batch: list[ID] = []
     recipe: ID | None = None
     output: Goods = {}
+    training_sizes: list[Amount] = []
     available_at: Moment | None = None
     expires_at: Moment | None = None
     technology: ID | None = None
@@ -130,6 +144,7 @@ class Snapshot(Model):
     worker_rows: Amount | None = None
     separate_workers: Amount | None = None
     incident_workers: Amount = 0
+    wonder_workers: Amount = 0
     worker_issue: ID | None = None
     worker_fields: list[Amount] = []
     push_rows: Amount | None = None
@@ -152,8 +167,11 @@ class Snapshot(Model):
     era: ID | None = None
     daily_index: Amount | None = None
     daily_time: Moment | None = None
+    daily_next: Moment | None = None
+    wonder: Production | None = None
     incidents: list[ID] | None = None
     squad_values: dict[ID, Amount] | None = None
+    squad_slots: dict[ID, dict[str, Amount]] = {}
     squad_marks: list[ID] = []
     dto_counts: dict[ID, Amount] = {}
     deadlines: list[Moment] = []
@@ -171,7 +189,10 @@ class Snapshot(Model):
             self.workers is None
             or not self.assignments.keys() <= by_id.keys()
             or self.total_workers
-            != self.workers + self.incident_workers + sum(self.assignments.values())
+            != self.workers
+            + self.incident_workers
+            + self.wonder_workers
+            + sum(self.assignments.values())
         ):
             raise Issue("niespójne przydziały pracowników")
         for p in self.production or []:
@@ -205,7 +226,15 @@ class Receipt(Model):
         if self.outcome == "confirmed":
             if (
                 self.operation
-                in ("collect", "collect_sale", "collect_units", "reward", "battle", "bonus")
+                in (
+                    "collect",
+                    "collect_sale",
+                    "collect_units",
+                    "collect_wonder",
+                    "reward",
+                    "battle",
+                    "bonus",
+                )
                 and self.gained is None
             ):
                 raise Issue("brak danych o uzyskanych zasobach")

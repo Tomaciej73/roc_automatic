@@ -1,5 +1,13 @@
 # Historia zmian
 
+## 0.6.0 – 2026-12-31
+
+- Odzyskiwanie sesji po rozpoznanym konflikcie, przywracanie starszych pauz w SQLite i oczekiwanie na dostępny termin logowania. Brak ponowienia wysłanych zapisów.
+- Warianty produkcji farm wprost z katalogu poziomu, ranking według czasu, wydajności i obsady. W diagnostyce widoczne plony, premia i zapotrzebowanie na pracowników.
+- Osobne liczenie obsady cudu świata i handlarzy, prognoza terminu nagrody dziennej, opcjonalny odbiór produkcji Stonehenge, odbiór bransolet i ulepszenia farmy.
+- Stan oddziałów w koszarach, obsługa odbioru uzupełnień i osobne zezwolenie na szkolenie pełnych oddziałów. Koszty wymagają danych z katalogu i limitów w ACC.ini. Uzupełnienia częściowe oraz łucznicy pozostają w symulacji.
+- Raport HAR łączy obie oferty ze sprzedażą i odróżnia liczebność oddziału od przyrostu po szkoleniu.
+
 ## 0.5.0 – 2026-12-30
 
 - Trzy niezależne, domyślnie wyłączone odbiory obejmują zapłatę za sprzedaż, wyszkoloną piechotę i kawalerię oraz ukończone ulepszenie koszar piechoty. Po odpowiedzi wymagane jest osobne potwierdzenie stanu. Testowano lokalnie na danych HAR i syntetycznych.

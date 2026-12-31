@@ -85,10 +85,25 @@ def describe(payload, zone):
     outcome = pl.RESULTS.get(result, result)
     reason = pl.reason(d["reason"]) if "reason" in d else ""
     elapsed = f" ({duration(d['ms'])})" if "ms" in d else ""
+    if (
+        result == "backoff"
+        and d.get("next_sync")
+        and d.get("reason") in {"session_taken", "session_expired", "login_window"}
+    ):
+        return f"{reason.capitalize()}. Kolejne logowanie o {short_time(d['next_sync'], zone)}"
     if op == "validate" and result in {"invalid_account", "invalid"}:
         return d["fields"]
     if op == "farm_plan":
         return f"Farma {d['farm']}: porównanie z ACC.ini, {d['minutes']} min ≈ {d['quantity']} szt. (szacunek)"
+    if op == "farm_variants":
+
+        def variant(r):
+            seconds = r["duration"]
+            period = f"{seconds // 60}m" if seconds % 60 == 0 else f"{seconds}s"
+            return f"{period} ≈ {r['quantity']} szt. ({r['workers']} os.)"
+
+        bonus = f"+{d['bonus']}%" if d["bonus"] is not None else "plon bazowy"
+        return f"Farma {d['farm']} · {bonus} · " + " / ".join(map(variant, d["variants"]))
     if op == "upgrade_timer":
         workers = value("workers", d["workers"], zone)
         return f"Ulepszenie {d['building']} p.{d['level_now']}, obsada {workers}, koniec {short_time(d['end'], zone)}"
@@ -103,12 +118,33 @@ def describe(payload, zone):
         )
         times = ", ".join(f"{n} s" if n else "?" for n in d["durations"])
         workers = value("workers", d["workers"], zone)
+        quantities = d.get("quantities") or []
+        details = (
+            f" · jednostki {' + '.join(map(str, quantities))}"
+            if quantities and all(quantities)
+            else ""
+        )
+        if not quantities and d.get("variants"):
+            option = d["variants"][0]
+            details = (
+                f" · do {option['quantity']} szt., {option['workers']} os., {option['duration']} s"
+            )
+            if d.get("training_sizes"):
+                details += " · brakuje " + " + ".join(map(str, d["training_sizes"]))
+            if not option.get("cost"):
+                details += " · brak potwierdzonego kosztu"
         return (
             f"Koszary {label} p.{d['level_now'] or '?'}: kolejka {d['jobs']}/{d['slots'] or '?'}, "
-            f"gotowe {d['ready_count']}, obsada {workers}" + (" · " + times if times else "")
+            f"gotowe {d['ready_count']}, obsada {workers}"
+            + (" · " + times if times else "")
+            + details
         )
     if op == "daily":
         index = d["daily_index"] if d["daily_index"] is not None else "?"
+        if d.get("daily_next"):
+            eta = datetime.fromtimestamp(d["daily_next"], zone).strftime("%d.%m %H:%M:%S")
+            status = "minęły 24 h" if d["due"] else "przewidywany termin"
+            return f"Bonus dzienny · indeks {index}, {status} {eta}, tylko odczyt"
         return f"Bonus dzienny: indeks {index}, dostępność odbioru niepotwierdzona"
     if op == "incidents" or (module == "IncidentManager" and result == "observed"):
         count = value("incident_count", d["incident_count"], zone)
@@ -131,7 +167,8 @@ def describe(payload, zone):
         return outcome.capitalize()
     if op == "roster":
         if result == "decoded":
-            return people(d["free"], d["assigned_count"])
+            extra = f", przy cudzie świata {d['wonder_workers']}" if d.get("wonder_workers") else ""
+            return people(d["free"], d["assigned_count"]) + extra
         return f"Pracownicy: brak danych ({reason})"
     if op == "queue" and result == "decoded":
         return queue(d, zone)
@@ -142,7 +179,7 @@ def describe(payload, zone):
         return f"Magazyn: żywność {food}, monety {coins}, klejnoty {gems} (salda: {d['inventory_count']})"
     if (
         module == "tasks"
-        and op in {"collect", "collect_sale", "collect_units"}
+        and op in {"collect", "collect_sale", "collect_units", "collect_wonder"}
         and result == "confirmed"
     ):
         return f"Zebrano: {value('gained', d['gained'], zone)}{elapsed}"
@@ -151,9 +188,12 @@ def describe(payload, zone):
         prefix = {"simulated": "Symulacja", "observed": "Obserwacja", "started": "Wysyłam"}[result]
         seconds = d["duration"]
         length = f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s"
-        return f"{prefix} · {label}, {length}, nowi pracownicy {d['workers']}"
+        estimate = f", p.{d['level_now']}, ~{d['quantity']} szt." if d.get("quantity") else ""
+        return f"{prefix} · {label}, {length}{estimate}, nowi pracownicy {d['workers']}"
     if op == "produce" and result == "confirmed" and d.get("end"):
         return f"Potwierdzono zlecenie, przewidywany koniec o {short_time(d['end'], zone)}"
+    if op == "train" and result in {"started", "simulated", "observed"} and d.get("quantity"):
+        return f"{outcome.capitalize()} · {d['target']} × {d['quantity']}, {d['workers']} os., {value('cost', d.get('cost', {}), zone)}"
     if op == "changes":
         parts = []
         if "worker_change" in d:

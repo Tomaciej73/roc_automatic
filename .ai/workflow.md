@@ -1,4 +1,12 @@
-# Praca nad RoCBot 0.5.0
+# Praca nad RoCBot 0.6.0
+
+## Sesje, katalog i odbiory — 2026-12-31
+
+- W MFBot/Common/Server.cs funkcja HandleBasicServerErrors czyści sesję i może ponowić komendę. RoCBot odczekuje wznowienie_sesji_po, respektuje godzinowy limit i pobiera świeży stan. Zamiary sprzed konfliktu rozlicza przez porównanie dowodu, bez powtarzania zapisu.
+- Sprawdzono migrację 0.5.0 → 0.6.0 na dwóch obrazach z wyłączoną siecią i tym samym testowym katalogiem SQLite. Odzyskano termin po konflikcie bez zmiany numeru wznowienia, limit logowań i jeden nierozliczony zamiar. Powtórny restart zachował termin.
+- Testy wykorzystują jawne pola z ograniczonego wyciągu z katalogu oraz odpowiedzi syntetyczne. Koszt w wyciągu 0.5.0 został ukryty. Porównanie dowodów szkolenia offline na dwóch HAR wykonano z kosztami wynikającymi z różnic sald, co nie stanowi niezależnego sprawdzenia ceny przed zleceniem.
+- Zweryfikowano offline odbiór ulepszenia i produkcji Stonehenge, dwa odbiory zapłaty i trzy kolejki koszar. Szczegóły w docs/contract.md. Przed włączeniem wykonania na VPS porównać prognozę kosztów i obsady z rzeczywistym stanem. Start pustych farm i koszar jest opcjonalny.
+- Przeszło 190 testów w Windows i 224 w obrazie verify, Ruff oraz testy scripts/release.sh. Prywatna konfiguracja przeszła kontrolę offline bez logowania. Nie wdrażano na VPS.
 
 ## Odbiory i analiza nagrania — 2026-12-30
 

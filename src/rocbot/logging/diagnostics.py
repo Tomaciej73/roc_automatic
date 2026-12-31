@@ -4,8 +4,8 @@ from collections import defaultdict
 from time import time
 
 from rocbot.logging import event
-from rocbot.policies import farm_yield, reserve_workers
-from rocbot.providers.production import farm_profiles, start_recipe
+from rocbot.policies import expected_yield, farm_yield, reserve_workers
+from rocbot.providers.production import farm_profiles, food_variants, start_recipe, training_sizes
 
 
 def empty_farm_details(account, state, building, templates):
@@ -13,7 +13,10 @@ def empty_farm_details(account, state, building, templates):
     if "ProductionManager" not in account.modules:
         return {}
     recipe = start_recipe(building)
-    if not recipe or state.city != "City_Capital":
+    options = food_variants(building)
+    if building.recipe_issue:
+        return dict(reason="farm_parameters_unknown")
+    if (not recipe and not options) or state.city != "City_Capital":
         return dict(reason="farm_unsupported")
     if not account.empty_farms:
         return dict(reason="farm_disabled")
@@ -23,10 +26,18 @@ def empty_farm_details(account, state, building, templates):
         return dict(reason="food_disabled")
     if state.workers is None or state.assignments is None:
         return dict(reason="unknown_workers")
-    template = templates.get((building.name, building.level))
-    if not template or template[0] != recipe:
-        return dict(reason="farm_parameters_unknown")
-    _, duration, required = template
+    if options:
+        allowed = {m * 60 for m in account.production_minutes}
+        valid = [r for r in options if not allowed or r.duration in allowed]
+        if not valid:
+            return dict(reason="farm_duration", duration=options[0].duration)
+        required = min(r.workers for r in valid)
+        duration = valid[0].duration
+    else:
+        template = templates.get((building.name, building.level))
+        if not template or template[0] != recipe:
+            return dict(reason="farm_parameters_unknown")
+        _, duration, required = template
     if account.production_minutes and duration not in {m * 60 for m in account.production_minutes}:
         return dict(reason="farm_duration", duration=duration)
     if state.assignments.get(building.uid):
@@ -116,6 +127,8 @@ def snapshot_events(account, state, previous=None):
             **counts,
             free=state.workers,
             assigned_count=assigned,
+            wonder_workers=state.wonder_workers,
+            incident_workers=state.incident_workers,
             total=state.total_workers,
         )
     event(
@@ -139,6 +152,8 @@ def snapshot_events(account, state, previous=None):
             level="DEBUG",
             daily_index=state.daily_index,
             daily_time=state.daily_time,
+            daily_next=state.daily_next,
+            due=bool(state.daily_next and time() >= state.daily_next),
         )
     if "IncidentManager" in account.modules:
         event(
@@ -200,6 +215,12 @@ def snapshot_events(account, state, previous=None):
             ready_count=sum(j.ready is True for j in jobs),
             durations=[j.duration for j in jobs],
             recipes=[j.recipe for j in jobs],
+            quantities=[j.quantity for j in jobs],
+            squads=state.squad_slots.get(b.uid),
+            variants=[r.model_dump() for r in b.recipes],
+            training_sizes=training_sizes(state, b, b.recipes[0])
+            if not jobs and len(b.recipes) == 1
+            else [],
         )
     _, templates = farm_profiles(state, by_uid, time())
     farms = sorted((b for b in state.buildings if "_Farm_" in b.name), key=lambda b: (b.y, b.x))
@@ -224,11 +245,32 @@ def snapshot_events(account, state, previous=None):
             waiting=sum(not j.start and not j.ready for j in jobs),
             durations=[j.duration for j in jobs],
             recipes=[j.recipe for j in jobs],
-            yields=[farm_yield(account, b, j.duration) for j in jobs],
+            yields=[farm_yield(account, b, j.duration, j.recipe) for j in jobs],
             end=min((j.end for j in running if j.end), default=None),
             **(empty_farm_details(account, state, b, templates) if not jobs else {}),
         )
-        if not jobs and "ProductionManager" in account.modules:
+        if variants_live := food_variants(b):
+            event(
+                account,
+                "validation",
+                "farm_variants",
+                "decoded",
+                level="DEBUG",
+                farm=number,
+                level_now=b.level,
+                bonus=b.bonus,
+                variants=[
+                    dict(
+                        recipe=r.name,
+                        duration=r.duration,
+                        workers=r.workers,
+                        base=r.quantity,
+                        quantity=expected_yield(b, r.quantity),
+                    )
+                    for r in variants_live
+                ],
+            )
+        elif not jobs and not b.recipe_issue and "ProductionManager" in account.modules:
             variants = account.farm_yields.get(b.level, {}) if kind == "wiejskie" else {}
             allowed = account.production_minutes or sorted(variants, key=lambda t: -variants[t] / t)
             choices = [t for t in allowed if variants.get(t)]

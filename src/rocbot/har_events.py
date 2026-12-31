@@ -10,10 +10,13 @@ BATTLE = ("battle/start", "battle/complete-wave", "battle/validate", "battle/fin
 BARRACKS = {
     "Unit_BronzeAge_Player_Swordsmen": "piechota_brąz",
     "Unit_BronzeAge_Player_CavalrySpearmen": "kawaleria_brąz",
+    "Unit_BronzeAge_Player_Archers": "łucznicy_brąz",
     "Unit_MinoanEra_Player_CopisWarriors": "piechota_minojska",
 }
 TRACKED = {
     "trading/slots",
+    "trading/create-offer",
+    "wonder/finish-upgrade",
     "trading/collect-accepted-offer",
     "trading/global-offers",
     "trading/accept-offer",
@@ -58,6 +61,7 @@ class Observations:
         self.incidents = {}
         self.battle = None
         self.finished = {}
+        self.created = {}
 
     def incident(self, path, req, rows, delta):
         if path == "incident/spawn" or path == "incident/seen":
@@ -104,17 +108,40 @@ class Observations:
             except ProtocolError:
                 return
             self.report["ostatnie_wolne_miejsca"] = len(self.book.free)
+        elif path == "trading/create-offer" and self.book:
+            slot = Fields(req.one(1))
+            position = slot.number(1)
+            offer = Fields(slot.one(2))
+            asset = Fields(offer.one(2))
+            ref = bytes(offer.one(1))
+            item, quantity = asset.text(1), asset.number(2)
+            if (
+                position in self.book.free
+                and offer.number(4) == 1
+                and ref == rows["TradeOfferCreatedDTO"].one(1)
+                and quantity
+                and delta == {item: -quantity}
+                and ref not in self.created
+            ):
+                self.book.free.remove(position)
+                self.created[ref] = (item, quantity, position)
+                self.report["wystawiono_ofert"] += 1
+                if item == "iron_pendant":
+                    self.report["wystawiono_iron_pendant"] += quantity
         elif path == "trading/collect-accepted-offer" and self.book:
             ref = bytes(req.one(2))
             if ref != rows["TradeOfferCollectedDTO"].one(1):
                 return
-            for sale in self.book.sales.values():
+            for key, sale in list(self.book.sales.items()):
                 if sale.ref == ref and delta.get("trade_tokens", 0) > 0:
                     self.report["sprzedaże_odebrane"] += 1
                     self.report["sprzedaż_żetony"] += delta["trade_tokens"]
                     if sale.item == "iron_pendant":
                         self.report["sprzedano_iron_pendant"] += sale.quantity
-                    self.book = None
+                    if self.created.pop(ref, None) == (sale.item, sale.quantity, sale.position):
+                        self.report["sprzedaże_od_wystawienia_do_zapłaty"] += 1
+                    del self.book.sales[key]
+                    self.book.free.add(sale.position)
                     break
         elif path == "trading/global-offers":
             self.global_offers = {}
@@ -145,6 +172,7 @@ class Observations:
                 "CityIncidentsDTO",
                 "RewardsReceivedResponse",
                 "TradeOfferCollectedDTO",
+                "TradeOfferCreatedDTO",
                 "TradeOfferAcceptedDTO",
                 "GlobalTradeOffersDTO",
                 "BuildingDTO",
@@ -164,6 +192,9 @@ class Observations:
             self.incident(path, req, rows, delta)
         elif path.startswith("trading/"):
             self.trading(path, req, rows, delta, response)
+        elif path == "wonder/finish-upgrade" and kinds["ReworkedWonderDTO"] == 1:
+            if Fields(dict(parts)["ReworkedWonderDTO"]).one(1) == req.one(1):
+                self.report["odebrane_ulepszenia_cudu"] += 1
         elif path in BATTLE:
             key = bytes(req.one(1 if path == "battle/validate" else 2))
             step = BATTLE.index(path)
@@ -175,6 +206,18 @@ class Observations:
                     self.report["bitwy_bez_potwierdzonego_wyniku"] += 1
         elif path == "production/collect-any-production" and 4 in req.items:
             asset = req.text(4)
+            if kinds["ReworkedWonderDTO"] == 1 and asset == "research_points":
+                wonder = Fields(dict(parts)["ReworkedWonderDTO"])
+                kind, raw = wire.unpack(req.one(1))
+                job = Fields(wonder.one(6))
+                if (
+                    kind == "WonderProductionLocationDTO"
+                    and Fields(raw).one(1) == wonder.one(1)
+                    and job.one(3) == req.one(2)
+                    and not job.number(7)
+                    and delta.get(asset, 0) > 0
+                ):
+                    self.report["cud_punkty_badań"] += delta[asset]
             if (
                 asset in {"coins", "food", "bronze_bracelet", "iron_pendant"}
                 and delta.get(asset, 0) > 0
@@ -197,7 +240,7 @@ class Observations:
             elif path == "production/collect-any-production" and 4 not in req.items:
                 if req.one(1) != production.location(uid):
                     return
-                amounts, marks = collections.unit_rewards(response, uid)
+                amounts, marks = collections.unit_rewards(response, uid, state.squad_slots.get(uid))
                 if len(before) - len(after) == len(marks):
                     self.report["odbiory_wojska"] += 1
                     for typ, count in amounts.items():
@@ -224,6 +267,8 @@ class Observations:
                 self.report[key + "_zlecenia"] += len(after)
                 self.report[key + "_czas_s"] = after[0].number(14)
                 self.report[key + "_obsada"] = len(people)
+                if all(j.number(10) for j in after):
+                    self.report[key + "_jednostki"] += sum(j.number(10) for j in after)
                 for asset in ("food", "coins"):
                     if delta.get(asset, 0) < 0:
                         self.report[key + "_koszt_" + asset] -= delta[asset]
