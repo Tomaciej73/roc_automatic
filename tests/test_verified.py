@@ -238,7 +238,7 @@ async def test_lost_reply_is_settled_by_state_and_never_resent(live, store, answ
     # Do upływu czasu na odpowiedź są tylko odczyty. Czekanie nie jest awarią.
     pass_time(store, 250)
     for _ in range(2):
-        assert await runner.cycle() <= time.time() + 300
+        assert 40 < await runner.cycle() - time.time() <= 51
         assert store.unsettled(runner.key) and store.failures(runner.key) == 0
     pass_time(store, 60)
     assert await runner.cycle() and not store.unsettled(runner.key)

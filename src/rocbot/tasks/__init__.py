@@ -346,6 +346,11 @@ def report_worker_skips(a, state, groups):
     groups.clear()
 
 
+def reply_deadline(a, key, store, offer):
+    """Do kiedy może przyjść odpowiedź. Zamiar powstaje przed przerwą między żądaniami."""
+    return store.sent(key, offer) + a.min_interval + REPLY_LIMIT
+
+
 def verdict(a, key, provider, store, offer, state):
     """Rozlicz zapis bez potwierdzenia według stanu odczytanego po czasie na odpowiedź.
 
@@ -353,8 +358,7 @@ def verdict(a, key, provider, store, offer, state):
     że jest za wcześnie albo z odczytu nie da się tego ustalić.
     """
     if (
-        # Zamiar powstaje przed przerwą między żądaniami, więc wysłanie mogło nastąpić później.
-        time() < store.sent(key, offer) + a.min_interval + REPLY_LIMIT
+        time() < reply_deadline(a, key, store, offer)
         or offer.operation not in provider.capabilities
         or state.production is None
         or not state.resources
@@ -395,8 +399,9 @@ async def run_modules(a, key, provider, state, store):
             if raw is None:
                 # Udany odczyt z nierozliczonym zapisem nie jest błędem logowania.
                 # Blokada zapisów pozostaje, następna próba wykonuje tylko odczyt.
+                # Gdy czas na odpowiedź minął, wystarcza zwykły rytm odczytów.
                 event(a, "tasks", offer.operation, "unconfirmed", level="WARNING", **details)
-                return [time() + min(a.sync_interval, REPLY_LIMIT)]
+                return [reply_deadline(a, key, store, offer)]
         ends.append(settle(a, key, store, offer, raw, started, **details))
         if offer.operation == "collect_units" and proof and proof.get("unit_check"):
             return [time() + a.min_interval]

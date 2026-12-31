@@ -251,8 +251,12 @@ async def test_incomplete_read_does_not_settle_write(account, provider, store, d
     elif missing:
         data[missing] = None
     for _ in range(account.login_limit + 1):
-        assert await runner.cycle() and not store.failures(runner.key)
+        due = await runner.cycle()
+        assert due and not store.failures(runner.key)
         assert bool(store.unsettled(runner.key)) is bool(missing)
+        if missing:
+            # Częstsze odczyty niczego już nie wyjaśnią.
+            assert due > time.time() + account.sync_interval - 60
     assert len(provider.executed) == 1
 
 
