@@ -16,10 +16,11 @@ from rocbot.protocol.names import (
     CityDTO,
     GameDesignRequest,
     GetSlotsRequest,
+    SoftErrorType,
     WrappedResponse,
 )
 from rocbot.providers import Pending, collections, production, wire
-from rocbot.validation import Pause, ProtocolError, SessionExpired, Temporary
+from rocbot.validation import Declined, Pause, ProtocolError, SessionExpired, Temporary
 
 PORTAL = "https://eu-play.riseofcultures.com"
 GAME = "https://eu0.riseofcultures.com"
@@ -30,7 +31,10 @@ OPERATIONS = {
     "train": ("ArmyManager", production.PATHS["produce"]),
     **collections.OPERATIONS,
 }
-READS = frozenset({"startup", "city", "gamedesign", "trading/slots"})
+# Bez katalogu i listy ofert konto pracuje dalej, dlatego odmowa tych odczytów go nie zatrzymuje.
+OPTIONAL = frozenset({"gamedesign", "trading/slots"})
+READS = OPTIONAL | {"startup", "city"}
+CALLS = READS | OPERATIONS.keys()
 # Metadane z client.py. Dodatkowa weryfikacja przerywa logowanie.
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -122,19 +126,20 @@ class ReadOnly:
                 if status == 429 or (status >= 500 and "retry-after" in r.headers):
                     retry = r.headers.get("retry-after", "")
                     if retry.isdigit() and len(retry) < 9:
-                        raise Temporary(int(retry))
+                        raise Temporary(int(retry), refused=status == 429)
                     try:
                         delay = parsedate_to_datetime(retry).timestamp() - time.time()
                     except ValueError, OverflowError, TypeError:
                         delay = 0
-                    raise Temporary(max(0, delay)) from None
-                if status >= 500:
+                    raise Temporary(max(0, delay), refused=status == 429) from None
+                if status == 408 or status >= 500:
                     raise Temporary()
-                if status == 401 and label in READS:
+                # Klient gry po 417 pokazuje to samo okno co po odmowie REQUEST_SESSION_EXPIRED.
+                if status in (401, 417) and label in CALLS:
                     raise SessionExpired("session_expired")
                 if status in (301, 302, 303, 307, 308) and label == "page":
                     return httpx.Response(status, headers=r.headers)
-                if status != 200 and not (status == 202 and label in READS):
+                if status != 200 and not (status == 202 and label in CALLS):
                     raise Pause(f"{label}_http_{status}")
                 data = bytearray()
                 async for chunk in r.aiter_bytes(chunk_size=65536):
@@ -145,6 +150,8 @@ class ReadOnly:
                     label not in READS or data.lstrip().startswith(b"<")
                 ):
                     raise Pause("challenge")
+                if status == 202:
+                    self._refused(label, data)
                 return httpx.Response(status, content=bytes(data))
         except httpx.TransportError as exc:
             event(
@@ -160,6 +167,31 @@ class ReadOnly:
             raise Temporary() from exc
         finally:
             self.previous = time.monotonic()
+
+    def _refused(self, label, raw):
+        """HTTP 202 to odmowa gry. Bez wyjątku wraca tylko zlecenie oparte na starym stanie."""
+        code = wire.Fields(raw).number(WrappedResponse.ERROR_TYPE)
+        # Do dziennika trafia nazwa ze schematu. Tekstów z serwera nie zapisujemy.
+        name = SoftErrorType(code).name if code in SoftErrorType else code
+        reason = f"declined_{name}"
+        event(self.account, "http", label, "declined", level="WARNING", reason=reason)
+        if code == SoftErrorType.REQUEST_SESSION_EXPIRED:
+            raise SessionExpired("session_taken")
+        if code == SoftErrorType.REQUEST_CLIENT_OUT_OF_DATE:
+            raise SessionExpired("new_version")
+        busy = code == SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT
+        if label in READS:
+            # Pominięty kod to NONE. Podobnie jak błąd nieokreślony nie mówi, że odczyt jest zabroniony.
+            passing = busy or code in (SoftErrorType.NONE, SoftErrorType.GENERAL_UNKNOWN)
+            if passing and label not in OPTIONAL:
+                raise Temporary()
+            raise Pause("read_declined")
+        if busy:
+            raise Temporary(refused=True)
+        if not code:
+            raise Pause(f"{label}_http_202")
+        if code != SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT:
+            raise Declined(reason)
 
     async def _login(self):
         await self._request("landing", "GET", PORTAL + "/")
@@ -289,11 +321,6 @@ class ReadOnly:
                     content=body,
                     limit=(48 if operation == "gamedesign" else 12) << 20,
                 )
-        if response.status_code == 202:
-            code = wire.Fields(response.content).one(WrappedResponse.ERROR_TYPE, 0)
-            if code == 555876709:
-                raise SessionExpired("session_taken")
-            raise Pause("read_declined")
         return response.content
 
     @property
@@ -536,6 +563,7 @@ class Verified(ReadOnly):
         ):
             raise Pause("NOT_SUPPORTED")
         self.current = None
+        rejected = dict(request_id=offer.request_id, operation=offer.operation, outcome="rejected")
         delay = self.account.min_interval - (time.monotonic() - self.previous)
         if delay > 0:
             await asyncio.sleep(delay)
@@ -551,7 +579,7 @@ class Verified(ReadOnly):
             or offer not in fresh
             or refusal(self.account, state, offer, now)
         ):
-            return dict(request_id=offer.request_id, operation=offer.operation, outcome="rejected")
+            return rejected
         if offer.operation == "train":
             selected_at = [production.stamp() for _ in offer.training_sizes]
         else:
@@ -559,15 +587,21 @@ class Verified(ReadOnly):
         ts = production.stamp()
         headers = self._headers()
         headers["x-request-id"] = str(uuid.uuid4())
-        reply = await self._request(
-            offer.operation,
-            "POST",
-            self.server + "/game/" + OPERATIONS[offer.operation][1],
-            headers=headers,
-            content=collections.body(offer, ts, self.book)
-            if extra
-            else production.body(offer, self.people, ts, selected_at=selected_at),
-        )
+        try:
+            reply = await self._request(
+                offer.operation,
+                "POST",
+                self.server + "/game/" + OPERATIONS[offer.operation][1],
+                headers=headers,
+                content=collections.body(offer, ts, self.book)
+                if extra
+                else production.body(offer, self.people, ts, selected_at=selected_at),
+            )
+        except SessionExpired:
+            self._reset()
+            raise
+        if reply.status_code == 202:
+            return rejected
         if extra:
             try:
                 proof = collections.evidence(

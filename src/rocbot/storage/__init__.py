@@ -359,6 +359,17 @@ class Store:
                 raise RuntimeError("brak oczekującej operacji")
             self._history(key, offer.operation, "awaiting_sync", offer.request_id)
 
+    def release(self, key, offer):
+        """Serwer nie wykonał zlecenia, więc po nowym odczycie wolno je zaplanować ponownie."""
+        with self.db:
+            changed = self.db.execute(
+                "DELETE FROM intents WHERE account=? AND request=? AND result IS NULL AND proof IS NULL",
+                (key, offer.request_id),
+            ).rowcount
+            if changed != 1:
+                raise RuntimeError("brak oczekującej operacji")
+            self._history(key, offer.operation, "released", offer.request_id)
+
     def proof(self, key, offer):
         raw = self.db.execute(
             "SELECT proof FROM intents WHERE account=? AND request=?", (key, offer.request_id)

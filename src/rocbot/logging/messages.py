@@ -104,7 +104,7 @@ def describe(payload, zone):
     if (
         result == "backoff"
         and d.get("next_sync")
-        and d.get("reason") in {"session_taken", "session_expired", "login_window"}
+        and d.get("reason") in {"session_taken", "session_expired", "new_version", "login_window"}
     ):
         return f"{reason.capitalize()}. Kolejne logowanie o {short_time(d['next_sync'], zone)}"
     if op == "validate" and result in {"invalid_account", "invalid"}:
@@ -173,6 +173,8 @@ def describe(payload, zone):
         if result == "response":
             method = d.get("method", "")
             return f"{method} {op} → {d['status']}{elapsed}".strip()
+        if result == "declined":
+            return f"{action.capitalize()}: {reason}"
         if result == "rate_limit":
             return f"{op}: następne żądanie za {d['wait_s']:g} s".replace(".", ",")
     if op == "credentials_or_provider":

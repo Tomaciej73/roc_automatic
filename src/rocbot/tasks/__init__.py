@@ -9,7 +9,7 @@ from rocbot.logging import event
 from rocbot.policies import expected_yield, priority_rank, protected, refusal, reserve_workers
 from rocbot.providers import Pending
 from rocbot.tasks.layout import footprint, improvement
-from rocbot.validation import Temporary, receipt
+from rocbot.validation import Declined, SessionExpired, Temporary, receipt
 
 
 class Manager:
@@ -496,9 +496,20 @@ async def run_modules(a, key, provider, state, store):
                 selection=manager.priority or "eligible",
             )
             # Po awarii, przekroczeniu limitu czasu lub błędnym potwierdzeniu zapis czeka na uzgodnienie.
+            # Jawna odmowa serwera oznacza, że zlecenie nie weszło, i nie wymaga uzgodnienia.
             try:
                 raw = await provider.execute(o)
+            except SessionExpired:
+                store.release(key, o)
+                raise
+            except Declined:
+                refused = dict(request_id=o.request_id, operation=o.operation, outcome="rejected")
+                settle(a, key, store, o, refused, started, buildings.get(o.uid), state.workers)
+                raise
             except (TimeoutError, Temporary) as exc:
+                if getattr(exc, "refused", False):
+                    store.release(key, o)
+                    raise
                 event(
                     a,
                     name,

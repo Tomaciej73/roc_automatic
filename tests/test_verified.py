@@ -8,8 +8,10 @@ import pytest
 from pydantic import SecretStr
 from test_eu import design, portal, wrap
 
+from rocbot import pl
 from rocbot.accounts import Runner
 from rocbot.models import Snapshot
+from rocbot.protocol.names import SoftErrorType
 from rocbot.providers.eu import GAME, ReadOnly, Verified, create_provider
 from rocbot.providers.production import VERSION, body, evidence, prepare, verify
 from rocbot.providers.wire import Fields, inventory, startup
@@ -202,14 +204,25 @@ async def test_write_lost_never_retried(live, store):
     await provider.close()
 
 
-@pytest.mark.parametrize("status,reason", [(401, "session_expired"), (202, "session_taken")])
-async def test_relogin_or_conflict(live, store, status, reason):
+EXPIRED = SoftErrorType.REQUEST_SESSION_EXPIRED
+
+
+@pytest.mark.parametrize(
+    "status,code,reason",
+    [
+        (401, 0, "session_expired"),
+        (417, 0, "session_expired"),
+        (202, EXPIRED, "session_taken"),
+        (202, SoftErrorType.REQUEST_CLIENT_OUT_OF_DATE, "new_version"),
+    ],
+)
+async def test_relogin_or_conflict(live, store, status, code, reason):
     counter = []
 
     def handler(req):
         counter.append(1)
         if len(counter) == 1:
-            return httpx.Response(status, content=f(5, 555876709))
+            return httpx.Response(status, content=f(5, code))
         return httpx.Response(200, content=packet(5000, ()))
 
     provider = client(live, handler, ReadOnly)
@@ -218,9 +231,131 @@ async def test_relogin_or_conflict(live, store, status, reason):
     assert provider.needs_login
     assert due >= time.time() + live.renewal_delay - 2
     assert store.failures(runner.key) == 0
+    assert store.db.execute("SELECT reason FROM accounts").fetchone()[0] == reason
     assert store.restore(live)[0] == pytest.approx(due, abs=0.1)
     assert await runner.cycle() and not provider.needs_login
     assert store.stored(runner.key).workers == 1
+    await provider.close()
+
+
+def refusing(live, answer):
+    """Pierwszy zapis dostaje odmowę. Następny odbiera żywność i zmienia stan miasta."""
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            state = packet(now, (2, 3), 12) if len(writes) > 1 else packet(now)
+            return httpx.Response(200, content=state)
+        writes.append(req.headers["x-request-id"])
+        if len(writes) == 1:
+            return answer
+        return httpx.Response(200, content=response(now, (2, 3), 12))
+
+    return a, client(a, handler), writes
+
+
+@pytest.mark.parametrize(
+    "answer,reason",
+    [
+        (httpx.Response(401), "session_expired"),
+        (httpx.Response(417), "session_expired"),
+        (httpx.Response(202, content=f(5, EXPIRED)), "session_taken"),
+        (httpx.Response(202, content=f(5, SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT)), "temporary"),
+        (httpx.Response(429), "temporary"),
+    ],
+)
+async def test_refused_write_is_planned_again(live, store, answer, reason):
+    a, provider, writes = refusing(live, answer)
+    runner = Runner(a, provider, store)
+    lost = reason != "temporary"
+    due = await runner.cycle()
+    assert due >= time.time() + (a.renewal_delay if lost else 59) - 2
+    assert store.db.execute("SELECT reason FROM accounts").fetchone()[0] == reason
+    assert provider.needs_login is lost and not store.unsettled(runner.key)
+    # Po nowym odczycie to samo zlecenie wychodzi raz jeszcze i zostaje rozliczone raz.
+    assert await runner.cycle() and await runner.cycle()
+    assert len(set(writes)) == 2 and store.stats(runner.key) == {"food": 10}
+    assert not store.unsettled(runner.key)
+    await provider.close()
+
+
+async def test_outdated_order_is_dropped(live, store):
+    full = f(5, SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT)
+    a, provider, writes = refusing(live, httpx.Response(202, content=full))
+    runner = Runner(a, provider, store)
+    # Przy niezmienionym stanie odrzucone zlecenie nie jest wysyłane drugi raz.
+    assert await runner.cycle() and await runner.cycle()
+    assert len(writes) == 1 and not store.unsettled(runner.key)
+    assert store.db.execute("SELECT reason FROM errors").fetchall()[0][0] == "collect_rejected"
+    assert store.failures(runner.key) == 0 and not provider.needs_login
+    await provider.close()
+
+
+@pytest.mark.parametrize(
+    "raw,reason,unsettled",
+    [
+        (f(5, SoftErrorType.GENERAL_UNKNOWN), "declined_GENERAL_UNKNOWN", 0),
+        (f(5, 123), "declined_123", 0),
+        # Bez kodu odmowy nie wiadomo, czy serwer wykonał zlecenie.
+        (b"", "collect_http_202", 1),
+    ],
+)
+async def test_unexplained_refusal_stops_account(live, store, raw, reason, unsettled):
+    a, provider, writes = refusing(live, httpx.Response(202, content=raw))
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() is None
+    assert store.restore(a) == (None, reason) and pl.reason(reason) != "nieznana przyczyna"
+    assert len(store.unsettled(runner.key)) == unsettled and len(writes) == 1
+    await provider.close()
+
+
+@pytest.mark.parametrize("code", [0, SoftErrorType.GENERAL_UNKNOWN, 1890651362, 123])
+async def test_refused_catalog_and_market_do_not_stop_account(live, store, code):
+    a = live.model_copy(update={"modules": ("CityOptimizer", "TradeManager")})
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.path)
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(5000, ()))
+        return httpx.Response(202, content=f(5, code))
+
+    provider = client(a, handler)
+    assert await Runner(a, provider, store).cycle()
+    assert seen == ["/game/startup", "/game/gamedesign", "/game/trading/slots"]
+    assert store.failures(store.key_for(a)) == 0 and not provider.needs_login
+    assert provider.design is None and provider.book is None
+    await provider.close()
+
+
+async def test_new_game_version_requires_update_before_writes(live, store):
+    versions = [VERSION, "9.9.9"]
+    paths = []
+
+    def handler(req):
+        paths.append(req.url.path)
+        if req.url.path == "/game/startup":
+            if paths.count("/game/startup") == 2:
+                code = SoftErrorType.REQUEST_CLIENT_OUT_OF_DATE
+                return httpx.Response(202, content=f(5, code))
+            return httpx.Response(200, content=packet(5000, ()))
+        raise AssertionError(req.url.path)
+
+    provider = client(live, handler)
+    login = provider._login
+
+    async def updated():
+        await login()
+        provider.version = versions.pop(0)
+
+    provider._login = updated
+    runner = Runner(live, provider, store)
+    assert await runner.cycle() and await runner.cycle()
+    assert provider.needs_login
+    assert await runner.cycle() is None
+    assert store.restore(live) == (None, "version") and not versions
     await provider.close()
 
 
@@ -228,7 +363,7 @@ async def test_conflict_after_migration_respects_hourly_login_limit(live, store,
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now)
     a = live.model_copy(update={"login_limit": 1, "renewal_delay": 60})
-    provider = client(a, lambda req: httpx.Response(202, content=f(5, 555876709)), ReadOnly)
+    provider = client(a, lambda req: httpx.Response(202, content=f(5, EXPIRED)), ReadOnly)
     runner = Runner(a, provider, store)
     key = runner.key
     store.finish(key, None, "session_taken")
@@ -247,7 +382,7 @@ async def test_conflict_after_migration_respects_hourly_login_limit(live, store,
 
 async def test_conflict_can_still_require_manual_resume(live, store):
     a = live.model_copy(update={"renewal_delay": 0})
-    provider = client(a, lambda req: httpx.Response(202, content=f(5, 555876709)), ReadOnly)
+    provider = client(a, lambda req: httpx.Response(202, content=f(5, EXPIRED)), ReadOnly)
     assert await Runner(a, provider, store).cycle() is None
     assert store.restore(a) == (None, "session_taken")
     await provider.close()

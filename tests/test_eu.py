@@ -5,6 +5,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from rocbot.protocol.names import SoftErrorType
 from rocbot.providers.eu import GAME, PORTAL, ReadOnly, checked_url
 from rocbot.providers.wire import Fields, city_state, decode, definitions, field, messages
 from rocbot.validation import Pause, ProtocolError, SessionExpired, Temporary, snapshot
@@ -134,8 +135,15 @@ async def test_readonly(account):
     ("status", "raw", "exception"),
     [
         (401, b"", SessionExpired),
-        (202, field(5, 555876709), SessionExpired),
+        (417, b"", SessionExpired),
+        (202, field(5, SoftErrorType.REQUEST_SESSION_EXPIRED), SessionExpired),
+        (202, field(5, SoftErrorType.REQUEST_CLIENT_OUT_OF_DATE), SessionExpired),
+        (202, field(5, SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT), Temporary),
+        (202, field(5, SoftErrorType.GENERAL_UNKNOWN), Temporary),
+        (202, b"", Temporary),
+        (202, field(5, SoftErrorType.FEATURE_FLAG_FEATURE_DISABLED), Pause),
         (403, b"", Pause),
+        (408, b"", Temporary),
         (429, b"", Temporary),
         (503, b"", Temporary),
         (200, b"<html>captcha", Pause),
@@ -149,8 +157,10 @@ async def test_status(account, status, raw, exception):
         return portal(req)
 
     client = ReadOnly(account, SecretStr("test-pass"), httpx.MockTransport(handler))
-    with pytest.raises(exception):
+    with pytest.raises(exception) as caught:
         await client.sync()
+    # SessionExpired i ProtocolError dziedziczą po Pause, więc porównujemy dokładny typ.
+    assert caught.type is exception
     await client.close()
 
 

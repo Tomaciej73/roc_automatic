@@ -306,6 +306,7 @@ RESULTS = {
     "skipped": "pominięto",
     "confirmed": "potwierdzono wykonanie",
     "rejected": "odrzucono",
+    "declined": "odmowa serwera",
     "expired": "kod wygasł",
     "already_used": "kod już wykorzystano",
     "NOT_SUPPORTED": "funkcja nieobsługiwana",
@@ -336,8 +337,10 @@ REASONS = {
     "expired_offer": "oferta poza terminem",
     "blocked": "serwer zablokował dostęp",
     "challenge": "serwer wymaga dodatkowej weryfikacji lub CAPTCHA",
-    "session_expired": "sesja wygasła",
-    "session_taken": "sesja jest używana w innym miejscu",
+    # Gra nie rozróżnia wygaśnięcia sesji i logowania na innym urządzeniu.
+    "session_expired": "sesja wygasła lub konto otwarto na innym urządzeniu",
+    "session_taken": "sesja wygasła lub konto otwarto na innym urządzeniu",
+    "new_version": "gra ma nową wersję, potrzebne ponowne logowanie",
     "read_declined": "serwer odmówił odczytu",
     "world_mismatch": "świat gry jest inny niż w konfiguracji",
     "city_mismatch": "miasto jest inne niż w konfiguracji",
@@ -395,11 +398,24 @@ REASONS = {
     "NOT_SUPPORTED": "dostawca nie obsługuje tej operacji",
 }
 
+DECLINED = {
+    "NONE": "nie podał przyczyny",
+    "PRODUCTION_NO_FREE_PRODUCTION_SLOT": "brak wolnego miejsca w kolejce",
+    "REQUEST_CONCURRENCY_TIMEOUT": "serwer obsługiwał inne żądanie tego konta",
+    "REQUEST_SESSION_EXPIRED": "sesja jest już nieważna",
+    "REQUEST_CLIENT_OUT_OF_DATE": "gra ma nową wersję",
+    "REQUEST_INVALID_REQUEST_SIGNATURE": "nieprawidłowy podpis żądania",
+    "RESOURCE_PREMIUM_SPEND_MISMATCH": "niezgodna kwota klejnotów",
+    "FEATURE_FLAG_FEATURE_DISABLED": "funkcja wyłączona przez wydawcę",
+    "GENERAL_UNKNOWN": "nieokreślony błąd",
+}
+
 ERRORS = {
     "Issue": "błąd konfiguracji lub danych",
     "Pause": "wstrzymano pracę konta",
     "Temporary": "błąd przejściowy",
     "SessionExpired": "utracono sesję",
+    "Declined": "odmowa serwera",
     "ProtocolError": "błąd protokołu",
     "ValidationError": "błąd weryfikacji danych",
     "Error": "nieprawidłowa struktura pliku INI",
@@ -444,7 +460,9 @@ def reason(code):
             "nieprawidłowe kodowanie" if match[1] == "wire" else "nieprawidłowa liczba wystąpień"
         )
         return f"{label} pola {match[2]} w protobuf"
-    if match := re.fullmatch(r"([a-z]+)_http_(\d{3})", code):
+    if match := re.fullmatch(r"declined_([A-Z0-9_]+)", code):
+        return f"serwer odmówił, {DECLINED.get(match[1], match[1])}"
+    if match := re.fullmatch(r"([a-z_/]+)_http_(\d{3})", code):
         return f"{OPERATIONS.get(match[1], 'żądanie')} (HTTP {match[2]})"
     return "nieznana przyczyna"
 

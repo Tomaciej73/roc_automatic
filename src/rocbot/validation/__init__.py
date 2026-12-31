@@ -9,13 +9,22 @@ class ProtocolError(Pause):
     pass
 
 
+class Declined(Pause):
+    """Serwer odmówił wykonania zlecenia. Wynik jest znany i nie wymaga uzgodnienia."""
+
+
 class SessionExpired(Pause):
-    recoverable = frozenset({"session_expired", "session_taken"})
+    """Potrzebne ponowne logowanie. Zlecenie wysłane w tej sesji nie zostało wykonane."""
+
+    recoverable = frozenset({"session_expired", "session_taken", "new_version"})
 
 
 class Temporary(Exception):
-    def __init__(self, delay=0):
+    """Błąd przejściowy. refused oznacza odmowę, po której zlecenie na pewno nie weszło."""
+
+    def __init__(self, delay=0, *, refused=False):
         self.delay = delay
+        self.refused = refused
 
 
 def snapshot(data, account):
