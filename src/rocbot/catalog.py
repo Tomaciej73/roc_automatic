@@ -5,6 +5,9 @@ import re
 from collections import Counter
 
 from rocbot.config import Paths
+from rocbot.protocol.names import (
+    GameDesignResponse,
+)
 from rocbot.providers.wire import decode, messages, unpack
 from rocbot.validation import ProtocolError
 
@@ -68,7 +71,7 @@ def sample(data):
     selected = []
     counts = Counter()
     for tag, wire, entry in decode(messages(data)[0][1]):
-        if tag != 2 or wire != 2:
+        if tag != GameDesignResponse.CONTENT or wire != 2:
             continue
         kind, body = unpack(entry)
         if not TYPES.fullmatch(kind) or not any(
@@ -82,6 +85,7 @@ def sample(data):
             number, t, value = next(decode(body))
         except StopIteration, ProtocolError:
             continue
+        # Definicje budynków, produkcji i handlu mają identyfikator w polu 1.
         if number != 1 or t != 2 or len(value) > 120:
             continue
         name = bytes(value).decode("ascii", errors="replace")

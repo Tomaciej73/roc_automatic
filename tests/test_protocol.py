@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from rocbot.protocol import extract, har, proto
+from rocbot.protocol import extract, har, names, proto
 from rocbot.protocol.client import Module, archive
 from rocbot.protocol.protobuf import field
 from rocbot.protocol.schema import Schema, schema
@@ -99,7 +99,7 @@ def test_recording_shows_refusals_and_hides_people(tmp_path):
     login = wrap("SocketLoginResponse", field(1, b"wss://x") + field(2, b"jwt"))
     # Numer gracza powtarza się w polu, którego nazwa o tym nie mówi.
     worker = wrap("WorkersPush", field(1, 900100))
-    refused = field(5, 1344618096)
+    refused = field(names.WrappedResponse.ERROR_TYPE, 1344618096)
     broken = call("/game/startup", b"", b"\x0a\xff")
     foreign = call("/game/startup", b"", joined)
     foreign["request"]["url"] = "https://example.org/game/startup"

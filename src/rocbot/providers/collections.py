@@ -6,6 +6,32 @@ from collections import Counter
 from dataclasses import dataclass
 
 from rocbot.models import Offer, Receipt
+from rocbot.protocol.names import (
+    UUID,
+    Any,
+    BuildingDTO,
+    BuildingIdDTO,
+    CollectAcceptedTradeOfferRequest,
+    FinishUpgradeRequest,
+    InventoryUpdateDTO,
+    ProductionCollectRequest,
+    ProductionCollectType,
+    ProductionDTO,
+    ReceivedRewardDTO,
+    ResourceDTO,
+    RewardsReceivedResponse,
+    ReworkedWonderDTO,
+    TradeOfferCollectedDTO,
+    TradeOfferDTO,
+    TradeOfferSlotDTO,
+    TradeOfferSlotsDTO,
+    TradeOfferState,
+    UnitRewardDTO,
+    UnitSquadDTO,
+    UnitStationedBuildingDTO,
+    WonderProductionLocationDTO,
+    WorkersPush,
+)
 from rocbot.providers import production
 from rocbot.providers.wire import (
     STONEHENGE,
@@ -68,28 +94,45 @@ def slots(raw):
     free = set()
     seen = set()
     sales = {}
-    for entry in map(Fields, book.many(1)):
-        position = entry.number(1)
-        if position >= total or position in seen or set(entry.items) - {1, 2}:
+    for entry in map(Fields, book.many(TradeOfferSlotsDTO.SLOTS)):
+        position = entry.number(TradeOfferSlotDTO.SLOT)
+        if (
+            position >= total
+            or position in seen
+            or set(entry.items) - {TradeOfferSlotDTO.SLOT, TradeOfferSlotDTO.OFFER}
+        ):
             raise ProtocolError("incomplete")
         seen.add(position)
-        data = entry.one(2)
+        data = entry.one(TradeOfferSlotDTO.OFFER)
         if not data:
             free.add(position)
             continue
         record = Fields(data)
-        if record.number(4) != 2 or set(record.items) != {1, 2, 3, 4, 5} or not record.one(5):
-            continue
-        ref = bytes(record.one(1))
-        item = Fields(record.one(2))
         if (
-            not re.fullmatch(r"[a-fA-F0-9-]{36}", Fields(ref).text(1))
-            or set(Fields(ref).items) != {1}
-            or not re.fullmatch(r"[a-z0-9_]{1,100}", item.text(1))
-            or not 0 < item.number(2) < 2**31
+            record.number(TradeOfferDTO.STATE) != TradeOfferState.ACCEPTED
+            or set(record.items)
+            != {
+                TradeOfferDTO.OFFER_ID,
+                TradeOfferDTO.RESOURCE,
+                TradeOfferDTO.CREATED_AT,
+                TradeOfferDTO.STATE,
+                TradeOfferDTO.ACCEPTED_PLAYER,
+            }
+            or not record.one(TradeOfferDTO.ACCEPTED_PLAYER)
+        ):
+            continue
+        ref = bytes(record.one(TradeOfferDTO.OFFER_ID))
+        item = Fields(record.one(TradeOfferDTO.RESOURCE))
+        if (
+            not re.fullmatch(r"[a-fA-F0-9-]{36}", Fields(ref).text(UUID.VALUE))
+            or set(Fields(ref).items) != {UUID.VALUE}
+            or not re.fullmatch(r"[a-z0-9_]{1,100}", item.text(ResourceDTO.DEFINITION_ID))
+            or not 0 < item.number(ResourceDTO.AMOUNT) < 2**31
         ):
             raise ProtocolError("incomplete")
-        sale = Sale(ref, item.text(1), item.number(2), position)
+        sale = Sale(
+            ref, item.text(ResourceDTO.DEFINITION_ID), item.number(ResourceDTO.AMOUNT), position
+        )
         if sale.key in sales:
             raise ProtocolError("duplicate")
         sales[sale.key] = sale
@@ -215,16 +258,30 @@ def offers(state, account, book, now):
 
 def body(offer, ts, book):
     if offer.operation == "collect_wonder" and offer.target == "research_points":
-        location = field(1, b"type.googleapis.com/WonderProductionLocationDTO") + field(
-            2, field(1, STONEHENGE.encode())
+        location = field(Any.TYPE_URL, b"type.googleapis.com/WonderProductionLocationDTO") + field(
+            Any.VALUE, field(WonderProductionLocationDTO.DEFINITION_ID, STONEHENGE.encode())
         )
-        return field(1, location) + field(2, ts) + field(3, 1) + field(4, b"research_points")
+        return (
+            field(ProductionCollectRequest.LOCATIONS, location)
+            + field(ProductionCollectRequest.COLLECTED_AT, ts)
+            + field(ProductionCollectRequest.TYPE, ProductionCollectType.BUILDING)
+            + field(ProductionCollectRequest.RESOURCE_DEFINITION_IDS, b"research_points")
+        )
     if offer.operation == "finish_upgrade" and offer.target in UPGRADES.values():
-        return field(1, field(1, field(1, offer.uid.encode()))) + field(2, ts)
+        return field(
+            FinishUpgradeRequest.BUILDING_ID,
+            field(BuildingIdDTO.ID, field(UUID.VALUE, offer.uid.encode())),
+        ) + field(FinishUpgradeRequest.STARTED_AT, ts)
     if offer.operation == "collect_sale" and book and offer.request_id in book.sales:
-        return field(1, ts) + field(2, book.sales[offer.request_id].ref)
+        return field(CollectAcceptedTradeOfferRequest.COLLECTED_AT, ts) + field(
+            CollectAcceptedTradeOfferRequest.OFFER_ID, book.sales[offer.request_id].ref
+        )
     if offer.operation == "collect_units" and offer.recipe in UNITS:
-        return field(1, production.location(offer.uid)) + field(2, ts) + field(3, 1)
+        return (
+            field(ProductionCollectRequest.LOCATIONS, production.location(offer.uid))
+            + field(ProductionCollectRequest.COLLECTED_AT, ts)
+            + field(ProductionCollectRequest.TYPE, ProductionCollectType.BUILDING)
+        )
     raise ProtocolError("NOT_SUPPORTED")
 
 
@@ -235,28 +292,31 @@ def unit_rewards(raw, uid, previous=None):
     for name, payload in messages(raw):
         row = Fields(payload)
         if name == "RewardsReceivedResponse":
-            if row.text(3) != "collect_production":
+            if row.text(RewardsReceivedResponse.FEATURE) != "collect_production":
                 raise ProtocolError("uncertain")
-            for item in map(Fields, row.many(2)):
-                kind, value = unpack(item.one(1))
+            for item in map(Fields, row.many(RewardsReceivedResponse.REWARDS)):
+                kind, value = unpack(item.one(ReceivedRewardDTO.REWARD))
                 reward = Fields(value)
-                if kind != "UnitRewardDTO" or not reward.number(3):
+                if kind != "UnitRewardDTO" or not reward.number(UnitRewardDTO.AMOUNT):
                     raise ProtocolError("uncertain")
-                rewards[reward.text(2)] += reward.number(3)
+                rewards[reward.text(UnitRewardDTO.UNIT)] += reward.number(UnitRewardDTO.AMOUNT)
         if name == "UnitSquadDTO":
-            link = Fields(row.one(3))
+            link = Fields(row.one(UnitSquadDTO.STATIONED_BUILDING))
             if (
-                Fields(Fields(link.one(2)).one(1)).text(1) != uid
-                or not row.number(5)
-                or not row.number(2)
+                Fields(
+                    Fields(link.one(UnitStationedBuildingDTO.BUILDING_ID)).one(BuildingIdDTO.ID)
+                ).text(UUID.VALUE)
+                != uid
+                or not row.number(UnitSquadDTO.UNIT_ID)
+                or not row.number(UnitSquadDTO.AMOUNT)
             ):
                 raise ProtocolError("uncertain")
-            position = str(link.number(3))
-            gained = row.number(2) - (previous or {}).get(position, 0)
+            position = str(link.number(UnitStationedBuildingDTO.SLOT))
+            gained = row.number(UnitSquadDTO.AMOUNT) - (previous or {}).get(position, 0)
             if position in positions or gained <= 0:
                 raise ProtocolError("uncertain")
             positions.add(position)
-            squads[row.text(1)] += gained
+            squads[row.text(UnitSquadDTO.UNIT_DEFINITION_ID)] += gained
             marks.append(squad_mark(row))
     if not marks or len(set(marks)) != len(marks) or rewards != squads:
         raise ProtocolError("uncertain")
@@ -398,7 +458,10 @@ def evidence(raw, offer, state, book, people=None, ts=None):
             or job["serial"] != state.wonder.serial
             or job["duration"] != state.wonder.duration
             or job["start"] <= state.wonder.start
-            or Fields(Fields(rows["ReworkedWonderDTO"]).one(6)).one(3) != ts
+            or Fields(Fields(rows["ReworkedWonderDTO"]).one(ReworkedWonderDTO.PRODUCTIONS)).one(
+                ProductionDTO.STARTED_AT
+            )
+            != ts
             or set(balances) != {"research_points"}
             or balances["research_points"] <= state.resources["research_points"]
         ):
@@ -410,8 +473,8 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         rows = dict(parts)
         row = Fields(rows["BuildingDTO"])
         before = next(b for b in state.buildings if b.uid == offer.uid)
-        targets = {field(1, b.uid.encode()): b.uid for b in state.buildings}
-        roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(2), targets)
+        targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
+        roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(WorkersPush.WORKERS), targets)
         if (
             people is None
             or not roster
@@ -420,13 +483,14 @@ def evidence(raw, offer, state, book, people=None, ts=None):
                 roster[k] != old and not (old == WONDER and roster[k] is None)
                 for k, old in people.items()
             )
-            or Fields(Fields(row.one(1)).one(1)).text(1) != offer.uid
-            or row.text(2) != offer.target
-            or row.number(18) != offer.level
-            or 10 in row.items
-            or 6 in row.items
-            or row.number(4) != before.x
-            or row.number(5) != before.y
+            or Fields(Fields(row.one(BuildingDTO.ID)).one(BuildingIdDTO.ID)).text(UUID.VALUE)
+            != offer.uid
+            or row.text(BuildingDTO.DEFINITION_ID) != offer.target
+            or row.number(BuildingDTO.LEVEL) != offer.level
+            or BuildingDTO.UPGRADE in row.items
+            or BuildingDTO.PRODUCTIONS in row.items
+            or row.number(BuildingDTO.X) != before.x
+            or row.number(BuildingDTO.Y) != before.y
         ):
             raise ProtocolError("uncertain")
         return dict(**proof, x=before.x, y=before.y)
@@ -437,17 +501,17 @@ def evidence(raw, offer, state, book, people=None, ts=None):
             raise ProtocolError("uncertain")
         sale = book.sales[offer.request_id]
         rows = dict(parts)
-        targets = {field(1, b.uid.encode()): b.uid for b in state.buildings}
-        roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(2), targets)
+        targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
+        roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(WorkersPush.WORKERS), targets)
         if (
             people is None
             or roster != people
-            or len(list(Fields(rows["InventoryUpdateDTO"]).many(1))) != 1
+            or len(list(Fields(rows["InventoryUpdateDTO"]).many(InventoryUpdateDTO.ENTRIES))) != 1
         ):
             raise ProtocolError("uncertain")
         balances = inventory(rows["InventoryUpdateDTO"])
         if (
-            Fields(rows["TradeOfferCollectedDTO"]).one(1) != sale.ref
+            Fields(rows["TradeOfferCollectedDTO"]).one(TradeOfferCollectedDTO.OFFER_ID) != sale.ref
             or set(balances) != {"trade_tokens"}
             or balances["trade_tokens"] <= state.resources["trade_tokens"]
         ):
@@ -469,14 +533,14 @@ def evidence(raw, offer, state, book, people=None, ts=None):
     ):
         raise ProtocolError("uncertain")
     row = Fields(dict(parts)["BuildingDTO"])
-    entries = list(map(Fields, row.many(6)))
+    entries = list(map(Fields, row.many(BuildingDTO.PRODUCTIONS)))
     gains, marks = unit_rewards(raw, offer.uid, state.squad_slots.get(offer.uid))
     if (
-        Fields(Fields(row.one(1)).one(1)).text(1) != offer.uid
-        or row.text(2) != offer.recipe.partition("_")[2]
-        or row.number(18) != offer.level
-        or sorted(j.number(1) for j in entries) != remaining
-        or any(j.text(2) != offer.recipe for j in entries)
+        Fields(Fields(row.one(BuildingDTO.ID)).one(BuildingIdDTO.ID)).text(UUID.VALUE) != offer.uid
+        or row.text(BuildingDTO.DEFINITION_ID) != offer.recipe.partition("_")[2]
+        or row.number(BuildingDTO.LEVEL) != offer.level
+        or sorted(j.number(ProductionDTO.ID) for j in entries) != remaining
+        or any(j.text(ProductionDTO.DEFINITION_ID) != offer.recipe for j in entries)
         or set(gains) != {offer.target}
         or (offer.quantity is not None and gains[offer.target] != offer.quantity)
         or set(marks).intersection(state.squad_marks)

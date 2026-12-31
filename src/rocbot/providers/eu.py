@@ -12,6 +12,12 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt,
 
 from rocbot.logging import event, mask
 from rocbot.policies import refusal
+from rocbot.protocol.names import (
+    CityDTO,
+    GameDesignRequest,
+    GetSlotsRequest,
+    WrappedResponse,
+)
 from rocbot.providers import Pending, collections, production, wire
 from rocbot.validation import Pause, ProtocolError, SessionExpired, Temporary
 
@@ -270,9 +276,9 @@ class ReadOnly:
                     )
                 body = {
                     "startup": b"",
-                    "trading/slots": wire.field(1, production.stamp()),
+                    "trading/slots": wire.field(GetSlotsRequest.GET_AT, production.stamp()),
                     "city": wire.city_request(self.account.city),
-                    "gamedesign": wire.field(1, b"invalid"),
+                    "gamedesign": wire.field(GameDesignRequest.CHECKSUM, b"invalid"),
                 }[operation]
                 headers["x-request-id"] = str(uuid.uuid4())
                 response = await self._request(
@@ -284,7 +290,7 @@ class ReadOnly:
                     limit=(48 if operation == "gamedesign" else 12) << 20,
                 )
         if response.status_code == 202:
-            code = wire.Fields(response.content).one(5, 0)
+            code = wire.Fields(response.content).one(WrappedResponse.ERROR_TYPE, 0)
             if code == 555876709:
                 raise SessionExpired("session_taken")
             raise Pause("read_declined")
@@ -434,7 +440,7 @@ class ReadOnly:
                 n == "CityDTO"
                 and any(
                     bytes(v) == self.account.city.encode()
-                    for k in (3, 2)
+                    for k in (CityDTO.NAME, CityDTO.DEFINITION_ID)
                     for v in wire.Fields(raw).many(k)
                 )
                 for n, raw in parts

@@ -8,6 +8,21 @@ from collections import defaultdict
 
 from rocbot.models import Offer, Receipt, Snapshot
 from rocbot.policies import expected_yield
+from rocbot.protocol.names import (
+    UUID,
+    Any,
+    BuildingDTO,
+    BuildingIdDTO,
+    BuildingProductionLocationDTO,
+    CityDTO,
+    ProductionCollectRequest,
+    ProductionCollectType,
+    ProductionDTO,
+    ProductionQueueMultipleRequest,
+    ProductionQueueRequest,
+    Timestamp,
+    WorkersPush,
+)
 from rocbot.providers.wire import (
     FARM,
     Fields,
@@ -81,12 +96,16 @@ def catalog_order(offer):
 
 def stamp():
     seconds, ns = divmod(time.time_ns(), 10**9)
-    return field(1, seconds) + field(2, ns // 100 * 100)
+    return field(Timestamp.SECONDS, seconds) + field(Timestamp.NANOS, ns // 100 * 100)
 
 
 def location(uid):
-    return field(1, b"type.googleapis.com/BuildingProductionLocationDTO") + field(
-        2, field(1, field(1, field(1, uid.encode())))
+    return field(Any.TYPE_URL, b"type.googleapis.com/BuildingProductionLocationDTO") + field(
+        Any.VALUE,
+        field(
+            BuildingProductionLocationDTO.BUILDING_ID,
+            field(BuildingIdDTO.ID, field(UUID.VALUE, uid.encode())),
+        ),
     )
 
 
@@ -112,10 +131,12 @@ def crew(offer, people):
 def body(offer, people, ts, *, selected_at=None):
     if offer.operation == "collect":
         return (
-            b"".join(field(1, location(uid)) for uid in offer.batch)
-            + field(2, ts)
-            + field(3, 1)
-            + field(4, offer.target.encode())
+            b"".join(
+                field(ProductionCollectRequest.LOCATIONS, location(uid)) for uid in offer.batch
+            )
+            + field(ProductionCollectRequest.COLLECTED_AT, ts)
+            + field(ProductionCollectRequest.TYPE, ProductionCollectType.BUILDING)
+            + field(ProductionCollectRequest.RESOURCE_DEFINITION_IDS, offer.target.encode())
         )
     if offer.operation == "train":
         if (
@@ -133,10 +154,19 @@ def body(offer, people, ts, *, selected_at=None):
     stamps = selected_at if isinstance(selected_at, list) else [selected_at or ts] * count
     if len(stamps) != count:
         raise ProtocolError("incomplete")
-    location_and_recipe = field(1, location(offer.uid)) + field(2, offer.recipe.encode())
-    team = b"".join(field(4, field(1, w.encode())) for w in assigned) + field(5, b"")
-    return field(1, ts) + b"".join(
-        field(2, location_and_recipe + field(3, selected) + team) for selected in stamps
+    location_and_recipe = field(ProductionQueueRequest.LOCATION, location(offer.uid)) + field(
+        ProductionQueueRequest.DEFINITION_ID, offer.recipe.encode()
+    )
+    team = b"".join(
+        field(ProductionQueueRequest.RESERVED_WORKER_IDS, field(UUID.VALUE, w.encode()))
+        for w in assigned
+    ) + field(ProductionQueueRequest.INVESTED_PREMIUM, b"")
+    return field(ProductionQueueMultipleRequest.STARTED_AT, ts) + b"".join(
+        field(
+            ProductionQueueMultipleRequest.QUEUED_PRODUCTIONS,
+            location_and_recipe + field(ProductionQueueRequest.STARTED_AT, selected) + team,
+        )
+        for selected in stamps
     )
 
 
@@ -432,7 +462,7 @@ def prepare(data, design, account, now):
     cities = [
         Fields(v)
         for n, v in messages(data)
-        if n == "CityDTO" and Fields(v).text(3, b"") == state.city
+        if n == "CityDTO" and Fields(v).text(CityDTO.NAME, b"") == state.city
     ]
     if len(cities) != 1:
         raise ProtocolError("city_identity")
@@ -455,7 +485,7 @@ def evidence(raw, offer, state, ts, *, people=None):
     for name, payload in messages(raw):
         if name == "BuildingDTO":
             row = Fields(payload)
-            uid = Fields(Fields(row.one(1)).one(1)).text(1)
+            uid = Fields(Fields(row.one(BuildingDTO.ID)).one(BuildingIdDTO.ID)).text(UUID.VALUE)
             if uid in changes:
                 raise ProtocolError("duplicate")
             changes[uid] = row
@@ -476,8 +506,8 @@ def evidence(raw, offer, state, ts, *, people=None):
     if starting:
         if not state.total_workers or state.workers is None or state.workers < offer.workers:
             raise ProtocolError("workers")
-        targets = {field(1, b.uid.encode()): b.uid for b in state.buildings}
-        roster, _ = worker_rows(Fields(pushes[0]).many(2), targets)
+        targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
+        roster, _ = worker_rows(Fields(pushes[0]).many(WorkersPush.WORKERS), targets)
         expected_roster = dict(people or {})
         expected_roster.update(dict.fromkeys(crew(offer, people), offer.uid))
         if roster != expected_roster or len(roster) != state.total_workers:
@@ -486,10 +516,10 @@ def evidence(raw, offer, state, ts, *, people=None):
     proof = {}
     for uid, row in changes.items():
         building = next(b for b in state.buildings if b.uid == uid)
-        if row.text(2) != building.name:
+        if row.text(BuildingDTO.DEFINITION_ID) != building.name:
             raise ProtocolError("uncertain")
-        entries = list(map(Fields, row.many(6)))
-        after = {p.one(1, 0): p for p in entries}
+        entries = list(map(Fields, row.many(BuildingDTO.PRODUCTIONS)))
+        after = {p.one(ProductionDTO.ID, 0): p for p in entries}
         if len(entries) != len(after):
             raise ProtocolError("duplicate")
         previous = {p.serial: p for p in before[uid]}
@@ -499,7 +529,7 @@ def evidence(raw, offer, state, ts, *, people=None):
                 if (
                     len(coins) != 1
                     or set(previous) != set(after)
-                    or bytes(after[coins[0].serial].one(3)) != ts
+                    or bytes(after[coins[0].serial].one(ProductionDTO.STARTED_AT)) != ts
                 ):
                     raise ProtocolError("uncertain")
             else:
@@ -511,23 +541,23 @@ def evidence(raw, offer, state, ts, *, people=None):
                 if not removed or set(after) != set(previous) - removed:
                     raise ProtocolError("uncertain")
         elif offer.operation == "train":
-            ordered = sorted(entries, key=lambda p: p.number(6))
+            ordered = sorted(entries, key=lambda p: p.number(ProductionDTO.SLOT))
             if (
                 previous
                 or 0 in after
                 or not starting
-                or row.number(11) != building.slots
-                or row.number(18) != building.level
+                or row.number(BuildingDTO.SLOTS) != building.slots
+                or row.number(BuildingDTO.LEVEL) != building.level
                 or len(ordered) != len(offer.training_sizes)
                 or len(ordered) > building.slots
                 or any(
-                    p.number(6) != i
-                    or p.text(2) != offer.recipe
-                    or p.number(7)
-                    or p.number(10) != offer.training_sizes[i]
-                    or p.number(14) != offer.duration
-                    or (not i and bytes(p.one(3)) != ts)
-                    or (i and timestamp(p.one(3, default=b"")) is not None)
+                    p.number(ProductionDTO.SLOT) != i
+                    or p.text(ProductionDTO.DEFINITION_ID) != offer.recipe
+                    or p.number(ProductionDTO.IS_COMPLETE)
+                    or p.number(ProductionDTO.AMOUNT) != offer.training_sizes[i]
+                    or p.number(ProductionDTO.DURATION) != offer.duration
+                    or (not i and bytes(p.one(ProductionDTO.STARTED_AT)) != ts)
+                    or (i and timestamp(p.one(ProductionDTO.STARTED_AT, default=b"")) is not None)
                     for i, p in enumerate(ordered)
                 )
             ):
@@ -536,8 +566,8 @@ def evidence(raw, offer, state, ts, *, people=None):
             added = set(after) - set(previous)
             if (
                 len(added) != 1
-                or row.number(11) != building.slots
-                or row.number(18) != building.level
+                or row.number(BuildingDTO.SLOTS) != building.slots
+                or row.number(BuildingDTO.LEVEL) != building.level
                 or len(after) != len(previous) + 1
                 or not building.slots
                 or len(after) > building.slots
@@ -549,25 +579,34 @@ def evidence(raw, offer, state, ts, *, people=None):
             for serial, job in previous.items():
                 current = after[serial]
                 if (
-                    current.text(2) != job.recipe
-                    or current.number(6) != job.position
-                    or current.number(14) != job.duration
-                    or current.number(7)
-                    or timestamp(current.one(3, default=b""), ceil=True) != job.start
+                    current.text(ProductionDTO.DEFINITION_ID) != job.recipe
+                    or current.number(ProductionDTO.SLOT) != job.position
+                    or current.number(ProductionDTO.DURATION) != job.duration
+                    or current.number(ProductionDTO.IS_COMPLETE)
+                    or timestamp(current.one(ProductionDTO.STARTED_AT, default=b""), ceil=True)
+                    != job.start
                 ):
                     raise ProtocolError("uncertain")
             last = after[added.pop()]
             if (
-                last.text(2) != offer.recipe
-                or last.number(6) != len(previous)
-                or last.number(7) != 0
-                or (starting and bytes(last.one(3)) != ts)
-                or (not starting and timestamp(last.one(3, default=b"")) is not None)
-                or last.number(14) != offer.duration
+                last.text(ProductionDTO.DEFINITION_ID) != offer.recipe
+                or last.number(ProductionDTO.SLOT) != len(previous)
+                or last.number(ProductionDTO.IS_COMPLETE) != 0
+                or (starting and bytes(last.one(ProductionDTO.STARTED_AT)) != ts)
+                or (
+                    not starting
+                    and timestamp(last.one(ProductionDTO.STARTED_AT, default=b"")) is not None
+                )
+                or last.number(ProductionDTO.DURATION) != offer.duration
             ):
                 raise ProtocolError("uncertain")
         proof[uid] = [
-            [p.one(1, 0), p.text(2), timestamp(p.one(3, default=b""), ceil=True)] for p in entries
+            [
+                p.one(ProductionDTO.ID, 0),
+                p.text(ProductionDTO.DEFINITION_ID),
+                timestamp(p.one(ProductionDTO.STARTED_AT, default=b""), ceil=True),
+            ]
+            for p in entries
         ]
     if offer.operation == "collect":
         if (
@@ -590,7 +629,10 @@ def evidence(raw, offer, state, ts, *, people=None):
         "starting": starting,
         "queue_slots": building.slots if offer.operation in ("produce", "train") else None,
         "total_workers": state.total_workers if starting else None,
-        "queue_order": [p.one(1, 0) for p in sorted(entries, key=lambda x: x.number(6))]
+        "queue_order": [
+            p.one(ProductionDTO.ID, 0)
+            for p in sorted(entries, key=lambda x: x.number(ProductionDTO.SLOT))
+        ]
         if offer.operation in ("produce", "train")
         else None,
     }

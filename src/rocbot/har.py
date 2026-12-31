@@ -10,6 +10,21 @@ from urllib.parse import urlsplit
 
 from rocbot.har_events import TRACKED, Observations
 from rocbot.models import Snapshot
+from rocbot.protocol.names import (
+    UUID,
+    Any,
+    BuildingDTO,
+    BuildingIdDTO,
+    CityDTO,
+    ProductionCollectRequest,
+    ProductionDTO,
+    ProductionQueueMultipleRequest,
+    ProductionQueueRequest,
+    UnitSquadDTO,
+    UnitStationedBuildingDTO,
+    WorkersPush,
+    WrappedResponse,
+)
 from rocbot.providers import production, wire
 from rocbot.validation import ProtocolError
 
@@ -26,26 +41,45 @@ def read_content(entry):
 def normalize(raw, collect):
     """Porównanie pól z pominięciem kolejności zbioru lokacji lub pracowników."""
     row = wire.Fields(raw)
-    if collect and set(row.items) == {1, 2, 3, 4}:
-        return (sorted(bytes(v) for v in row.many(1)), row.one(2), row.one(3, 0), row.one(4))
-    if not collect and set(row.items) == {1, 2}:
-        slot = wire.Fields(row.one(2))
-        if set(slot.items) == {1, 2, 3, 4, 5}:
+    if collect and set(row.items) == {
+        ProductionCollectRequest.LOCATIONS,
+        ProductionCollectRequest.COLLECTED_AT,
+        ProductionCollectRequest.TYPE,
+        ProductionCollectRequest.RESOURCE_DEFINITION_IDS,
+    }:
+        return (
+            sorted(bytes(v) for v in row.many(ProductionCollectRequest.LOCATIONS)),
+            row.one(ProductionCollectRequest.COLLECTED_AT),
+            row.one(ProductionCollectRequest.TYPE, 0),
+            row.one(ProductionCollectRequest.RESOURCE_DEFINITION_IDS),
+        )
+    if not collect and set(row.items) == {
+        ProductionQueueMultipleRequest.STARTED_AT,
+        ProductionQueueMultipleRequest.QUEUED_PRODUCTIONS,
+    }:
+        slot = wire.Fields(row.one(ProductionQueueMultipleRequest.QUEUED_PRODUCTIONS))
+        if set(slot.items) == {
+            ProductionQueueRequest.LOCATION,
+            ProductionQueueRequest.DEFINITION_ID,
+            ProductionQueueRequest.STARTED_AT,
+            ProductionQueueRequest.RESERVED_WORKER_IDS,
+            ProductionQueueRequest.INVESTED_PREMIUM,
+        }:
             return (
-                row.one(1),
-                slot.one(1),
-                slot.one(2),
-                slot.one(3),
-                sorted(bytes(v) for v in slot.many(4)),
-                slot.one(5),
+                row.one(ProductionQueueMultipleRequest.STARTED_AT),
+                slot.one(ProductionQueueRequest.LOCATION),
+                slot.one(ProductionQueueRequest.DEFINITION_ID),
+                slot.one(ProductionQueueRequest.STARTED_AT),
+                sorted(bytes(v) for v in slot.many(ProductionQueueRequest.RESERVED_WORKER_IDS)),
+                slot.one(ProductionQueueRequest.INVESTED_PREMIUM),
             )
     raise ProtocolError("incomplete")
 
 
 def describe_queue(request, response, results):
     """Raportuj obserwowane czasy także dla receptur, których bot nie wysyła."""
-    for raw in wire.Fields(request).many(2):
-        recipe = wire.Fields(raw).text(2, b"")
+    for raw in wire.Fields(request).many(ProductionQueueMultipleRequest.QUEUED_PRODUCTIONS):
+        recipe = wire.Fields(raw).text(ProductionQueueRequest.DEFINITION_ID, b"")
         kind = (
             "wiejska"
             if "_Farm_Rural_" in recipe
@@ -56,11 +90,12 @@ def describe_queue(request, response, results):
         if not kind:
             continue
         durations = {
-            entry.number(14)
+            entry.number(ProductionDTO.DURATION)
             for name, row in wire.messages(response)
             if name == "BuildingDTO"
-            for entry in map(wire.Fields, wire.Fields(row).many(6))
-            if entry.text(2, b"") == recipe and entry.number(14)
+            for entry in map(wire.Fields, wire.Fields(row).many(BuildingDTO.PRODUCTIONS))
+            if entry.text(ProductionDTO.DEFINITION_ID, b"") == recipe
+            and entry.number(ProductionDTO.DURATION)
         }
         if len(durations) == 1:
             duration = durations.pop()
@@ -104,9 +139,11 @@ def check(path):
             city = next(
                 wire.Fields(raw)
                 for name, raw in wire.messages(data)
-                if name == "CityDTO" and wire.Fields(raw).text(3, b"") == account.city
+                if name == "CityDTO" and wire.Fields(raw).text(CityDTO.NAME, b"") == account.city
             )
-            buildings = {bytes(wire.Fields(b).one(1)): b for b in city.many(4)}
+            buildings = {
+                bytes(wire.Fields(b).one(BuildingDTO.ID)): b for b in city.many(CityDTO.BUILDINGS)
+            }
             balances = state.resources.copy()
             results.update(
                 synchronizacje=1,
@@ -137,19 +174,39 @@ def check(path):
             results["niepełne_dane_operacji"] += 1
         if endpoint in production.PATHS.values():
             collect = endpoint == production.PATHS["collect"]
-            ts = bytes(wire.Fields(request).one(2 if collect else 1))
+            ts = bytes(
+                wire.Fields(request).one(
+                    ProductionCollectRequest.COLLECTED_AT
+                    if collect
+                    else ProductionQueueMultipleRequest.STARTED_AT
+                )
+            )
             if not collect:
                 describe_queue(request, response, results)
-            elif wire.Fields(request).text(4, b"") in {
+            elif wire.Fields(request).text(
+                ProductionCollectRequest.RESOURCE_DEFINITION_IDS, b""
+            ) in {
                 "food",
                 "coins",
                 "iron_pendant",
                 "bronze_bracelet",
             }:
-                results["odbiór_" + wire.Fields(request).text(4)] += 1
+                results[
+                    "odbiór_"
+                    + wire.Fields(request).text(ProductionCollectRequest.RESOURCE_DEFINITION_IDS)
+                ] += 1
             matches = []
-            if (collect and 4 in wire.Fields(request).items) or (
-                not collect and len(list(wire.Fields(request).many(2))) == 1
+            if (
+                collect
+                and ProductionCollectRequest.RESOURCE_DEFINITION_IDS in wire.Fields(request).items
+            ) or (
+                not collect
+                and len(
+                    list(
+                        wire.Fields(request).many(ProductionQueueMultipleRequest.QUEUED_PRODUCTIONS)
+                    )
+                )
+                == 1
             ):
                 for offer in production.offers(
                     state, account, wire.timestamp(ts, ceil=not collect)
@@ -157,7 +214,13 @@ def check(path):
                     if endpoint != production.PATHS[offer.operation]:
                         continue
                     selected = (
-                        wire.Fields(wire.Fields(request).one(2)).one(3) if offer.workers else None
+                        wire.Fields(
+                            wire.Fields(request).one(
+                                ProductionQueueMultipleRequest.QUEUED_PRODUCTIONS
+                            )
+                        ).one(ProductionQueueRequest.STARTED_AT)
+                        if offer.workers
+                        else None
                     )
                     rebuilt = production.body(
                         offer, people, ts, selected_at=bytes(selected) if selected else None
@@ -188,28 +251,37 @@ def check(path):
             continue
         for name, raw in parts:
             if name == "BuildingDTO":
-                buildings[bytes(wire.Fields(raw).one(1))] = raw
+                buildings[bytes(wire.Fields(raw).one(BuildingDTO.ID))] = raw
             elif name in {"InventoryDTO", "InventoryUpdateDTO"}:
                 # sync-resources zwraca jedynie wybrane salda.
                 balances.update(wire.inventory(raw))
             elif name == "WorkersPush":
-                city.items[5] = wire.Fields(raw).items[2]
-        city.items[4] = [(2, b) for b in buildings.values()]
+                city.items[CityDTO.WORKERS] = wire.Fields(raw).items[WorkersPush.WORKERS]
+        city.items[CityDTO.BUILDINGS] = [(2, b) for b in buildings.values()]
         people = wire.workers(city)
         updated = b"".join(
             wire.field(k, bytes(v) if w == 2 else v)
             for k, items in city.items.items()
             for w, v in items
-            if k in (3, 4, 5)
+            if k in (CityDTO.NAME, CityDTO.BUILDINGS, CityDTO.WORKERS)
         )
-        packet = wire.field(1, wire.field(1, b"CityDTO") + wire.field(2, updated))
+        packet = wire.field(
+            WrappedResponse.CONTENT,
+            wire.field(Any.TYPE_URL, b"CityDTO") + wire.field(Any.VALUE, updated),
+        )
         squads = {uid: dict(slots) for uid, slots in state.squad_slots.items()}
         for name, raw in parts:
             if name == "UnitSquadDTO":
                 squad = wire.Fields(raw)
-                link = wire.Fields(squad.one(3))
-                uid = wire.Fields(wire.Fields(link.one(2)).one(1)).text(1)
-                squads.setdefault(uid, {})[str(link.number(3))] = squad.number(2)
+                link = wire.Fields(squad.one(UnitSquadDTO.STATIONED_BUILDING))
+                uid = wire.Fields(
+                    wire.Fields(link.one(UnitStationedBuildingDTO.BUILDING_ID)).one(
+                        BuildingIdDTO.ID
+                    )
+                ).text(UUID.VALUE)
+                squads.setdefault(uid, {})[str(link.number(UnitStationedBuildingDTO.SLOT))] = (
+                    squad.number(UnitSquadDTO.AMOUNT)
+                )
         state = Snapshot.model_validate(
             dict(
                 **wire.city_state(packet, account.city, complete=True),
