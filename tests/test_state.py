@@ -138,12 +138,21 @@ def soldiers(amount, position=0, station=LOCATION):
     [
         (b"", None, [12, 12]),
         (soldiers(0), None, [12, 12]),
+        (wrap(b"UnitSquadDTO", f(3, f(2, LOCATION))) + soldiers(5, 1), 5, [12, 7]),
         (soldiers(5, station=None), 5, [12, 12]),
         (soldiers(3) + soldiers(12), 12, [12]),
         (soldiers(12, 1) + soldiers(2), 14, [10]),
         (wrap(b"UnitSquadDTO", f(1, COPIS) + f(2, 4) + f(3, f(3, 1))), 4, None),
     ],
-    ids=["brak", "zero", "bez_koszar", "nowszy_wiersz", "dwa_stanowiska", "nieczytelne_miejsce"],
+    ids=[
+        "brak",
+        "zero",
+        "bez_nazwy_i_liczby",
+        "bez_koszar",
+        "nowszy_wiersz",
+        "dwa_stanowiska",
+        "nieczytelne_miejsce",
+    ],
 )
 def test_empty_barracks_are_known(enabled, rows, total, sizes):
     data = city(workplace(ARMY, 3, 2)) + rows

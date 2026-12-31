@@ -649,7 +649,8 @@ def squads(rows, buildings):
             known = False
     totals = Counter()
     for squad in (*stationed.values(), *others):
-        totals[squad.text(UnitSquadDTO.UNIT_DEFINITION_ID)] += squad.number(UnitSquadDTO.AMOUNT)
+        if amount := squad.number(UnitSquadDTO.AMOUNT):
+            totals[squad.text(UnitSquadDTO.UNIT_DEFINITION_ID)] += amount
     sizes = {b["uid"]: {} for b in buildings if BARRACKS.fullmatch(b["name"])}
     types = {uid: {} for uid in sizes}
     marks = []
