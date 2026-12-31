@@ -33,6 +33,7 @@ BROKEN = (
 )
 # Strona startowa gry, bez wiadomości protobuf.
 STATIC = "/game/loading-process"
+CALLS = ("/game/", "/core/api/")
 SECRET = re.compile(
     r"""token|session|password|secret|signature|payload|idfv|mail|controllerid|jwt
     |authorization|cookie|credential|api_?key""",
@@ -192,7 +193,7 @@ def sent(entry, path, book):
 
 def received(entry, path, book):
     content = entry["response"]["content"]
-    if path in book.endpoints and content.get("text") is None:
+    if path != STATIC and path.startswith(CALLS) and content.get("text") is None:
         # Przeglądarka usuwa treść wcześniejszych odpowiedzi po odświeżeniu strony.
         return {"error": "no_content"}
     if "protobuf" in (content.get("mimeType") or ""):

@@ -422,9 +422,12 @@ def test_command_line(tmp_path, monkeypatch, capsys):
     code, text = run("-o", str(tmp_path / "brak" / "wynik.json"))
     assert code == 2 and text.startswith("Nie udało się zapisać")
     # Po odświeżeniu strony Chrome eksportuje same adresy wcześniejszych wpisów.
-    del entries[0]["response"]["content"]["text"]
+    entries += [call(path, b"", b"") for path in ("/game/nowosc", "/core/api/account/play", "/")]
+    for entry in (entries[0], *entries[-4:]):
+        entry["response"]["content"] = dict(mimeType="application/x-protobuf")
+    entries[-1]["response"]["content"] = dict(mimeType="text/html")
     recording(tmp_path, *entries)
-    assert "Bez treści odpowiedzi: 1." in run()[1] and "Bez treści" not in text
+    assert "Bez treści odpowiedzi: 3." in run()[1] and "Bez treści" not in text
     assert run("--wpis", "1", "-o", str(target))[0] == 0
     (row,) = json.loads(target.read_text(encoding="utf-8"))
     assert (row["entry"], row["response"]) == (1, [{"@type": "UUID", "value": "b"}])

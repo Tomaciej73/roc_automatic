@@ -561,10 +561,9 @@ def test_session_refusals_count_since_last_result(account, store, offer):
     assert store.session_refusals(key) == 0
 
 
-@pytest.mark.parametrize("status", [200, 202])
-async def test_outdated_order_is_dropped(live, store, status):
+async def test_outdated_order_is_dropped(live, store):
     full = f(5, SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT)
-    a, provider, writes = refusing(live, (status, full))
+    a, provider, writes = refusing(live, (202, full))
     runner = Runner(a, provider, store)
     # Przy niezmienionym stanie odrzucone zlecenie nie jest wysyłane drugi raz.
     assert await runner.cycle() and await runner.cycle()
@@ -589,6 +588,16 @@ async def test_unexplained_refusal_stops_account(live, store, raw, reason, unset
     assert await runner.cycle() is None
     assert store.restore(a) == (None, reason) and pl.reason(reason) != "nieznana przyczyna"
     assert len(store.unsettled(runner.key)) == unsettled and len(writes) == 1
+    await provider.close()
+
+
+async def test_refusal_with_status_200_is_not_a_reply(live, store):
+    """Klient gry nie sprawdza statusu, wystarcza mu errorType."""
+    full = f(5, SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT)
+    a, provider, writes = refusing(live, (200, full))
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() and len(writes) == 1
+    assert results(store) == ["pending", "rejected"] and not store.failures(runner.key)
     await provider.close()
 
 
@@ -758,6 +767,7 @@ def test_har_report(live, tmp_path):
                         lost,
                         entry("production/queue", f(3, b"PRIVATE") + f(5, 1344618096), status=202),
                         entry("production/queue", f(5, 7), status=202),
+                        entry("production/queue", f(5, EXPIRED)),
                         entry("startup", b"\xff", status=202),
                         entry("startup", b"", status=503),
                     ]
@@ -773,6 +783,7 @@ def test_har_report(live, tmp_path):
     assert [key for key in report if key.startswith("odmowa")] == [
         "odmowa production/queue: PRODUCTION_NO_FREE_PRODUCTION_SLOT",
         "odmowa production/queue: kod 7",
+        "odmowa production/queue: REQUEST_SESSION_EXPIRED",
         "odmowa startup: HTTP 202, treść nieczytelna",
         "odmowa startup: HTTP 503",
     ]

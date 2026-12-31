@@ -95,14 +95,16 @@ def describe_queue(request, response, results):
 
 
 def refusal(entry):
-    """Status i nazwa kodu odmowy. Tekstów z serwera nie pokazujemy."""
+    """Status lub nazwa kodu odmowy. Tekstów z serwera nie pokazujemy."""
     status = entry["response"]["status"]
-    if status != 202:
+    if status not in (200, 202):
         return f"HTTP {status}"
     try:
         code = wire.Fields(read_content(entry)).number(WrappedResponse.ERROR_TYPE)
-    except ProtocolError, KeyError, ValueError:
-        return "HTTP 202, treść nieczytelna"
+    except ProtocolError, KeyError, ValueError, AttributeError, TypeError:
+        return "HTTP 202, treść nieczytelna" if status == 202 else None
+    if status == 200 and not code:
+        return None
     return SoftErrorType(code).name if code in SoftErrorType else f"kod {code}"
 
 
@@ -125,8 +127,8 @@ def check(path):
         ):
             continue
         endpoint = url.path[6:]
-        if entry["response"]["status"] != 200:
-            results[f"odmowa {endpoint}: {refusal(entry)}"] += 1
+        if declined := refusal(entry):
+            results[f"odmowa {endpoint}: {declined}"] += 1
             continue
         if endpoint in {
             "daily-bonus/collect",
