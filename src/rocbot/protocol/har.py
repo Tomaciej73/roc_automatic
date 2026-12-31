@@ -2,7 +2,9 @@
 
 Tokeny, adresy e-mail, kody sesji i zapytania w adresach URL są zawsze ukryte. Nicki, numery
 graczy, nazwy sojuszy i komunikaty serwera zastępują stałe numery, na przykład <ukryto-3>.
-Pokazuje je dopiero --nazwy. Wynik nadal opisuje konto, więc nie dodawaj go do repozytorium.
+Odpowiedzi portalu w JSON nie mają schematu, więc widać w nich tylko napisy ze znanych pól
+technicznych. Resztę pokazuje dopiero --nazwy. Wynik nadal opisuje konto, więc nie dodawaj go
+do repozytorium.
 """
 
 import argparse
@@ -26,6 +28,7 @@ BROKEN = (
     TypeError,
     AttributeError,
     OverflowError,
+    RecursionError,
     struct.error,
 )
 # Strona startowa gry, bez wiadomości protobuf.
@@ -35,13 +38,35 @@ SECRET = re.compile(
     |authorization|cookie|credential|api_?key""",
     re.I | re.X,
 )
-# Sekrety w treści napisów. Portal zwraca token logowania w zapytaniu adresu redirectUrl.
-INSIDE = (
-    (re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "<ukryto>"),
-    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]+\.[\w-]*"), "<ukryto>"),
-    (re.compile(r"((?:https?|wss?)://[^\s?#\\\"'<>]*)[?#][^\s\\\"'<>]+", re.I), r"\1?<ukryto>"),
-    (re.compile(r"([?#&][\w.%\[\]-]+=)[^\s?#&\\\"'<>]+"), r"\1<ukryto>"),
+# Klucze JSON bez schematu. W schemacie takie człony bywają zwykłe, na przykład season_pass.
+JSON_SECRET = re.compile(
+    r"pass(code|wd)?|auth|sid|bearer|access_?key|refresh|otp|nonce|[cx]srf", re.I
 )
+JSON_OPEN = re.compile(
+    r"""(cdn)?url | (game|market|world)id | locale | language | platform | appstore | version
+    | clientversion | device(hardware|manufacturer)? | network(type)?
+    | operatingsystem(name|version) | currencycode | localizedprice | productidentifier
+    | sociallogins | (error|status)?code | status | type""",
+    re.I | re.X,
+)
+# Sekrety w treści napisów. Portal zwraca token logowania w zapytaniu adresu redirectUrl.
+INSIDE = [
+    (re.compile(pattern, re.I), cover)
+    for pattern, cover in (
+        (r"\beyJ[\w-]{8,}\.[\w-]+\.[\w-]*", "<ukryto>"),
+        (r"(://)[^\s/?#@\\\"'<>]+@", r"\1<ukryto>@"),
+        (r"[\w.+-]+@[\w-]+(\.[\w-]+)+", "<ukryto>"),
+        (r"((?:(?:https?|wss?):/)?/[^\s?#\\\"'<>]*)[?#][^\s\\\"'<>]+", r"\1?<ukryto>"),
+        (r"([?#&][\w.%\[\]-]+=)[^\s?#&\\\"'<>]+", r"\1<ukryto>"),
+        (r"(%3F)[^\s\\\"'<>]+", r"\1<ukryto>"),
+        (
+            r"(?<![\w.-])((?:[\w.-]*(?:token|session|passw|secret|jwt)[\w.-]*|sid|auth|passcode)=)"
+            r"[^\s;&,\\\"'<>]+",
+            r"\1<ukryto>",
+        ),
+        (r"\b(Bearer|Basic) +(?=\S*[\d=._-])[\w.~+/=-]{6,}", r"\1 <ukryto>"),
+    )
+]
 # Wzorzec dostaje "Wiadomość.pole". Pola id, name i description bywają techniczne, na przykład
 # City_Capital, dlatego zakrywamy je tylko w wiadomościach o ludziach i sojuszach.
 PERSON = re.compile(
@@ -62,12 +87,22 @@ PERSON = re.compile(
 
 @cache
 def private(message, field):
-    if SECRET.search(field):
+    if SECRET.search(field) or message == "konto" and JSON_SECRET.fullmatch(field):
         return "secret"
     # Ta lista miesza numery gracza i incydentu, więc nie może trafić do wspólnej numeracji.
     if field == "mergedSeeds":
         return "mixed"
-    return "person" if PERSON.search(f"{message}.{field}") else None
+    if PERSON.search(f"{message}.{field}"):
+        return "person"
+    # Bez schematu nie wiadomo, czym jest napis pod nieznanym kluczem.
+    known = message != "konto" or JSON_OPEN.fullmatch(field.replace("_", ""))
+    return None if known else "text"
+
+
+def scrub(text):
+    for pattern, cover in INSIDE:
+        text = pattern.sub(cover, text)
+    return text
 
 
 class Mask:
@@ -81,13 +116,20 @@ class Mask:
         if kind == "secret" and value:
             return "<ukryto>"
         if isinstance(value, str):
-            for pattern, cover in INSIDE:
-                value = pattern.sub(cover, value)
+            value = scrub(value)
         if not kind or not value or self.names or isinstance(value, dict | list):
             return value
-        if kind == "mixed":
-            return "<ukryto>"
+        if kind == "text":
+            return "<ukryto>" if isinstance(value, str) else value
+        return "<ukryto>" if kind == "mixed" else self.number(value)
+
+    def number(self, value):
         return self.people.setdefault(str(value), f"<ukryto-{len(self.people) + 1}>")
+
+    def key(self, name):
+        """Kluczem w JSON bywa e-mail albo numer gracza. Osobne numery nie sklejają wpisów."""
+        plain = self.names or re.fullmatch(r"[A-Za-z_][\w.-]*", name, re.ASCII)
+        return name if plain and scrub(name) == name else self.number(name)
 
     def sweep(self, value):
         """Numer gracza bywa też w polach, których nazwa tego nie zdradza."""
@@ -100,15 +142,17 @@ class Mask:
 
 
 def clean(value, hide, key=""):
-    """Odpowiedzi JSON z /core/api nie mają schematu, zostają same nazwy kluczy."""
-    value = hide("konto", key, value)
-    if isinstance(value, dict):
-        return {name: clean(item, hide, name) for name, item in value.items()}
-    if isinstance(value, list):
+    """Odpowiedzi JSON z portalu nie mają schematu, zostają same nazwy kluczy."""
+    kind = private("konto", key)
+    if isinstance(value, dict) and kind != "secret":
+        return {hide.key(name): clean(item, hide, name) for name, item in value.items()}
+    if isinstance(value, list) and kind != "secret":
         return [clean(item, hide, key) for item in value]
-    if isinstance(value, str) and value[:1] in ("{", "["):
-        return body(value, hide)
-    return value
+    # JSON zapisany jako napis trzeba najpierw rozłożyć, bo znaki mogą być w nim zakodowane.
+    if isinstance(value, str) and kind in (None, "text"):
+        if value.lstrip()[:1] in ("{", "[", '"'):
+            return body(value, hide)
+    return hide("konto", key, value)
 
 
 def body(text, hide):
@@ -142,12 +186,15 @@ def sent(entry, path, book):
     if name := book.endpoints.get(path, {}).get("request"):
         return {"request": {"@type": name, **book.decode(name, text.encode("latin1"))}}
     if path.startswith("/game/") and path not in book.endpoints and path != STATIC:
-        book.unknown[path] += 1
+        book.unknown[scrub(path)] += 1
     return {"request": body(text, book.hide)} if text else {}
 
 
 def received(entry, path, book):
     content = entry["response"]["content"]
+    if path in book.endpoints and content.get("text") is None:
+        # Przeglądarka usuwa treść wcześniejszych odpowiedzi po odświeżeniu strony.
+        return {"error": "no_content"}
     if "protobuf" in (content.get("mimeType") or ""):
         return envelope(read_content(entry), book)
     return {"response": body(content.get("text"), book.hide)}
@@ -180,11 +227,16 @@ def frames(text):
             yield command, {name.lower(): value for name, _, value in headers}, "".join(rest)
 
 
+def technical(value):
+    return value if re.fullmatch(r"[a-z/-]{0,40}", value) else "?"
+
+
 def socket(message, book):
     """Zdarzenia gry i czat. Rozmowy należą do innych graczy, więc zostaje sam rodzaj ramki."""
-    time = datetime.fromtimestamp(message["time"], UTC).isoformat(timespec="milliseconds")
-    row = dict(time=time.replace("+00:00", "Z"), direction=message["type"])
+    row = dict(time=None, direction=message.get("type"))
     try:
+        time = datetime.fromtimestamp(message["time"], UTC).isoformat(timespec="milliseconds")
+        row["time"] = time.replace("+00:00", "Z")
         text = message["data"]
         if message.get("opcode") == 2:
             text = base64.b64decode(text).decode("utf-8")
@@ -192,8 +244,13 @@ def socket(message, book):
             plugin, method, topic = (
                 headers.get(f"x-socketserver-{key}", "") for key in ("plugin", "method", "topic")
             )
-            # Dalsza część tematu to numer sojuszu.
-            frame = dict(command=command, plugin=plugin, method=method, topic=topic.split("-")[0])
+            # Temat zawiera numer sojuszu lub rozmówcy, więc zostaje tylko jego rodzaj.
+            frame = dict(
+                command=command,
+                plugin=technical(plugin),
+                method=technical(method),
+                topic=re.match(r"[a-z]*", topic)[0],
+            )
             if plugin == "events" and content:
                 # Ta sama koperta co w odpowiedzi HTTP, zapisana jako tekst w JSON.
                 frame |= envelope(json.loads(content)["serialized"].encode("latin1"), book)
@@ -207,7 +264,7 @@ def describe(entry, book):
     url = urlsplit(entry["request"]["url"])
     if not (url.hostname or "").endswith(".riseofcultures.com"):
         return
-    place = dict(host=url.hostname, path=url.path)
+    place = dict(host=url.hostname, path=scrub(url.path))
     messages = entry.get("_webSocketMessages")
     if messages is None:
         yield place | http(entry, url.path, book)
@@ -222,13 +279,18 @@ def entries(path):
 
 def versions(content):
     """Wersje klienta z nagłówków żądań. Zwykle jest jedna."""
-    found = {
-        header["value"]
-        for entry in content
-        for header in entry["request"]["headers"]
-        if header["name"].lower() == "x-clientversion"
-    }
-    return {value for value in found if re.fullmatch(r"\d+(\.\d+){1,3}", value)}
+    found = set()
+    for entry in content:
+        try:
+            found |= {
+                header["value"]
+                for header in entry["request"]["headers"]
+                if header["name"].lower() == "x-clientversion"
+                and re.fullmatch(r"\d+(\.\d+){1,3}", header["value"])
+            }
+        except BROKEN:
+            continue
+    return found
 
 
 def rows(path, names=False):
@@ -238,11 +300,14 @@ def rows(path, names=False):
     known = [version for version in sorted(used, reverse=True) if load(version)]
     book = Schema(load(*known[:1]), Mask(names))
     book.unknown.update(f"klient {version}" for version in used - {book.client})
-    found = [
-        {"entry": number, **row}
-        for number, entry in enumerate(content)
-        for row in describe(entry, book)
-    ]
+    found = []
+    for number, entry in enumerate(content):
+        try:
+            part = list(describe(entry, book))
+        except BROKEN:
+            # Uszkodzony wpis nie może ukryć pozostałych.
+            part = [dict(path="?", error="decode_failed")]
+        found += [{"entry": number, **row} for row in part]
     return book.hide.sweep(found), book
 
 
@@ -256,7 +321,7 @@ def line(row):
     title = request.get("@type") if isinstance(request, dict) else request
     if "direction" in row:
         title = " ".join(filter(None, map(row.get, ("direction", "command", "plugin", "method"))))
-    status = row.get("status", "gniazdo")
+    status = row.get("status", "gniazdo" if "direction" in row else "?")
     for failure in filter(None, map(row.get, ("errorType", "error"))):
         status = f"{status} {failure}"
     return f"{row['entry']:>4}  {status}  {row['path']}  {title or '—'} → {text or '—'}"
@@ -277,7 +342,12 @@ def main():
     if args.wpis is not None:
         found = [row for row in found if row["entry"] == args.wpis]
     if args.wynik:
-        args.wynik.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
+        text = json.dumps(found, ensure_ascii=False, indent=1)
+        try:
+            args.wynik.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            print(f"Nie udało się zapisać {args.wynik} ({type(exc).__name__}).")
+            return 2
         print(f"Zapisano {len(found)} wpisów w {args.wynik}")
     elif args.wpis is not None:
         print(json.dumps(found, ensure_ascii=False, indent=2))
@@ -285,6 +355,9 @@ def main():
         for row in found:
             if row["path"] != STATIC:
                 print(line(row))
+    if lost := sum(row.get("error") == "no_content" for row in found):
+        print(f"Bez treści odpowiedzi: {lost}. Przeglądarka usuwa ją po odświeżeniu strony.")
+        print("Wyeksportuj nagranie przed odświeżeniem, opis jest w docs/protocol.md.")
     if book.unknown:
         print(f"Poza schematem {book.client}: " + ", ".join(sorted(book.unknown)))
         print("Gra ma nowszą wersję albo nową wiadomość. Odtwórz schemat z tego nagrania:")

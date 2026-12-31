@@ -111,6 +111,22 @@ def test_changed_field_type_is_not_guessed(book, message, raw, expected, unknown
     assert book.decode(message, raw) == expected and list(book.unknown) == [unknown]
 
 
+def test_every_kind_of_number_is_supported():
+    """Obecna gra nie używa części typów. Nowa wersja może zacząć, a błąd dałby fałszywe liczby."""
+    kinds = ["sint32", "sint64", "fixed32", "sfixed32", "fixed64", "sfixed64", "uint32", "bool"]
+    fields = {str(number): [kind, kind] for number, kind in enumerate(kinds, 1)}
+    fields["9"] = ["states", "State", "repeated"]
+    data = dict(client="1", endpoints={}, messages={"A": fields}, enums={"State": {"1": "ON"}})
+    raw = field(1, 3) + field(2, 4)
+    for number, layout, value in ((3, "<I", 7), (4, "<i", -7), (5, "<Q", 8), (6, "<q", -8)):
+        wire = 5 if struct.calcsize(layout) == 4 else 1
+        raw += bytes([number << 3 | wire]) + struct.pack(layout, value)
+    raw += field(7, 9) + field(8, 1) + field(9, b"\x01\x02")
+    small = Schema(data)
+    assert list(small.decode("A", raw).values()) == [-2, 2, 7, -7, 8, -8, 9, True, ["ON", 2]]
+    assert dict(small.unknown) == {"State 2": 1}
+
+
 def test_cut_list_is_an_error(book):
     with pytest.raises(ProtocolError):
         book.decode("BattleLogEntryUnitAttack", field(3, b"\x01\x80"))
@@ -171,7 +187,7 @@ def test_unreadable_reply_keeps_status_and_request(tmp_path):
     for row in (page, empty):
         assert row["request"]["started_at"] == "1970-01-01T00:00:05Z"
     assert (page["status"], page["response"]) == (502, "24 zn.")
-    assert (empty["status"], empty["error"]) == (200, "decode_failed")
+    assert (empty["status"], empty["error"]) == (200, "no_content")
     assert reply["response"][0]["city_id"] == 200 and reply["error"] == "decode_failed"
     assert good["response"] == [{"@type": "UUID", "value": "x"}] and "error" not in good
     assert "502" in har.line(page) and "ProductionQueueMultipleRequest" in har.line(page)
@@ -189,15 +205,34 @@ def test_malformed_frame_does_not_hide_the_rest(tmp_path, content):
     plain["response"]["content"] = dict(mimeType="application/x-protobuf", text=None)
     good = call("/game/startup", b"", wrap("UUID", field(1, b"x")))
     (*broken, last), _ = har.rows(recording(tmp_path, entry, unread, plain, good))
-    assert [row["error"] for row in broken] == ["decode_failed"] * 3
+    assert [row["error"] for row in broken] == ["decode_failed", "no_content", "no_content"]
     assert last["response"] == [{"@type": "UUID", "value": "x"}]
+
+
+def test_malformed_entry_does_not_hide_the_rest(tmp_path):
+    good = call("/game/startup", b"", wrap("UUID", field(1, b"x")))
+    bare, address, status, deep = (call("/game/startup", b"", b"") for _ in range(4))
+    del bare["request"]["headers"], bare["startedDateTime"]
+    address["request"]["url"] = "https://[x/"
+    del status["response"]["status"]
+    deep["response"]["content"] = dict(mimeType="application/json", text="[" * 100_000)
+    entry = call("/ws/stomp", b"", b"")
+    times = (dict(type="receive", opcode=1, data="\n") | extra for extra in ({}, {"time": None}))
+    entry |= dict(_webSocketMessages=list(times))
+    rows, _ = har.rows(recording(tmp_path, bare, address, status, deep, entry, good))
+    (*broken, last) = rows
+    assert [row["entry"] for row in rows] == [0, 1, 2, 3, 4, 4, 5]
+    assert [row["error"] for row in broken] == ["decode_failed"] * 6
+    assert last["response"] == [{"@type": "UUID", "value": "x"}]
+    assert [har.line(row).split()[1] for row in broken[:5:4]] == ["?", "gniazdo"]
 
 
 def test_unknown_address_is_reported_without_request_body(tmp_path):
     known = ("/game/startup", "/game/loading-process", "/core/api/x")
     entries = [call(path, b"", wrap("UUID", b"")) for path in (*known, "/game/nowosc")]
+    entries.append(call("/game/nowosc/jan@example.org", b"", b""))
     _, book = har.rows(recording(tmp_path, *entries))
-    assert list(book.unknown) == ["/game/nowosc"]
+    assert list(book.unknown) == ["/game/nowosc", "/game/nowosc/<ukryto>"]
 
 
 def test_newer_client_is_reported(tmp_path):
@@ -224,21 +259,35 @@ def test_json_answers_hide_account_data():
             sessionId="s-1",
             accountId=900100,
             worldId=2,
-            meta=dict(playerName="Nick", device="PC"),
+            meta=dict(playerName="Nick", device="PC", deviceName="Laptop Jana", cents=999),
+            url="https://eu2.riseofcultures.com/",
             info="Napisz do gracz@example.org",
             nested=json.dumps(dict(jwt="tajny", ok=True)),
+            players={"jan@x.pl": 1, "ola@x.pl": 2, "900100": 3, "Jan K.": 4},
         )
     )
     assert har.body(text, har.Mask()) == dict(
         sessionId="<ukryto>",
         accountId="<ukryto-1>",
         worldId=2,
-        meta=dict(playerName="<ukryto-2>", device="PC"),
-        info="Napisz do <ukryto>",
+        meta=dict(playerName="<ukryto-2>", device="PC", deviceName="<ukryto>", cents=999),
+        url="https://eu2.riseofcultures.com/",
+        info="<ukryto>",
         nested=dict(jwt="<ukryto>", ok=True),
+        players={"<ukryto-3>": 1, "<ukryto-4>": 2, "<ukryto-1>": 3, "<ukryto-5>": 4},
     )
+    shown = har.body(text, har.Mask(names=True))
+    assert shown["info"] == "Napisz do <ukryto>" and shown["meta"]["deviceName"] == "Laptop Jana"
+    assert list(shown["players"])[2:] == ["900100", "Jan K."] and "@" not in str(shown)
     assert har.body("to nie jest JSON", har.Mask()) == "16 zn."
     assert har.body('"sam-token"', har.Mask()) == "11 zn."
+
+
+def portal(path, data):
+    entry = call(path, b"", b"")
+    entry["request"]["url"] = "https://eu-play.riseofcultures.com" + path
+    entry["response"]["content"] = dict(mimeType="application/json", text=json.dumps(data))
+    return entry
 
 
 @pytest.mark.parametrize("names_shown", [False, True])
@@ -246,34 +295,88 @@ def test_tokens_inside_texts_are_hidden(tmp_path, names_shown):
     """Portal zwraca token logowania w adresie, więc nazwa pola go nie zdradza."""
     data = dict(
         redirectUrl="https://eu0.riseofcultures.com/?token=tajny-1&x=1",
-        next="/play?lang=pl&token=tajny-2",
+        next="/play?tajny-2",
         socket="Połącz z wss://eu2.riseofcultures.com/ws#tajny-3 teraz",
         note="eyJhbGciOiJub25l.eyJzdWIiOiIxIn0.tajny-4",
-        authorization="Basic tajny-5",
+        form="token=tajny-5&x=1",
+        header="Bearer tajny-6",
+        store="sid=tajny-7; Path=/",
+        encoded="https%3A%2F%2Feu0.riseofcultures.com%2F%3Ftoken%3Dtajny-8",
+        place="https://jan:tajny-9@example.org/x",
         text="Napisz do gracz@example.org",
+        many=["session=tajny-10"],
+        relative="?lang=pl&token=tajny-11",
     )
-    data["nested"] = json.dumps(dict(data, deeper=json.dumps(data)))
-    login = call("/api/login", b"", b"")
-    login["request"]["url"] = "https://eu-play.riseofcultures.com/api/login?token=tajny-6"
-    login["response"]["content"] = dict(mimeType="application/json", text=json.dumps(data))
-    shop = wrap("BrowserShopUrlResponse", field(1, b"https://example.org/?session=tajny-7"))
-    path = recording(tmp_path, login, call("/game/startup", b"", shop))
-    found, _ = har.rows(path, names_shown)
-    text = json.dumps(found, ensure_ascii=False) + "".join(map(har.line, found))
-    assert "tajny" not in text and "gracz@" not in text
-    (reply, game) = (row["response"] for row in found)
-    assert reply["redirectUrl"] == "https://eu0.riseofcultures.com/?<ukryto>"
-    assert reply["next"] == "/play?lang=<ukryto>&token=<ukryto>"
-    assert reply["socket"] == "Połącz z wss://eu2.riseofcultures.com/ws?<ukryto> teraz"
-    # JSON zapisany jako napis nadal da się odczytać.
-    assert reply["nested"]["deeper"]["redirectUrl"] == reply["redirectUrl"]
+    keys = ("authorization", "passcode", "auth", "sid", "accessKey", "password", "refresh")
+    data |= dict.fromkeys(keys, "tajny-12")
+    # Ten sam JSON zapisany jako napis: zwykły, z odstępem, podwójny i ze znakami zakodowanymi.
+    plain = json.dumps(data)
+    coded = plain.replace("=", "\\u003d").replace("&", "\\u0026")
+    nested = dict(plain=plain, space="\n " + plain, twice=json.dumps(plain), coded=coded)
+    shop = wrap("BrowserShopUrlResponse", field(1, b"https://example.org/?session=tajny-13"))
+    entries = (
+        portal("/api/login?token=tajny-14", data | nested),
+        portal("/confirm/jan@example.org/eyJhbGciOiJub25l.eyJzdWIiOiIxIn0.tajny-15", 1),
+        call("/game/startup", b"", shop),
+    )
+    found, _ = har.rows(recording(tmp_path, *entries), names_shown)
+    shown = json.dumps(found, ensure_ascii=False) + "".join(map(har.line, found))
+    assert "tajny" not in shown and "gracz@" not in shown and "jan" not in shown
+    reply, _, game = (row["response"] for row in found)
     assert game == [{"@type": "BrowserShopUrlResponse", "url": "https://example.org/?<ukryto>"}]
+    assert found[1]["path"] == "/confirm/<ukryto>/<ukryto>"
+    inner = [{key: reply[name][key] for key in data} for name in ("plain", "space", "coded")]
+    assert inner == [{key: reply[key] for key in data}] * 3 and reply["twice"].endswith(" zn.")
+    assert {reply[key] for key in keys} == {"<ukryto>"}
+    visible = dict(
+        redirectUrl="https://eu0.riseofcultures.com/?<ukryto>",
+        next="/play?<ukryto>",
+        socket="Połącz z wss://eu2.riseofcultures.com/ws?<ukryto> teraz",
+        note="<ukryto>",
+        form="token=<ukryto>&x=<ukryto>",
+        header="Bearer <ukryto>",
+        store="sid=<ukryto>; Path=/",
+        encoded="https%3A%2F%2Feu0.riseofcultures.com%2F%3F<ukryto>",
+        place="https://<ukryto>@example.org/x",
+        text="Napisz do <ukryto>",
+        many=["session=<ukryto>"],
+        relative="?lang=<ukryto>&token=<ukryto>",
+    )
+    if not names_shown:
+        # Bez schematu nieznany napis może należeć do gracza.
+        visible = {key: "<ukryto>" for key in visible} | dict(many=["<ukryto>"])
+        visible["text"] = reply["text"]
+    assert {key: reply[key] for key in visible} == visible
+
+
+def test_ordinary_texts_stay_readable():
+    for text in (
+        "Production2_Building_BronzeAge_Farm_Domestic_3",
+        "Basic resources, Bearer of tidings",
+        "trade_tokens",
+        "City_Capital:12",
+        "https://eu2-chat.riseofcultures.com/ws/stomp",
+        "Czy to dobry wynik? Tak: 3/4",
+    ):
+        assert har.scrub(text) == text
+    # Pole player_name w katalogu to zasady nazw, a nie nick.
+    book = Schema(load(), har.Mask())
+    rules = field(14, field(1, 5))
+    assert book.decode("ConstantsDefinitionDTO", rules) == {"player_name": {"minLength": 5}}
 
 
 def test_portal_names_and_numbers_are_hidden():
     data = dict(allianceName="Sojusz", userId=900100, user_id="900100", other=1)
+    data |= dict(message="Gracz Jan nie istnieje", nick="Jan", errorCode="E_12", code="E_12")
     assert har.body(json.dumps(data), har.Mask()) == dict(
-        allianceName="<ukryto-1>", userId="<ukryto-2>", user_id="<ukryto-2>", other=1
+        allianceName="<ukryto-1>",
+        userId="<ukryto-2>",
+        user_id="<ukryto-2>",
+        other=1,
+        message="<ukryto>",
+        nick="<ukryto>",
+        errorCode="E_12",
+        code="E_12",
     )
     assert har.body(json.dumps(data), har.Mask(names=True)) == data
 
@@ -304,6 +407,7 @@ def test_command_line(tmp_path, monkeypatch, capsys):
         reply = call("/core/api/x", b"", b"")
         reply["response"]["content"] = dict(mimeType="application/json", text=json.dumps(value))
         entries.append(reply)
+    entries.append(call(har.STATIC, b"", b""))
     path, target = recording(tmp_path, *entries), tmp_path / "wynik.json"
 
     def run(*args):
@@ -312,6 +416,15 @@ def test_command_line(tmp_path, monkeypatch, capsys):
 
     code, text = run()
     assert code == 0 and text.count("UUID") == 2 and "Poza schematem" not in text
+    assert har.STATIC not in text and len(text.splitlines()) == 5
+    code, text = run("--wpis", "1")
+    assert code == 0 and json.loads(text)[0]["response"] == [{"@type": "UUID", "value": "b"}]
+    code, text = run("-o", str(tmp_path / "brak" / "wynik.json"))
+    assert code == 2 and text.startswith("Nie udało się zapisać")
+    # Po odświeżeniu strony Chrome eksportuje same adresy wcześniejszych wpisów.
+    del entries[0]["response"]["content"]["text"]
+    recording(tmp_path, *entries)
+    assert "Bez treści odpowiedzi: 1." in run()[1] and "Bez treści" not in text
     assert run("--wpis", "1", "-o", str(target))[0] == 0
     (row,) = json.loads(target.read_text(encoding="utf-8"))
     assert (row["entry"], row["response"]) == (1, [{"@type": "UUID", "value": "b"}])
@@ -326,6 +439,8 @@ def test_socket_frames(tmp_path):
     head = "MESSAGE\nX-SocketServer-Plugin:{}\nX-SocketServer-Topic:alliance-900100\n"
     event = head.format("events") + "\n" + body + "\0"
     chat = head.format("chat") + "X-SocketServer-Method:send\r\n\r\n" + '{"message":"cześć"}\0'
+    private = "MESSAGE\nX-SocketServer-Plugin:chat\nX-SocketServer-Topic:private.900100-1\n"
+    private += "X-SocketServer-Method:Nick 900100\n\n\0"
     frames = [
         dict(type="send", time=1767175200.25, opcode=1, data="CONNECT\npasscode:jwt\n\n\0"),
         dict(type="receive", time=1767175201, opcode=1, data="\n"),
@@ -337,16 +452,18 @@ def test_socket_frames(tmp_path):
             data=base64.b64encode(chat.encode()).decode(),
         ),
         dict(type="receive", time=1767175204, opcode=1, data="tekst spoza STOMP"),
+        dict(type="receive", time=1767175205, opcode=1, data=private),
     ]
     entry = call("/ws/stomp", b"", b"")
     entry |= dict(_webSocketMessages=frames)
-    (connect, push, talk, other), _ = har.rows(recording(tmp_path, entry))
+    (connect, push, talk, other, whisper), _ = har.rows(recording(tmp_path, entry))
     assert (connect["time"], connect["command"]) == ("2025-12-31T10:00:00.250Z", "CONNECT")
     assert push["response"] == [{"@type": "WorkersPush", "city_id": 200}]
     assert (talk["plugin"], talk["method"], talk["topic"]) == ("chat", "send", "alliance")
     assert (other["time"], other["error"]) == ("2025-12-31T10:00:04.000Z", "decode_failed")
-    text = json.dumps([connect, push, talk, other], ensure_ascii=False)
-    assert not any(secret in text for secret in ("jwt", "cześć", "900100", "spoza"))
+    assert (whisper["topic"], whisper["method"]) == ("private", "?")
+    text = json.dumps([connect, push, talk, other, whisper], ensure_ascii=False)
+    assert not any(secret in text for secret in ("jwt", "cześć", "900100", "spoza", "Nick"))
     assert "receive MESSAGE events → WorkersPush" in har.line(push)
 
 
