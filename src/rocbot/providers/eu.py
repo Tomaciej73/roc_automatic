@@ -72,6 +72,13 @@ def obj(response):
     return data
 
 
+def declined(raw):
+    try:
+        return wire.Fields(raw).number(WrappedResponse.ERROR_TYPE) != SoftErrorType.NONE
+    except ProtocolError:
+        return False
+
+
 class ReadOnly:
     capabilities = frozenset()
 
@@ -150,8 +157,10 @@ class ReadOnly:
                     label not in READS or data.lstrip().startswith(b"<")
                 ):
                     raise Pause("challenge")
-                if status == 202:
+                # Klient rozpoznaje odmowę po samym errorType, bez względu na status.
+                if status == 202 or label in CALLS and declined(data):
                     self._refused(label, data)
+                    status = 202
                 return httpx.Response(status, content=bytes(data))
         except httpx.TransportError as exc:
             event(
@@ -171,7 +180,7 @@ class ReadOnly:
             self.previous = time.monotonic()
 
     def _refused(self, label, raw):
-        """HTTP 202 to odmowa gry. Bez wyjątku wraca tylko zlecenie oparte na starym stanie."""
+        """Odmowa gry. Bez wyjątku wraca tylko zlecenie oparte na starym stanie."""
         code = wire.Fields(raw).number(WrappedResponse.ERROR_TYPE)
         # Do dziennika trafia nazwa ze schematu. Tekstów z serwera nie zapisujemy.
         name = SoftErrorType(code).name if code in SoftErrorType else code

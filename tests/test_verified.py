@@ -423,6 +423,8 @@ async def test_accepted_write_without_matching_state_does_not_block(live, store)
         (401, 0, "session_expired"),
         (417, 0, "session_expired"),
         (202, EXPIRED, "session_taken"),
+        # Klient gry nie sprawdza statusu, wystarcza mu errorType.
+        (200, EXPIRED, "session_taken"),
         (202, SoftErrorType.REQUEST_CLIENT_OUT_OF_DATE, "new_version"),
     ],
 )
@@ -472,6 +474,7 @@ def refusing(live, answer):
         ((401, b""), "session_expired"),
         ((417, b""), "session_expired"),
         ((202, f(5, EXPIRED)), "session_taken"),
+        ((200, f(5, EXPIRED)), "session_taken"),
         ((202, f(5, SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT)), "temporary"),
         ((429, b""), "temporary"),
         # Bez połączenia żądanie w ogóle nie wyszło.
@@ -534,9 +537,10 @@ def test_session_refusals_count_since_last_result(account, store, offer):
     assert store.session_refusals(key) == 0
 
 
-async def test_outdated_order_is_dropped(live, store):
+@pytest.mark.parametrize("status", [200, 202])
+async def test_outdated_order_is_dropped(live, store, status):
     full = f(5, SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT)
-    a, provider, writes = refusing(live, (202, full))
+    a, provider, writes = refusing(live, (status, full))
     runner = Runner(a, provider, store)
     # Przy niezmienionym stanie odrzucone zlecenie nie jest wysyłane drugi raz.
     assert await runner.cycle() and await runner.cycle()
