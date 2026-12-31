@@ -137,6 +137,10 @@ def check(path):
             "incident/collect",
         }:
             results[endpoint] += 1
+        if entry["response"]["content"].get("text") is None:
+            # Przeglądarka usuwa treść wcześniejszych odpowiedzi po odświeżeniu strony.
+            results["odpowiedzi_bez_treści"] += 1
+            continue
         if endpoint == "startup":
             observations = Observations(results)
             data = read_content(entry)
@@ -146,8 +150,9 @@ def check(path):
                 bytes(wire.Fields(b).one(BuildingDTO.ID)): b for b in city.many(CityDTO.BUILDINGS)
             }
             balances = state.resources.copy()
-            results.update(
-                synchronizacje=1,
+            results["synchronizacje"] += 1
+            # Stan miasta pochodzi z ostatniego odczytu. Kolejne nie mogą się sumować.
+            latest = dict(
                 budynki=len(state.buildings),
                 produkcje=len(state.production),
                 zasoby=len(balances),
@@ -156,6 +161,8 @@ def check(path):
                 przy_cudzie=state.wonder_workers,
                 technologie=len(state.technologies or {}),
             )
+            for name, count in latest.items():
+                results[name] = count
             results["zgodna_wersja"] += int(
                 any(
                     h["name"].lower() == "x-clientversion" and h["value"] == production.VERSION

@@ -720,6 +720,8 @@ def test_har_report(live, tmp_path):
     before = packet(5000)
     state, people = prepare(before, None, live, 5000)
     req = body(state.offers[0], people, f(1, 5000))
+    lost = entry("startup", b"")
+    del lost["response"]["content"]["text"]
     path = tmp_path / "test.har"
     path.write_text(
         json.dumps(
@@ -728,6 +730,8 @@ def test_har_report(live, tmp_path):
                     "entries": [
                         entry("startup", before),
                         entry("production/collect-any-production", response(5000, (2, 3), 12), req),
+                        entry("startup", packet(5000, (2, 3), 12)),
+                        lost,
                         entry("production/queue", f(3, b"PRIVATE") + f(5, 1344618096), status=202),
                         entry("production/queue", f(5, 7), status=202),
                         entry("startup", b"\xff", status=202),
@@ -738,7 +742,10 @@ def test_har_report(live, tmp_path):
         )
     )
     report = check(path)
-    assert report["odbiory"] == report["zgodna_wersja"] == 1
+    assert report["odbiory"] == 1 and report["odpowiedzi_bez_treści"] == 1
+    # Dwa odczyty tego samego miasta. Liczy się stan z ostatniego.
+    assert report["synchronizacje"] == report["zgodna_wersja"] == 2
+    assert (report["budynki"], report["produkcje"], report["pracownicy"]) == (1, 2, 4)
     assert [key for key in report if key.startswith("odmowa")] == [
         "odmowa production/queue: PRODUCTION_NO_FREE_PRODUCTION_SLOT",
         "odmowa production/queue: kod 7",
