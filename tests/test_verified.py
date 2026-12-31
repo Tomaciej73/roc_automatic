@@ -442,7 +442,7 @@ def test_har_report(live, tmp_path):
 
     from rocbot.har import check
 
-    def entry(op, raw, req=b""):
+    def entry(op, raw, req=b"", status=200):
         return {
             "request": {
                 "url": "https://eu3.riseofcultures.com/game/" + op,
@@ -451,7 +451,7 @@ def test_har_report(live, tmp_path):
                 "headers": [{"name": "x-clientversion", "value": VERSION}],
             },
             "response": {
-                "status": 200,
+                "status": status,
                 "content": {
                     "mimeType": "application/x-protobuf",
                     "text": base64.b64encode(raw).decode(),
@@ -471,6 +471,10 @@ def test_har_report(live, tmp_path):
                     "entries": [
                         entry("startup", before),
                         entry("production/collect-any-production", response(5000, (2, 3), 12), req),
+                        entry("production/queue", f(3, b"PRIVATE") + f(5, 1344618096), status=202),
+                        entry("production/queue", f(5, 7), status=202),
+                        entry("startup", b"\xff", status=202),
+                        entry("startup", b"", status=503),
                     ]
                 }
             }
@@ -478,6 +482,13 @@ def test_har_report(live, tmp_path):
     )
     report = check(path)
     assert report["odbiory"] == report["zgodna_wersja"] == 1
+    assert [key for key in report if key.startswith("odmowa")] == [
+        "odmowa production/queue: PRODUCTION_NO_FREE_PRODUCTION_SLOT",
+        "odmowa production/queue: kod 7",
+        "odmowa startup: HTTP 202, treść nieczytelna",
+        "odmowa startup: HTTP 503",
+    ]
+    assert "PRIVATE" not in str(report)
 
 
 def test_reject_incomplete_or_spent_premium(live):

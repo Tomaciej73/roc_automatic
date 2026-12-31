@@ -200,6 +200,7 @@ def test_incident_workers_are_busy_then_released(enabled):
     assert not state.assignments and people["person"] == wire.INCIDENT
     report = Counter()
     obs = Observations(report)
+    chest = f(1, b"ResourceRewardDTO") + f(2, f(2, b"research_points") + f(3, 1))
     for name, clock, row in (("solve", 100, busy), ("sync", 220, WORKER), ("collect", 231, None)):
         request = f(1, 88) + f(2, f(1, clock))
         if name == "solve":
@@ -209,7 +210,7 @@ def test_incident_workers_are_busy_then_released(enabled):
         else:
             response = (
                 wrap(b"CityIncidentsDTO", f(1, b"City_Capital"))
-                + wrap(b"RewardsReceivedResponse", b"")
+                + wrap(b"RewardsReceivedResponse", f(2, f(1, chest)))
                 + wrap(b"InventoryUpdateDTO", wallet(4, b"research_points"))
             )
         obs.observe(
@@ -218,8 +219,27 @@ def test_incident_workers_are_busy_then_released(enabled):
             response,
             state.model_copy(update={"resources": {"research_points": 1}}),
         )
-    assert report["incydenty_punkty_badań"] == 3 and report["incydenty_odebrano"] == 1
+    # Saldo wzrosło z 1 do 4, ale skrzynia dała 1 punkt. Reszta odnowiła się sama.
+    assert report["incydenty_punkty_badań"] == 1 and report["incydenty_odebrano"] == 1
     assert report["incydenty_do_synchronizacji_s"] == 120 and report["incydenty_zwolniono"] == 1
+
+
+def test_battle_result_and_losses_are_declared_by_the_client():
+    battle = f(2, f(1, b"battle"))
+    steps = [
+        ("start", battle),
+        ("complete-wave", battle + f(3, f(1, 1)) + f(4, f(3, 2))),
+        ("complete-wave", battle + f(3, f(1, 2)) + f(4, f(3, 3)) + f(4, f(3, 1))),
+        ("validate", f(1, f(1, b"battle"))),
+        ("finish", battle),
+    ]
+    report = Counter()
+    obs = Observations(report)
+    for recorded in (steps[1:], steps[:1] + steps[3:], steps):
+        assert not report
+        for name, request in recorded:
+            obs.observe("battle/" + name, request, wrap(b"VoidResponse", b""), None)
+    assert report == {"bitwy_przegrane": 1, "bitwy_straty": 6}
 
 
 def upgraded():

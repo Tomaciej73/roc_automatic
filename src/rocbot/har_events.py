@@ -5,10 +5,13 @@ from collections import Counter
 from rocbot.protocol.names import (
     UUID,
     AcceptTradeOfferRequest,
+    BattleResult,
+    BattleState,
     BuildingDTO,
     BuildingIdDTO,
     CityIncidentsDTO,
     CollectAcceptedTradeOfferRequest,
+    CompleteBattleWaveRequest,
     CreateOfferRequest,
     FinishWonderUpgradeRequest,
     GlobalTradeOffersDTO,
@@ -19,7 +22,10 @@ from rocbot.protocol.names import (
     ProductionDTO,
     ProductionQueueMultipleRequest,
     ProductionQueueRequest,
+    ReceivedRewardDTO,
     ResourceDTO,
+    ResourceRewardDTO,
+    RewardsReceivedResponse,
     ReworkedWonderDTO,
     SolveIncidentRequest,
     StartBattleRequest,
@@ -29,6 +35,7 @@ from rocbot.protocol.names import (
     TradeOfferDTO,
     TradeOfferSlotDTO,
     TradeOfferState,
+    UnitCasualtiesDTO,
     ValidateBattleLogRequest,
     WonderProductionLocationDTO,
     WorkerDTO,
@@ -41,6 +48,7 @@ from rocbot.providers.wire import Fields, messages, timestamp
 from rocbot.validation import ProtocolError
 
 BATTLE = ("battle/start", "battle/complete-wave", "battle/validate", "battle/finish")
+OUTCOMES = {BattleState.WON: "bitwy_wygrane", BattleState.LOST: "bitwy_przegrane"}
 BARRACKS = {
     "Unit_BronzeAge_Player_Swordsmen": "piechota_brąz",
     "Unit_BronzeAge_Player_CavalrySpearmen": "kawaleria_brąz",
@@ -98,10 +106,39 @@ class Observations:
         self.global_offers = {}
         self.incidents = {}
         self.battle = None
+        self.outcome, self.losses = None, 0
         self.finished = {}
         self.created = {}
 
-    def incident(self, path, req, rows, delta):
+    def fight(self, path, req, accepted):
+        """Wynik i straty podaje klient w complete-wave. Serwer tylko potwierdza przyjęcie."""
+        # Pozostałe trzy żądania bitwy mają battle_id w tym samym polu co StartBattleRequest.
+        key = bytes(
+            req.one(
+                ValidateBattleLogRequest.BATTLE_ID
+                if path == "battle/validate"
+                else StartBattleRequest.BATTLE_ID
+            )
+        )
+        step = BATTLE.index(path)
+        if step == 0:
+            self.battle, self.outcome, self.losses = (key, 0), None, 0
+        next_wave = step == 1 and self.battle == (key, 2)
+        if not accepted or not (next_wave or self.battle == (key, step)):
+            return
+        self.battle = (key, step + 1)
+        if step == 1:
+            result = Fields(req.one(CompleteBattleWaveRequest.RESULT, default=b""))
+            self.outcome = OUTCOMES.get(result.number(BattleResult.STATE))
+            self.losses += sum(
+                Fields(row).number(UnitCasualtiesDTO.AMOUNT)
+                for row in req.many(CompleteBattleWaveRequest.CASUALTIES)
+            )
+        elif step == 3:
+            self.report[self.outcome or "bitwy_bez_wyniku"] += 1
+            self.report["bitwy_straty"] += self.losses
+
+    def incident(self, path, req, rows):
         if path == "incident/spawn" or path == "incident/seen":
             return
         # SyncIncidentRequest i CollectIncidentRequest mają te same numery id i czasu.
@@ -136,8 +173,17 @@ class Observations:
                 and "RewardsReceivedResponse" in rows
             ):
                 self.report["incydenty_odebrano"] += 1
-                if delta.get("research_points", 0) > 0:
-                    self.report["incydenty_punkty_badań"] += delta["research_points"]
+                # Saldo punktów badań rośnie też samo co godzinę, więc liczy się tylko nagroda.
+                for item in rows["RewardsReceivedResponse"].many(RewardsReceivedResponse.REWARDS):
+                    kind, value = wire.unpack(Fields(item).one(ReceivedRewardDTO.REWARD))
+                    reward = Fields(value)
+                    if (
+                        kind == "ResourceRewardDTO"
+                        and reward.text(ResourceRewardDTO.RESOURCE) == "research_points"
+                    ):
+                        self.report["incydenty_punkty_badań"] += reward.number(
+                            ResourceRewardDTO.AMOUNT
+                        )
                 del self.finished[ident]
 
     def trading(self, path, req, rows, delta, response):
@@ -237,7 +283,7 @@ class Observations:
                     }
                 )
         if path.startswith("incident/"):
-            self.incident(path, req, rows, delta)
+            self.incident(path, req, rows)
         elif path.startswith("trading/"):
             self.trading(path, req, rows, delta, response)
         elif path == "wonder/finish-upgrade" and kinds["ReworkedWonderDTO"] == 1:
@@ -246,21 +292,7 @@ class Observations:
             ) == req.one(FinishWonderUpgradeRequest.WONDER_DEFINITION_ID):
                 self.report["odebrane_ulepszenia_cudu"] += 1
         elif path in BATTLE:
-            # Pozostałe trzy żądania bitwy mają battle_id w tym samym polu co StartBattleRequest.
-            key = bytes(
-                req.one(
-                    ValidateBattleLogRequest.BATTLE_ID
-                    if path == "battle/validate"
-                    else StartBattleRequest.BATTLE_ID
-                )
-            )
-            step = BATTLE.index(path)
-            if step == 0:
-                self.battle = (key, 0)
-            if self.battle == (key, step) and kinds == {"VoidResponse": 1}:
-                self.battle = (key, step + 1)
-                if step == 3:
-                    self.report["bitwy_bez_potwierdzonego_wyniku"] += 1
+            self.fight(path, req, kinds == {"VoidResponse": 1})
         elif (
             path == "production/collect-any-production"
             and ProductionCollectRequest.RESOURCE_DEFINITION_IDS in req.items

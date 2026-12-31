@@ -39,6 +39,17 @@ class Any:
     VALUE = 2
 
 
+class BattleResult:
+    STATE = 1
+    LOST_REASON = 2
+
+
+class BattleState(IntEnum):
+    STARTED = 0
+    WON = 1
+    LOST = 2
+
+
 class BuildingDTO:
     ID = 1
     DEFINITION_ID = 2
@@ -127,6 +138,16 @@ class CommanderDTO:
 class CommandersDTO:
     UNLOCKED = 1
     DECK = 2
+
+
+class CompleteBattleWaveRequest:
+    COMPLETE_AT = 1
+    BATTLE_ID = 2
+    RESULT = 3
+    CASUALTIES = 4
+    COMMANDER_NAMES_USED = 5
+    ENEMY_CASUALTIES = 6
+    PLAYER_SQUADS = 7
 
 
 class CreateOfferRequest:
@@ -421,6 +442,13 @@ class ResourceDefinitionDTO:
     GROUP = 7
 
 
+class ResourceRewardDTO:
+    BASE_DATA = 1
+    RESOURCE = 2
+    AMOUNT = 3
+    DYNAMIC_AMOUNT_ID = 4
+
+
 class RewardsReceivedResponse:
     REWARDS = 2
     FEATURE = 3
@@ -628,6 +656,13 @@ class TreasureHuntDTO:
 
 class UUID:
     VALUE = 1
+
+
+class UnitCasualtiesDTO:
+    BUILDING_ID = 1
+    UNIT_DEFINITION_ID = 2
+    AMOUNT = 3
+    SLOT = 4
 
 
 class UnitRewardDTO:

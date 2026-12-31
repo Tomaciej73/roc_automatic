@@ -20,6 +20,7 @@ from rocbot.protocol.names import (
     ProductionDTO,
     ProductionQueueMultipleRequest,
     ProductionQueueRequest,
+    SoftErrorType,
     UnitSquadDTO,
     UnitStationedBuildingDTO,
     WrappedResponse,
@@ -93,6 +94,18 @@ def describe_queue(request, response, results):
             results[f"farma_{kind}_{period}"] += 1
 
 
+def refusal(entry):
+    """Status i nazwa kodu odmowy. Tekstów z serwera nie pokazujemy."""
+    status = entry["response"]["status"]
+    if status != 202:
+        return f"HTTP {status}"
+    try:
+        code = wire.Fields(read_content(entry)).number(WrappedResponse.ERROR_TYPE)
+    except ProtocolError, KeyError, ValueError:
+        return "HTTP 202, treść nieczytelna"
+    return SoftErrorType(code).name if code in SoftErrorType else f"kod {code}"
+
+
 def check(path):
     with path.open(encoding="utf-8-sig") as src:
         entries = json.load(src)["log"]["entries"]
@@ -108,11 +121,13 @@ def check(path):
             url.scheme != "https"
             or not (url.hostname or "").endswith(".riseofcultures.com")
             or req["method"] != "POST"
-            or entry["response"]["status"] != 200
             or not url.path.startswith("/game/")
         ):
             continue
         endpoint = url.path[6:]
+        if entry["response"]["status"] != 200:
+            results[f"odmowa {endpoint}: {refusal(entry)}"] += 1
+            continue
         if endpoint in {
             "daily-bonus/collect",
             "incident/spawn",
