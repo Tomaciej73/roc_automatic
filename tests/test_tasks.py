@@ -239,6 +239,23 @@ async def test_timeout_is_reconciled_and_never_reissued(account, provider, store
     assert len(provider.executed) == 1 and provider.reconciled == ["test1"]
 
 
+@pytest.mark.parametrize("missing", [None, "capabilities", "production", "resources"])
+async def test_incomplete_read_does_not_settle_write(account, provider, store, data, missing):
+    provider.answer = TimeoutError()
+    runner = Runner(account, provider, store)
+    assert await runner.cycle()
+    with store.db:
+        store.db.execute("UPDATE history SET at=at-3600 WHERE result='pending'")
+    if missing == "capabilities":
+        provider.capabilities = frozenset()
+    elif missing:
+        data[missing] = None
+    for _ in range(account.login_limit + 1):
+        assert await runner.cycle() and not store.failures(runner.key)
+        assert bool(store.unsettled(runner.key)) is bool(missing)
+    assert len(provider.executed) == 1
+
+
 @pytest.mark.parametrize("outcome", ["expired", "already_used"])
 async def test_code_history(account, provider, store, offer, outcome):
     offer.update(operation="bonus", target="TEST", workers=0, cost={})

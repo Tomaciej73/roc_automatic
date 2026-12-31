@@ -44,7 +44,8 @@
 - [x] **HAR i testy lokalne** — odbiór wybranych monet, żywności i `iron_pendant`. Uzupełnienie farmy z 2 do 3 pozycji zachowuje recepturę i pracowników.
 - [x] Zapis zamiaru przed wysłaniem, weryfikacja przy kolejnym odczycie, blokada ponowienia przy braku potwierdzenia oraz statystyki zbiorów za 1 h i 24 h.
 - [ ] **EU** — potwierdzić niezależnym odczytem skutki odbioru i uzupełnienia kolejki. Zakres obsługiwany w kodzie dotyczy stolicy i klienta 1.153.0.
-- [ ] Ustalić sposób rozliczenia pozostałych operacji po utracie odpowiedzi bez powtórnego wysłania żądania. Dla odbioru wojska w 0.6.1 działa porównanie stanów.
+- [x] **Lokalnie** — rozliczenie wszystkich operacji po utracie odpowiedzi bez powtórnego wysłania żądania. Po 300 s decyduje pełny odczyt: odrzucono albo wynik nieznany bez zysku. Potem konto pracuje dalej.
+- [ ] **Decyzja** — czy darmowe odbiory, których serwer na pewno nie wykonał, planować ponownie w tym samym stanie miasta. Teraz czekają na zmianę stanu, więc np. monety może trzeba będzie raz odebrać ręcznie.
 - [x] **HAR i testy lokalne 0.4.0** — pusta farma domowa poziomu 6, 4 wolnych pracowników ponad rezerwę, zlecenia 120 min, kolejka 0→1→2→3. Start wymaga `start_pustych_farm = TAK`.
 - [x] **Lokalnie** — filtrowanie i kolejność czasów, porównanie orientacyjnych plonów na godzinę oraz raport sald, receptur, czasów i potwierdzonych zbiorów.
 - [x] **Diagnostyka** — puste farmy pokazują m.in. wymaganych pracowników, rezerwę, wyłączenie startu i brak potwierdzonego wariantu. W przekazanym stanie 5 wolnych osób przy rezerwie 2 nie wystarczy do przydzielenia 4.

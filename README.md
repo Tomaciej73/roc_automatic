@@ -16,9 +16,9 @@ Przy wyczerpaniu godzinowego limitu bot czeka na zwolnienie miejsca. Kolejne kon
 
 Jeżeli po `POST collect_units → 200` pojawił się `ProtocolError` z `collections.py:352`, pozostaw bazę i `numer_wznowienia` bez zmian. Przy aktualizacji zachowaj ten sam świat, miasto i login. Do sprawdzenia wyniku użyj `dostawca = eu_potwierdzone` i `tryb = symulacja`. Przy włączonym wykonaniu po uzgodnieniu mogą ruszyć inne operacje.
 
-Wersja 0.6.1 wznawia sprawdzenie pojedynczego oczekującego odbioru z powodem `uncertain`. Przed nadpisaniem starego odczytu zapisuje dane z właściwych koszar. Jeśli zniknęły oczekiwane wpisy i zgadza się przyrost, bot rozlicza odbiór raz. Do tego czasu kolejne cykle pobierają dane bez wysyłania zmian. Brak lub nadpisanie pierwotnego stanu może uniemożliwić uzgodnienie.
+Wersja 0.6.1 wznawia sprawdzenie pojedynczego oczekującego odbioru z powodem `uncertain`. Przed nadpisaniem starego odczytu zapisuje dane z właściwych koszar. Jeśli zniknęły oczekiwane wpisy i zgadza się przyrost, bot rozlicza odbiór raz. Jeśli przyrost się nie zgadza albo brakuje pierwotnego stanu, bot nie dolicza jednostek i postępuje jak po utracie odpowiedzi (opis niżej).
 
-Sprawdź `/etc/init.d/roc status` i pole `nierozliczone`. Jeżeli nadal wynosi 1, zachowaj bazę i sprawdź wpisy `collect_units` w JSONL. Do diagnozy wystarczą liczniki typów komunikatów, spodziewana liczba żołnierzy oraz liczebność przed i po. Nie przesyłaj danych logowania ani całej bazy.
+Sprawdź `/etc/init.d/roc status`, pole `nierozliczone` i wpisy `collect_units` w JSONL. Zachowaj bazę. Do diagnozy wystarczą liczniki typów komunikatów, spodziewana liczba żołnierzy oraz liczebność przed i po. Nie przesyłaj danych logowania ani całej bazy.
 
 ## Co odświeża bot
 
@@ -204,7 +204,14 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | zarezerwowane_pola | Lista współrzędnych zajętych na potrzeby rozbudowy |
 | zezwól_na_klejnoty, zezwól_na_zakupy | Tylko przy symulacji można dopuścić analizę płatnej propozycji. Brak obsługi płatnych operacji EU |
 
-Przed wysłaniem zmiany baza zapisuje zamiar. Wstępny dowód z odpowiedzi zostaje w SQLite do ponownego odczytu. Po potwierdzeniu można od razu wybrać następną akcję. Przy utracie odpowiedzi system zachowuje zamiar i blokuje kolejne zmiany. Sprawdź konto i logi. Samo wznowienie nie potwierdzi operacji. Nie kasuj bazy w celu ponowienia. Zmiana nagłówka sekcji zachowuje wszystkie oczekujące operacje.
+Przed wysłaniem zmiany baza zapisuje zamiar. Wstępny dowód z odpowiedzi zostaje w SQLite do ponownego odczytu. Po potwierdzeniu można od razu wybrać następną akcję. Nie kasuj bazy w celu ponowienia. Zmiana nagłówka sekcji zachowuje wszystkie oczekujące operacje.
+
+Po utracie odpowiedzi bot zachowuje zamiar i przez co najmniej 5 minut tylko odczytuje stan. Potem rozlicza zlecenie według stanu miasta i wraca do pracy. W logu pojawia się jeden z wyników:
+
+- `odrzucono`: serwer nie wykonał zlecenia. Bot nie wyśle go drugi raz, dopóki stan miasta się nie zmieni, na przykład po ukończeniu kolejnej produkcji albo ręcznym odbiorze w grze.
+- `wynik nieznany`: stan miasta już się zmienił, ale zysku nie da się potwierdzić, więc nie trafia do statystyk.
+
+Jeśli zabrakło samego połączenia, żądanie nie wyszło. Takie zlecenie bot planuje od nowa po kolejnym odczycie.
 
 ## Środowisko, diagnostyka i aktualizacja
 

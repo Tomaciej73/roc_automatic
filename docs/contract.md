@@ -93,13 +93,26 @@ W nagraniu farma domowa poziomu 6 miała 4 pracowników i produkcję trwającą 
 
 Lista wariantów jest w [production.py](../src/rocbot/providers/production.py). Monety dotyczą Small i Average z nagrania, jedzenie receptur farm Rural i Domestic, a towary iron_pendant i bronze_bracelet dotyczą Artisan. Potwierdzeniem braku kosztu uzupełnienia w tej próbce jest brak zmiany magazynu i ponowne użycie pracowników. To obserwacja wersji klienta, bez formalnej gwarancji wydawcy. `czasy_produkcji` filtruje obsługiwane warianty. Wartości `plony_farmy_wiejskiej` z ACC.ini pozwalają porównać produkcję godzinową, ale nie odblokowują nowych receptur. Do zysków trafia tylko potwierdzony przyrost salda.
 
-SQLite zapisuje zamiar przed żądaniem i wynik wstępny przed kolejnym odczytem. Standardowa weryfikacja wymaga zgodności aktywnych wpisów z ponownym startup, braku spadku znanych sald poza dokładnym kosztem szkolenia, niezmienionego premium i zgodności przyrostu lub przydziału. Unikalny klucz jest wyprowadzony z typu, celu i stanu wpisów. Dla pustej kolejki cel zawiera lokalizację, recepturę i saldo żywności. Powtórzenie identycznego stanu może spowodować pominięcie kolejnego startu. Utrata odpowiedzi po wysłaniu oznacza brak dowodu, blokadę dalszych zmian oraz brak naliczenia zysku. Zmiana numeru wznowienia nie kasuje zamiaru. Odbiór wojska ma dodatkową ścieżkę porównania stanów opisaną poniżej. Nie usuwaj bazy ani nie zmieniaj tożsamości konta w celu wymuszenia ponowienia.
+SQLite zapisuje zamiar przed żądaniem i wynik wstępny przed kolejnym odczytem. Standardowa weryfikacja wymaga zgodności aktywnych wpisów z ponownym startup, braku spadku znanych sald poza dokładnym kosztem szkolenia, niezmienionego premium i zgodności przyrostu lub przydziału. Unikalny klucz jest wyprowadzony z typu, celu i stanu wpisów. Dla pustej kolejki cel zawiera lokalizację, recepturę i saldo żywności. Powtórzenie identycznego stanu może spowodować pominięcie kolejnego startu. Zmiana numeru wznowienia nie kasuje zamiaru. Nie usuwaj bazy ani nie zmieniaj tożsamości konta w celu wymuszenia ponowienia.
+
+### Utrata odpowiedzi
+
+Przerwane połączenie, HTTP 408, 5xx oraz kod GENERAL_UNKNOWN po wysłaniu zapisu oznaczają brak dowodu, blokadę dalszych zmian i brak naliczenia zysku. Tak samo traktujemy przyjęty zapis, którego dowód nie pasuje do kolejnego odczytu. Blokadę kończy pełny odczyt wykonany co najmniej 300 s po wysłaniu, bo tyle klient gry czeka na odpowiedź. Do tego czasu bot tylko czyta i nie zwiększa licznika awarii.
+
+| Stan po odczycie | Rozliczenie |
+|---|---|
+| Zgadza się z dowodem z odpowiedzi | Potwierdzone, zysk naliczony |
+| To samo zlecenie nadal jest do wykonania | Odrzucone |
+| Zlecenia nie ma już wśród możliwych działań | Wynik nieznany, bez zysku |
+| Brak produkcji lub sald w odczycie, dostawca tylko do odczytu | Bez rozliczenia, dalej same odczyty |
+
+Klucz rozliczonego zlecenia zostaje w bazie, więc w tym samym stanie miasta nie zostanie ono wysłane drugi raz. Dotyczy to także darmowych odbiorów. Błąd nawiązania połączenia nie jest utratą odpowiedzi. Żądanie nie wyszło, dlatego zamiar jest zwalniany. Odbiór wojska ma dodatkową ścieżkę porównania stanów opisaną poniżej.
 
 ### Uzgodnienie odbioru wojska po przerwie
 
 W wersji 0.6.0 warunek z wiersza 352 kontrolował pełny zestaw i liczbę typów wiadomości. Wpis HTTP 200 na VPS nie zawiera listy tych typów. Nie da się z niego ustalić, czy brakowało wpisu, czy pojawił się dodatkowy. W 0.6.1 przy zwykłym sprawdzaniu pomijane są dodatkowe PoolTaskDTO, PlayerStatusIndicatorsDTO i QuestlinesDTO. Liczebność z nagród można sumować przy zgodnym typie, unikalnych pozycjach i zgodnej zmianie liczebności. Jeżeli w kolejce odczytano ilości, ich suma także musi się zgadzać.
 
-Jeśli odpowiedzi nie można przypisać do odbioru, zapisujemy tylko liczniki rozpoznanych typów, a w SQLite stan odniesienia do uzgodnienia z kolejnym startup. Przy migracji automatycznie sprawdzamy tylko pauzę `uncertain` z jednym oczekującym `collect_units` bez dowodu na dostawcy eu_potwierdzone. Oryginalny odczyt musi pasować do klucza operacji wyliczonego z gotowych wpisów. Rozliczenie według zmiany stanu wymaga tego samego budynku, poziomu i liczby miejsc, dokładnego zestawu pozostałych wpisów, przyrostu właściwego typu w tych koszarach oraz w całym mieście równego sumie odebranych pozycji i niezmienionego premium. W tym porównaniu inne zasoby nie są dowodem odbioru. Oczekiwanie na zgodność nie zużywa limitu błędów logowania. Zlecenie nie jest powtarzane, a przy braku danych konto nadal wykonuje tylko odczyty.
+Jeśli odpowiedzi nie można przypisać do odbioru, zapisujemy tylko liczniki rozpoznanych typów, a w SQLite stan odniesienia do uzgodnienia z kolejnym startup. Przy migracji automatycznie sprawdzamy tylko pauzę `uncertain` z jednym oczekującym `collect_units` bez dowodu na dostawcy eu_potwierdzone. Oryginalny odczyt musi pasować do klucza operacji wyliczonego z gotowych wpisów. Rozliczenie według zmiany stanu wymaga tego samego budynku, poziomu i liczby miejsc, dokładnego zestawu pozostałych wpisów, przyrostu właściwego typu w tych koszarach oraz w całym mieście równego sumie odebranych pozycji i niezmienionego premium. W tym porównaniu inne zasoby nie są dowodem odbioru. Oczekiwanie na zgodność nie zużywa limitu błędów logowania. Zlecenie nie jest powtarzane, a przy braku danych konto nadal wykonuje tylko odczyty. Jeśli dane są pełne, ale zmiana się nie zgadza, obowiązuje rozliczenie z rozdziału „Utrata odpowiedzi”.
 
 ## Wyłączone operacje
 

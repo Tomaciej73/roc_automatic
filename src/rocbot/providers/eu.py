@@ -164,7 +164,9 @@ class ReadOnly:
             )
             if label in READS and isinstance(exc, httpx.TimeoutException):
                 raise
-            raise Temporary() from exc
+            # Bez połączenia żądanie nie wyszło, więc zapis na pewno nie został wykonany.
+            unsent = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+            raise Temporary(refused=unsent) from exc
         finally:
             self.previous = time.monotonic()
 
@@ -190,6 +192,9 @@ class ReadOnly:
             raise Temporary(refused=True)
         if not code:
             raise Pause(f"{label}_http_202")
+        if code == SoftErrorType.GENERAL_UNKNOWN:
+            # Nie wiadomo, czy zapis wszedł. Rozstrzygnie to późniejszy odczyt.
+            raise Temporary()
         if code != SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT:
             raise Declined(reason)
 

@@ -84,6 +84,10 @@ async def test_old_proof_and_limits_survive_rename(tmp_path, account, offer, dat
             (key, action.request_id, action.model_dump_json()),
         )
         db.execute(
+            "INSERT INTO history VALUES (?,?,'produce','pending',?)",
+            (key, time.time(), action.request_id),
+        )
+        db.execute(
             "UPDATE accounts SET snapshot=?", (Snapshot.model_validate(data).model_dump_json(),)
         )
     a = account.model_copy(update={"id": "inne", "password_secret": "nowy"})

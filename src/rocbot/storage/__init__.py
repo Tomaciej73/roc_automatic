@@ -356,6 +356,15 @@ class Store:
                 raise RuntimeError("brak oczekującej operacji")
             self._history(key, offer.operation, "awaiting_sync", offer.request_id)
 
+    def sent(self, key, offer):
+        """Kiedy ostatnio zapisano zamiar tego zlecenia."""
+        row = self.db.execute(
+            """SELECT MAX(at) FROM history
+               WHERE account=? AND operation=? AND result='pending' AND detail=?""",
+            (key, offer.operation, offer.request_id),
+        ).fetchone()
+        return row[0] or 0
+
     def release(self, key, offer):
         """Serwer nie wykonał zlecenia, więc po nowym odczycie wolno je zaplanować ponownie."""
         with self.db:

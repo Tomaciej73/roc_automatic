@@ -187,24 +187,111 @@ def test_queue_details_and_confirmation(live):
             evidence(bad, offer, state, ts)
 
 
-async def test_write_lost_never_retried(live, store):
+EXPIRED = SoftErrorType.REQUEST_SESSION_EXPIRED
+
+
+def reply(answer):
+    if isinstance(answer, Exception):
+        raise answer
+    status, content = answer
+    return httpx.Response(status, content=content)
+
+
+def pass_time(store, seconds):
+    """Cofnij zapisane zamiary, jakby od wysłania minęło więcej czasu."""
+    with store.db:
+        store.db.execute("UPDATE history SET at=at-? WHERE result='pending'", (seconds,))
+
+
+def results(store, operation="collect"):
+    rows = store.db.execute(
+        "SELECT result FROM history WHERE operation=? ORDER BY rowid", (operation,)
+    )
+    return [row[0] for row in rows]
+
+
+@pytest.mark.parametrize("executed", [False, True])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.ReadTimeout("no response"),
+        httpx.RemoteProtocolError("disconnected"),
+        (500, b""),
+        (202, f(5, SoftErrorType.GENERAL_UNKNOWN)),
+    ],
+)
+async def test_lost_reply_is_settled_by_state_and_never_resent(live, store, answer, executed):
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
     writes = []
 
     def handler(req):
         if req.url.path == "/game/startup":
-            return httpx.Response(200, content=packet(int(time.time())))
+            done = executed and writes
+            return httpx.Response(200, content=packet(now, (2, 3), 12) if done else packet(now))
         writes.append(1)
-        raise httpx.ReadTimeout("no response")
+        return reply(answer)
 
-    provider = client(live, handler)
-    runner = Runner(live, provider, store)
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() and store.failures(runner.key) == 1
+    # Do upływu czasu na odpowiedź są tylko odczyty. Czekanie nie jest awarią.
+    pass_time(store, 250)
+    for _ in range(2):
+        assert await runner.cycle() <= time.time() + 300
+        assert store.unsettled(runner.key) and store.failures(runner.key) == 0
+    pass_time(store, 60)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    assert results(store) == ["pending", "unknown" if executed else "rejected"]
+    # W tym samym stanie miasta zlecenie nie wychodzi ponownie. Zysku bez dowodu nie ma.
     assert await runner.cycle()
-    assert await runner.cycle()
-    assert writes == [1] and store.unsettled(runner.key) and not store.stats(runner.key)
+    assert writes == [1] and not store.stats(runner.key)
     await provider.close()
 
 
-EXPIRED = SoftErrorType.REQUEST_SESSION_EXPIRED
+async def test_time_for_reply_counts_from_last_sending(live, store):
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    now = int(time.time())
+    answers = [httpx.ConnectError("no route"), httpx.ReadTimeout("no response")]
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(now))
+        return reply(answers.pop(0))
+
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    pass_time(store, 3600)
+    # Drugie wysłanie dopiero gubi odpowiedź, więc czas liczy się od niego.
+    for _ in range(2):
+        assert await runner.cycle() and store.unsettled(runner.key)
+    assert not answers and results(store) == ["pending", "released", "pending"]
+    await provider.close()
+
+
+async def test_accepted_write_without_matching_state_does_not_block(live, store):
+    """Gracz wydał żywność przed kolejnym odczytem, więc przyrostu nie da się potwierdzić."""
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(now, (2, 3), 7) if writes else packet(now))
+        writes.append(1)
+        return httpx.Response(200, content=response(now, (2, 3), 12))
+
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    for _ in range(3):
+        assert await runner.cycle()
+        assert store.unsettled(runner.key) and store.failures(runner.key) == 0
+    pass_time(store, 310)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    assert results(store) == ["pending", "awaiting_sync", "unknown"]
+    assert writes == [1] and not store.stats(runner.key)
+    await provider.close()
 
 
 @pytest.mark.parametrize(
@@ -250,7 +337,7 @@ def refusing(live, answer):
             return httpx.Response(200, content=state)
         writes.append(req.headers["x-request-id"])
         if len(writes) == 1:
-            return answer
+            return reply(answer)
         return httpx.Response(200, content=response(now, (2, 3), 12))
 
     return a, client(a, handler), writes
@@ -259,11 +346,14 @@ def refusing(live, answer):
 @pytest.mark.parametrize(
     "answer,reason",
     [
-        (httpx.Response(401), "session_expired"),
-        (httpx.Response(417), "session_expired"),
-        (httpx.Response(202, content=f(5, EXPIRED)), "session_taken"),
-        (httpx.Response(202, content=f(5, SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT)), "temporary"),
-        (httpx.Response(429), "temporary"),
+        ((401, b""), "session_expired"),
+        ((417, b""), "session_expired"),
+        ((202, f(5, EXPIRED)), "session_taken"),
+        ((202, f(5, SoftErrorType.REQUEST_CONCURRENCY_TIMEOUT)), "temporary"),
+        ((429, b""), "temporary"),
+        # Bez połączenia żądanie w ogóle nie wyszło.
+        (httpx.ConnectError("no route"), "temporary"),
+        (httpx.ConnectTimeout("no route"), "temporary"),
     ],
 )
 async def test_refused_write_is_planned_again(live, store, answer, reason):
@@ -283,7 +373,7 @@ async def test_refused_write_is_planned_again(live, store, answer, reason):
 
 async def test_outdated_order_is_dropped(live, store):
     full = f(5, SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT)
-    a, provider, writes = refusing(live, httpx.Response(202, content=full))
+    a, provider, writes = refusing(live, (202, full))
     runner = Runner(a, provider, store)
     # Przy niezmienionym stanie odrzucone zlecenie nie jest wysyłane drugi raz.
     assert await runner.cycle() and await runner.cycle()
@@ -296,14 +386,14 @@ async def test_outdated_order_is_dropped(live, store):
 @pytest.mark.parametrize(
     "raw,reason,unsettled",
     [
-        (f(5, SoftErrorType.GENERAL_UNKNOWN), "declined_GENERAL_UNKNOWN", 0),
+        (f(5, SoftErrorType.VOUCHER_NOT_FOUND), "declined_VOUCHER_NOT_FOUND", 0),
         (f(5, 123), "declined_123", 0),
         # Bez kodu odmowy nie wiadomo, czy serwer wykonał zlecenie.
         (b"", "collect_http_202", 1),
     ],
 )
 async def test_unexplained_refusal_stops_account(live, store, raw, reason, unsettled):
-    a, provider, writes = refusing(live, httpx.Response(202, content=raw))
+    a, provider, writes = refusing(live, (202, raw))
     runner = Runner(a, provider, store)
     assert await runner.cycle() is None
     assert store.restore(a) == (None, reason) and pl.reason(reason) != "nieznana przyczyna"

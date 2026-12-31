@@ -11,6 +11,9 @@ from rocbot.providers import Pending
 from rocbot.tasks.layout import footprint, improvement
 from rocbot.validation import Declined, SessionExpired, Temporary, receipt
 
+# Tyle klient gry czeka na odpowiedź. Wcześniejszy odczyt mógłby jeszcze nie pokazać skutku.
+REPLY_LIMIT = 300
+
 
 class Manager:
     operations = ()
@@ -297,7 +300,7 @@ MANAGERS = {
 }
 
 
-def settle(a, key, store, offer, raw, started, building=None, workers=None):
+def settle(a, key, store, offer, raw, started, building=None, workers=None, **details):
     result = receipt(raw, offer)
     store.confirm(key, offer, result)
     event(
@@ -320,6 +323,7 @@ def settle(a, key, store, offer, raw, started, building=None, workers=None):
         battle=result.battle,
         losses=result.losses,
         gained=result.gained,
+        **details,
     )
     return result.end
 
@@ -342,6 +346,28 @@ def report_worker_skips(a, state, groups):
     groups.clear()
 
 
+def verdict(a, key, provider, store, offer, state):
+    """Rozlicz zapis bez potwierdzenia według stanu odczytanego po czasie na odpowiedź.
+
+    Zlecenie nie jest wysyłane drugi raz, a zysk nie jest naliczany. Brak wyniku oznacza,
+    że jest za wcześnie albo z odczytu nie da się tego ustalić.
+    """
+    if (
+        # Zamiar powstaje przed przerwą między żądaniami, więc wysłanie mogło nastąpić później.
+        time() < store.sent(key, offer) + a.min_interval + REPLY_LIMIT
+        or offer.operation not in provider.capabilities
+        or state.production is None
+        or not state.resources
+    ):
+        return None
+    offered = any(o.request_id == offer.request_id for o in state.offers)
+    return dict(
+        request_id=offer.request_id,
+        operation=offer.operation,
+        outcome="rejected" if offered else "unknown",
+    )
+
+
 async def run_modules(a, key, provider, state, store):
     buildings = {b.uid: b for b in state.buildings}
     ends = []
@@ -353,17 +379,12 @@ async def run_modules(a, key, provider, state, store):
             raw = await provider.reconcile(offer.request_id, offer=offer, proof=proof)
         else:
             raw = await provider.reconcile(offer.request_id)
+        details = {}
         if raw is None:
+            raw = verdict(a, key, provider, store, offer, state)
             if offer.operation == "collect_units":
-                # Udany odczyt z nierozliczonym odbiorem nie jest błędem logowania.
-                # Blokada zapisów pozostaje, następna próba wykonuje tylko odczyt.
                 slots = state.squad_slots.get(offer.uid)
-                event(
-                    a,
-                    "tasks",
-                    offer.operation,
-                    "unconfirmed",
-                    level="WARNING",
+                details = dict(
                     expected=(proof or {}).get("expected", offer.quantity),
                     before=sum(proof["squads"].values()) if proof and "squads" in proof else None,
                     after=sum(slots.values()) if slots is not None else None,
@@ -371,10 +392,12 @@ async def run_modules(a, key, provider, state, store):
                     if state.production is not None
                     else None,
                 )
-                return [time() + min(a.sync_interval, 300)]
-            event(a, "tasks", offer.operation, "unconfirmed", level="WARNING")
-            raise Temporary(max(a.min_interval, min(a.sync_interval, 300)))
-        ends.append(settle(a, key, store, offer, raw, started))
+            if raw is None:
+                # Udany odczyt z nierozliczonym zapisem nie jest błędem logowania.
+                # Blokada zapisów pozostaje, następna próba wykonuje tylko odczyt.
+                event(a, "tasks", offer.operation, "unconfirmed", level="WARNING", **details)
+                return [time() + min(a.sync_interval, REPLY_LIMIT)]
+        ends.append(settle(a, key, store, offer, raw, started, **details))
         if offer.operation == "collect_units" and proof and proof.get("unit_check"):
             return [time() + a.min_interval]
     for name in a.modules:

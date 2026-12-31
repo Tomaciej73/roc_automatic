@@ -217,7 +217,7 @@ class Snapshot(Model):
 class Receipt(Model):
     request_id: ID
     operation: Action
-    outcome: Literal["confirmed", "rejected", "expired", "already_used"]
+    outcome: Literal["confirmed", "rejected", "unknown", "expired", "already_used"]
     gained: Goods | None = None
     end: Moment | None = None
     battle: Literal["won", "lost", "draw"] | None = None

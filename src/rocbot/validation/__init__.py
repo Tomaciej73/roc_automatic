@@ -20,7 +20,7 @@ class SessionExpired(Pause):
 
 
 class Temporary(Exception):
-    """Błąd przejściowy. refused oznacza odmowę, po której zlecenie na pewno nie weszło."""
+    """Błąd przejściowy. refused oznacza, że zlecenie na pewno nie zostało wykonane."""
 
     def __init__(self, delay=0, *, refused=False):
         self.delay = delay

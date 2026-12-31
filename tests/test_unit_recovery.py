@@ -225,6 +225,32 @@ async def test_unexpected_200_rechecks_without_writes(army, store):
         await p.close()
 
 
+async def test_units_without_match_do_not_block_forever(army, store, monkeypatch):
+    before, offer = initial(army)
+    key = store.key_for(army)
+    store.save(key, before)
+    store.reserve(key, offer)
+    with store.db:
+        store.db.execute("UPDATE history SET at=at-400 WHERE result='pending'")
+    seen = []
+
+    def capture(a, module, operation, result, **details):
+        if operation == "collect_units":
+            row = dict(module=module, operation=operation, result=result, details=details)
+            seen.append(describe(row, None))
+
+    monkeypatch.setattr("rocbot.tasks.event", capture)
+    # Jednostki zniknęły z kolejki, ale przybyło ich o jedną mniej, niż powinno.
+    p = client(army, lambda _: httpx.Response(200, content=packet(False, 11)))
+    try:
+        assert await Runner(army, p, store).cycle()
+        assert not store.unsettled(key) and not store.stats(key)
+        assert len(seen) == 1 and "wynik nieznany" in seen[0]
+        assert "oczekiwano 23, przed 1, po 23, pozycje 0" in seen[0]
+    finally:
+        await p.close()
+
+
 async def test_worker_skips_summarized_once(account, store, provider, data, offer, monkeypatch):
     a = account.model_copy(update={"modules": ("ProductionManager",)})
     buildings = [dict(data["buildings"][0], uid=f"farm{i}") for i in range(4)]
