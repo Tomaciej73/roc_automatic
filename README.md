@@ -208,12 +208,12 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 
 Przed wysłaniem zmiany baza zapisuje zamiar. Wstępny dowód z odpowiedzi zostaje w SQLite do ponownego odczytu. Po potwierdzeniu można od razu wybrać następną akcję. Nie kasuj bazy w celu ponowienia. Zmiana nagłówka sekcji zachowuje wszystkie oczekujące operacje.
 
-Po utracie odpowiedzi bot zachowuje zamiar i przez co najmniej 5 minut tylko odczytuje stan. Potem rozlicza zlecenie według stanu miasta i wraca do pracy. W logu pojawia się jeden z wyników:
+Jeśli odpowiedź nie dotrze albo nie pasuje do zlecenia, bot zachowuje zamiar i przez co najmniej 5 minut tylko odczytuje stan. Potem rozlicza zlecenie według stanu miasta i wraca do pracy. W logu pojawia się jeden z wyników:
 
 - `odrzucono`: serwer nie wykonał zlecenia. Bot nie wyśle go drugi raz, dopóki stan miasta się nie zmieni, na przykład po ukończeniu kolejnej produkcji albo ręcznym odbiorze w grze.
 - `wynik nieznany`: stan miasta już się zmienił, ale zysku nie da się potwierdzić, więc nie trafia do statystyk.
 
-Jeśli zabrakło samego połączenia, żądanie nie wyszło. Takie zlecenie bot planuje od nowa po kolejnym odczycie.
+Jeśli zabrakło samego połączenia, żądanie nie wyszło. Takie zlecenie bot planuje od nowa po kolejnym odczycie. Gdy odpowiedź pokazuje wydatek większy niż koszt zlecenia, konto zatrzymuje się do ręcznego wznowienia.
 
 ## Środowisko, diagnostyka i aktualizacja
 

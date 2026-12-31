@@ -97,7 +97,7 @@ SQLite zapisuje zamiar przed żądaniem i wynik wstępny przed kolejnym odczytem
 
 ### Utrata odpowiedzi
 
-Przerwane połączenie, HTTP 408, 5xx oraz kod GENERAL_UNKNOWN po wysłaniu zapisu oznaczają brak dowodu, blokadę dalszych zmian i brak naliczenia zysku. Tak samo traktujemy przyjęty zapis, którego dowód nie pasuje do kolejnego odczytu. Blokadę kończy pełny odczyt wykonany co najmniej 300 s po wysłaniu, bo tyle klient gry czeka na odpowiedź. Do tego czasu bot tylko czyta i nie zwiększa licznika awarii.
+Przerwane połączenie, HTTP 408, 5xx oraz kod GENERAL_UNKNOWN po wysłaniu zapisu oznaczają brak dowodu, blokadę dalszych zmian i brak naliczenia zysku. Tak samo traktujemy przyjęty zapis, jeśli odpowiedzi nie da się przypisać do zlecenia albo dowód nie pasuje do kolejnego odczytu. Przy niezgodnej odpowiedzi do dziennika trafiają typy i liczba wiadomości. Blokadę kończy pełny odczyt rozpoczęty co najmniej 300 s po wysłaniu, bo tyle klient gry czeka na odpowiedź. Do tego czasu bot tylko czyta i nie zwiększa licznika awarii.
 
 | Stan po odczycie | Rozliczenie |
 |---|---|
@@ -107,6 +107,8 @@ Przerwane połączenie, HTTP 408, 5xx oraz kod GENERAL_UNKNOWN po wysłaniu zapi
 | Brak produkcji lub sald w odczycie, dostawca tylko do odczytu | Bez rozliczenia, dalej same odczyty |
 
 Klucz rozliczonego zlecenia zostaje w bazie, więc w tym samym stanie miasta nie zostanie ono wysłane drugi raz. Dotyczy to także darmowych odbiorów. Błąd nawiązania połączenia nie jest utratą odpowiedzi. Żądanie nie wyszło, dlatego zamiar jest zwalniany. Odbiór wojska ma dodatkową ścieżkę porównania stanów opisaną poniżej.
+
+Jeśli odpowiedź pokazuje saldo niższe, niż wynika z kosztu zlecenia, konto zatrzymuje się do ręcznego wznowienia, a dziennik podaje zasób i różnicę. Także wtedy zlecenie nie jest wysyłane drugi raz w tym samym stanie miasta.
 
 ### Uzgodnienie odbioru wojska po przerwie
 
