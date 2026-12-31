@@ -324,6 +324,24 @@ def settle(a, key, store, offer, raw, started, building=None, workers=None):
     return result.end
 
 
+def report_worker_skips(a, state, groups):
+    for (required, target), uids in groups.items():
+        event(
+            a,
+            "ProductionManager",
+            "produce",
+            "skipped",
+            reason="workers",
+            available=state.workers,
+            required=required,
+            reserve=reserve_workers(a, "produce"),
+            target=target,
+            variants=len(uids),
+            buildings=len(set(uids)),
+        )
+    groups.clear()
+
+
 async def run_modules(a, key, provider, state, store):
     buildings = {b.uid: b for b in state.buildings}
     ends = []
@@ -336,9 +354,29 @@ async def run_modules(a, key, provider, state, store):
         else:
             raw = await provider.reconcile(offer.request_id)
         if raw is None:
+            if offer.operation == "collect_units":
+                # Udany odczyt z nierozliczonym odbiorem nie jest błędem logowania.
+                # Blokada zapisów pozostaje, następna próba wykonuje tylko odczyt.
+                slots = state.squad_slots.get(offer.uid)
+                event(
+                    a,
+                    "tasks",
+                    offer.operation,
+                    "unconfirmed",
+                    level="WARNING",
+                    expected=(proof or {}).get("expected", offer.quantity),
+                    before=sum(proof["squads"].values()) if proof and "squads" in proof else None,
+                    after=sum(slots.values()) if slots is not None else None,
+                    jobs=sum(j.uid == offer.uid for j in state.production)
+                    if state.production is not None
+                    else None,
+                )
+                return [time() + min(a.sync_interval, 300)]
             event(a, "tasks", offer.operation, "unconfirmed", level="WARNING")
             raise Temporary(max(a.min_interval, min(a.sync_interval, 300)))
         ends.append(settle(a, key, store, offer, raw, started))
+        if offer.operation == "collect_units" and proof and proof.get("unit_check"):
+            return [time() + a.min_interval]
     for name in a.modules:
         manager = MANAGERS[name]
         started = monotonic()
@@ -389,12 +427,16 @@ async def run_modules(a, key, provider, state, store):
             offers=sum(o.operation in manager.operations for o in state.offers),
             candidates=len(candidates),
         )
+        worker_skips = defaultdict(list)
         for o in candidates:
             if a.mode != "simulate" and o.operation not in provider.capabilities:
                 reason = "NOT_SUPPORTED"
                 continue
             reason = refusal(a, state, o, time())
             if reason:
+                if reason == "workers" and o.operation == "produce":
+                    worker_skips[o.workers, o.target].append(o.uid)
+                    continue
                 missing = {
                     k: v - (state.resources or {}).get(k, 0)
                     for k, v in o.cost.items()
@@ -418,6 +460,7 @@ async def run_modules(a, key, provider, state, store):
             ) >= a.trade_limits.get(o.trade_type, 0):
                 reason = "budget"
                 continue
+            report_worker_skips(a, state, worker_skips)
             if a.mode != "execute":
                 event(
                     a,
@@ -481,6 +524,7 @@ async def run_modules(a, key, provider, state, store):
                 ends.append(time() + a.min_interval)
             changed = True
             break
-        if not changed and reason:
+        report_worker_skips(a, state, worker_skips)
+        if not changed and reason and not (name == "ProductionManager" and reason == "workers"):
             event(a, name, "task", "skipped", reason=reason, elapsed=monotonic() - started)
     return [end for end in ends if end is not None]

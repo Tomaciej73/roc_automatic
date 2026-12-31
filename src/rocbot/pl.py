@@ -302,6 +302,7 @@ RESULTS = {
     "estimate": "oszacowano wpływ zamiany",
     "await_fresh_snapshot": "oczekiwanie na aktualny stan miasta",
     "unconfirmed": "brak potwierdzenia wykonania",
+    "check_units": "sprawdzanie odbioru wojska w kolejnym odczycie",
     "skipped": "pominięto",
     "confirmed": "potwierdzono wykonanie",
     "rejected": "odrzucono",

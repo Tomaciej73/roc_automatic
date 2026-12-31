@@ -157,7 +157,19 @@ class Store:
                 and row["reason"] != "configuration"
                 and row["generation"] >= a.resume_generation
             ):
-                return None, row["reason"]
+                # W 0.6.0 błędy dekodowania odbioru wojska zatrzymywały konto
+                # przed zapisaniem dowodu. Wznów tylko sprawdzenie tego odbioru.
+                if row["reason"] != "uncertain" or a.provider != "eu_verified":
+                    return None, row["reason"]
+                pending = self.unsettled(key)
+                if (
+                    len(pending) != 1
+                    or pending[0].operation != "collect_units"
+                    or self.proof(key, pending[0]) is not None
+                ):
+                    return None, row["reason"]
+                self.db.execute("UPDATE accounts SET failures=0 WHERE account=?", (key,))
+                event(a, "storage", "restore", "check_units", level="WARNING")
             if a.resume_generation > row["generation"]:
                 self.db.execute("DELETE FROM logins WHERE account=?", (key,))
             self.db.execute(

@@ -85,6 +85,22 @@ def describe(payload, zone):
     outcome = pl.RESULTS.get(result, result)
     reason = pl.reason(d["reason"]) if "reason" in d else ""
     elapsed = f" ({duration(d['ms'])})" if "ms" in d else ""
+    if result == "check_units":
+        if op == "restore":
+            return (
+                "Wznawiam sprawdzanie odbioru wojska z poprzedniej wersji. Bez ponawiania zlecenia."
+            )
+        counts = value("reply_counts", d["reply_counts"], zone)
+        return f"Sprawdzę odbiór wojska przy kolejnym odczycie. Odpowiedź HTTP 200 · {counts}"
+    if op == "collect_units" and result == "unconfirmed":
+        text = "Odbiór wojska niepotwierdzony. Zapisy zablokowane, ponowię tylko odczyt."
+        if d.get("expected") is not None:
+            text += f" Oczekiwano +{d['expected']}."
+        if d.get("before") is not None:
+            text += f" Stan {d['before']} → {value('after', d.get('after'), zone)}."
+        if d.get("jobs") is not None:
+            text += f" Zlecenia w koszarach {d['jobs']}."
+        return text
     if (
         result == "backoff"
         and d.get("next_sync")
@@ -255,6 +271,11 @@ def describe(payload, zone):
     if result in {"paused", "NOT_SUPPORTED", "skipped"} and reason:
         if d["reason"] == "workers" and "reserve" in d:
             free = value("available", d["available"], zone)
+            if d.get("variants", 0) > 1:
+                return (
+                    f"Pominięto · warianty {d['variants']}, farmy {d['buildings']}. "
+                    f"Wolni {free}, potrzeba {d['required']} + rezerwa {d['reserve']}"
+                )
             return f"Pominięto: wolni {free}, potrzeba {d['required']} + rezerwa {d['reserve']}"
         if d["reason"] == "empty_priority":
             return f"Pominięto: puste {pl.OPTIONS[d['selection']]}. Wpisz AUTO lub listę celów."

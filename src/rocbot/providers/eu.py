@@ -563,9 +563,24 @@ class Verified(ReadOnly):
             else production.body(offer, self.people, ts, selected_at=selected_at),
         )
         if extra:
-            return Pending(
-                collections.evidence(reply.content, offer, state, self.book, self.people, ts)
-            )
+            try:
+                proof = collections.evidence(
+                    reply.content, offer, state, self.book, self.people, ts
+                )
+            except ProtocolError, UnicodeDecodeError:
+                if offer.operation != "collect_units":
+                    raise
+                proof = collections.unit_checkpoint(offer, state)
+                event(
+                    self.account,
+                    "ArmyManager",
+                    "collect_units",
+                    "check_units",
+                    level="WARNING",
+                    expected=proof["expected"],
+                    reply_counts=collections.unit_reply_counts(reply.content),
+                )
+            return Pending(proof)
         return Pending(production.evidence(reply.content, offer, state, ts, people=self.people))
 
     async def reconcile(self, request_id, *, offer=None, proof=None):

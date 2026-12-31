@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.6.1 – 2026-12-31
+
+- Poprawiono sprawdzanie odpowiedzi przy odbiorze wojska. Uzgadnianie według stanu koszar obsługuje również przerwany odbiór z 0.6.0. Nie powtarza wysłanej operacji i nie dolicza jednostek przy braku dowodu.
+- Dodano liczniki typów odpowiedzi bez surowych danych. Nierozliczony odbiór wojska blokuje zmiany i pozwala dalej pobierać stan.
+- Zamiast identycznego komunikatu o rezerwie dla każdej receptury dziennik podaje liczbę pominiętych wariantów i farm o tej samej wymaganej obsadzie.
+
 ## 0.6.0 – 2026-12-31
 
 - Odzyskiwanie sesji po rozpoznanym konflikcie, przywracanie starszych pauz w SQLite i oczekiwanie na dostępny termin logowania. Brak ponowienia wysłanych zapisów.

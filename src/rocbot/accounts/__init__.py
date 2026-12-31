@@ -7,7 +7,7 @@ from rocbot.config import validation_details
 from rocbot.logging import event, failure
 from rocbot.logging.diagnostics import snapshot_events
 from rocbot.policies import next_sync
-from rocbot.providers import GameProvider
+from rocbot.providers import GameProvider, collections
 from rocbot.tasks import run_modules
 from rocbot.validation import Pause, SessionExpired, Temporary, snapshot
 
@@ -43,6 +43,15 @@ class Runner:
                         raise LoginWindowFull
                 data = await self.provider.sync()
                 state = snapshot(data, a)
+                # Zachowaj ostatni stan sprzed wysłania, również przy migracji
+                # z 0.6.0 i przy restarcie po utracie odpowiedzi.
+                for offer in self.store.unsettled(self.key):
+                    if (
+                        offer.operation == "collect_units"
+                        and self.store.proof(self.key, offer) is None
+                    ):
+                        checkpoint = collections.unit_checkpoint(offer, self.store.stored(self.key))
+                        self.store.stage(self.key, offer, checkpoint)
                 previous = self.store.save(self.key, state)
                 snapshot_events(a, state, previous)
                 event(

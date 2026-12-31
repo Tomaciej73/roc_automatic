@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2026-12-31** · Lokalnie **0.6.0** · Ostatnia wersja potwierdzona w logach VPS **0.5.0**
+**Aktualizacja 2026-12-31** · Lokalnie **0.6.1** · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — sprawdzić w symulacji na VPS powrót ze starej pauzy po aktualizacji do 0.6.0. Porównać `farm_variants`, `queue`, `barracks`, `roster` i koszt pełnych oddziałów z widokiem gry. Dla pustej farmy wymagane jest `start_pustych_farm = TAK`. Potrzebne są nagrania rzeczywistego startu pustej farmy wiejskiej, odbioru darmowej nagrody dziennej i odczytu po tych operacjach.
+**Następny krok** — sprawdzić w symulacji na VPS uzgodnienie odbioru wojska po aktualizacji do 0.6.1. Zachować bazę i dotychczasowe konto. Sprawdzić stan `nierozliczone`, wynik `collect_units` i faktyczną zmianę liczebności. W razie niezgodności zebrać liczniki z JSONL. Porównać koszt pełnych oddziałów z widokiem gry. Nadal potrzebne są nagrania rzeczywistego startu pustej farmy wiejskiej i odbioru darmowej nagrody dziennej.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -27,6 +27,8 @@
 - [x] **Lokalnie 0.6.0** — po konflikcie i wygaśnięciu sesji bot ponownie loguje się po skonfigurowanej zwłoce. Limit godzinowy odkłada próbę. Zero nadal wymaga ręcznego wznowienia.
 - [x] **Migracja 0.5.0 → 0.6.0** — dwa lokalne obrazy bez sieci, testowa baza z pauzą po konflikcie. Przywrócono termin względem czasu błędu, zachowano limit i nierozliczony zamiar. W teście HTTP po utracie sesji rozliczono zapis bez jego powtórzenia.
 - [x] **Lokalnie 0.6.0** — 224 testy w Dockerze, Ruff, formatowanie, testy Compose i init.d. W obrazie bez sieci zweryfikowano prywatny ACC.ini i nowe nagranie.
+- [x] **Lokalnie 0.6.1** — 240 testów w Dockerze, 206 na Windows, Ruff, formatowanie, testy Compose i init.d. Sprawdzono prywatny ACC.ini i nowe nagranie w obrazie bez sieci.
+- [x] **Lokalnie 0.6.1** — grupowanie komunikatów o rezerwie według celu i wymaganej obsady. W teście 12 wariantów z czterech farm daje jeden wpis.
 - [ ] **VPS** — sprawdzić wznowienie po konflikcie sesji, liczbę nierozliczonych operacji w statusie, wykonanie kopii danych oraz restart przez init.d.
 - [ ] **VPS** — sprawdzić w symulacji trzy nowe odbiory przy spełnionych warunkach i włączonych zezwoleniach.
 - [ ] **VPS** — porównać `roster` i `queue` w `roc.jsonl` z widokiem gry z tej samej chwili. Przy braku danych sprawdzić `details.reason`.
@@ -42,13 +44,14 @@
 - [x] **HAR i testy lokalne** — odbiór wybranych monet, żywności i `iron_pendant`. Uzupełnienie farmy z 2 do 3 pozycji zachowuje recepturę i pracowników.
 - [x] Zapis zamiaru przed wysłaniem, weryfikacja przy kolejnym odczycie, blokada ponowienia przy braku potwierdzenia oraz statystyki zbiorów za 1 h i 24 h.
 - [ ] **EU** — potwierdzić niezależnym odczytem skutki odbioru i uzupełnienia kolejki. Zakres obsługiwany w kodzie dotyczy stolicy i klienta 1.153.0.
-- [ ] Ustalić sposób rozliczenia operacji po utracie odpowiedzi bez powtórnego wysłania żądania.
+- [ ] Ustalić sposób rozliczenia pozostałych operacji po utracie odpowiedzi bez powtórnego wysłania żądania. Dla odbioru wojska w 0.6.1 działa porównanie stanów.
 - [x] **HAR i testy lokalne 0.4.0** — pusta farma domowa poziomu 6, 4 wolnych pracowników ponad rezerwę, zlecenia 120 min, kolejka 0→1→2→3. Start wymaga `start_pustych_farm = TAK`.
 - [x] **Lokalnie** — filtrowanie i kolejność czasów, porównanie orientacyjnych plonów na godzinę oraz raport sald, receptur, czasów i potwierdzonych zbiorów.
 - [x] **Diagnostyka** — puste farmy pokazują m.in. wymaganych pracowników, rezerwę, wyłączenie startu i brak potwierdzonego wariantu. W przekazanym stanie 5 wolnych osób przy rezerwie 2 nie wystarczy do przydzielenia 4.
 - [x] **Lokalnie 0.4.1** — czas i obsada farm pochodzą z bieżącej kolejki. Dla pustej domowej wymagany jest aktywny wzorzec tego samego typu i poziomu. Plony z konfiguracji są wyłącznie porównaniem w DEBUG.
 - [ ] **VPS** — sprawdzić zmiany poziomu, pracowników, pojemności, czasu i sald po ulepszeniu. Potrzebny odczyt parametrów pustej farmy, gdy w mieście nie ma żadnej czynnej farmy tego samego typu i poziomu.
 - [x] **Lokalnie 0.6.0** — odczyt receptur, poziomu, czasu, obsady i plonu bazowego farm domowych i wiejskich z katalogu. Wybór według czasu, wydajności i rezerw. Testowano start bez czynnego wzorca, uzupełnianie, odbiór i zmianę poziomu. Rozpoznano zajętych przy cudzie świata, odbiór Stonehenge i zbiór bransolet.
+- [x] **Zrzut VPS 0.6.0** — odczyt receptur i obsady farm na poziomach 6 i 7. Uzupełnienie czynnej farmy o 60 min przy zerowym dodatkowym przydziale potwierdzone po następnym startup. Zgodnie z konfiguracją 4 wolnych i rezerwa 2 nie pozwoliły przydzielić kolejnych 4 osób.
 - [ ] **Farma wiejska** — potwierdzić na osobnym nagraniu start od zera, czasy 2/10/60 min, przydział, zmianę receptury, koszt i zachowanie po odmowie. Start od zera potwierdzono dotychczas tylko dla farmy domowej.
 - [x] **HAR 0.5.0** — trzy osobne anulowania pierwszej pozycji na farmie prowadzące do pustej kolejki. Potwierdzono sumę przyrostów salda monet z czterech odbiorów.
 - [ ] Ustalić zasady zwrotu kosztów i ochrony gotowych wpisów przed ewentualnym anulowaniem. Brak automatycznego kasowania.
@@ -75,6 +78,9 @@
 - [x] **HAR i testy 0.5.0** — trzy kolejki po dwa zlecenia, odczyt czasu, kosztów i obsady. Odbiór gotowych oddziałów po osobnym zezwoleniu, pełne rozliczenie na podstawie wpisów oddziałów po synchronizacji przetestowane syntetycznie.
 - [x] Powiązano cztery etapy bitwy. Wynik przegranej pochodzi z opisu, nie naliczono statystyki za VoidResponse.
 - [x] **HAR i testy 0.6.0** — odczyt ilości 12+10 piechoty, 1 łucznika oraz 4+4 kawalerii, przyrost oddziału 7→8 i wycena symulacji. Osobny przełącznik startu pełnych oddziałów w pustych koszarach piechoty i kawalerii, limity, rezerwy i rozliczenie żądania.
+- [x] **Zrzut VPS 0.6.0** — przy dwóch gotowych pozycjach piechoty minojskiej 12 + 11 odpowiedź HTTP 200 nie spełniała warunku liczby lub typu wiadomości. Wiersz 352 w collections.py. Brak danych, który typ się różnił i jaki był końcowy stan oddziałów.
+- [x] **Lokalnie 0.6.1** — uwzględniono dodatkowe komunikaty postępu i sumowanie nagród. Przy nieznanej odpowiedzi weryfikacja według stanu koszar. Przejście między obrazami z tą samą testową bazą rozliczyło +23 dokładnie raz po odczycie, bez powtórnego wysyłania odbioru.
+- [ ] **VPS 0.6.1** — sprawdzić odtworzenie i rozliczenie rzeczywistego odbioru z 09:29:47 oraz licznik nierozliczonych operacji.
 - [ ] **VPS 0.6.0** — porównać z grą ilości, obsadę i ceny z pola 8 katalogu. W eksporcie 0.5.0 kwoty pozostają zamaskowane. Łucznicy i częściowe uzupełnienia w symulacji.
 - [ ] Potwierdzić limity, cenę przed wyborem szkolenia, straty i odbudowę oddziału.
 - [ ] Ustalić dostępność dowódcy, czas oczekiwania, liczbę prób i sposób potwierdzenia wyniku każdego trybu bitwy.
@@ -100,6 +106,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2026-12-31 | 0.6.1 | Zrzut z VPS ujawnił pauzę po odbiorze wojska i wielokrotne komunikaty o braku obsady. Dodano sprawdzenie poprzednich zleceń i rzeczywistego przyrostu po nowym odczycie, automatyczny powrót ze wskazanej pauzy i grupowanie pominięć. Sprawdzono dwa lokalne obrazy, 240 testów Docker, Compose i init.d. Stan oddziałów na VPS wymaga potwierdzenia. |
 | 2026-12-31 | 0.6.0 | Porównano MFBot i obsługę utraty sesji. Dodano automatyczne wznowienie, bieżące receptury, obsadę i plony, szkolenie, dodatkowe odbiory i prognozę dzienną. Zweryfikowano nowe2.har oraz poprzednie nagrania, 224 testy Docker, Compose i init.d, przejście między obrazami oraz konfigurację offline. Brak publikacji, logowania do gry i wdrożenia na VPS. Do weryfikacji na VPS w symulacji pozostają przede wszystkim ceny i parametry produkcji. |
 | 2026-12-31 | 0.5.0 | Porównano 329 wpisów JSONL i 388 wierszy tekstowych z 30 grudnia. Po trzech cyklach symulacji o 22:04:08 nastąpiła odpowiedź HTTP 202 i pauza session_taken. Dwa testy zachowania sesji i próba wznowienia na tymczasowej bazie przeszły. Na VPS trzeba potwierdzić bieżący status. |
 | 2026-12-30 | 0.5.0 | Przeanalizowano nowe nagranie z 18:25, 152 wpisy gry. Dodano trzy opcjonalne odbiory, obsadę incydentów, analizator HAR i wyciąg z gamedesign. Przeszło 207 testów, Compose i init.d. Bez logowania do gry i bez publikacji. Pozostaje test w symulacji na VPS. |

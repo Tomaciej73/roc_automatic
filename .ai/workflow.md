@@ -1,4 +1,11 @@
-# Praca nad RoCBot 0.6.0
+# Praca nad RoCBot 0.6.1
+
+## Odbiór wojska po HTTP 200 — 2026-12-31
+
+- W commicie 0d768f7 wiersz 352 collections.py sprawdzał liczby typów wiadomości. Na zrzucie widać HTTP 200 i pauzę z powodu niezgodności. Nie zakładaj konkretnego dodatkowego typu bez licznika w JSONL.
+- Lokalne testy obejmują odpowiedź z metadanymi, sumą nagród, nieznanym typem i niezgodnymi przyrostami. Zmiana liczebności w innych koszarach nie rozlicza odbioru. Oryginalny stan musi pozostać trwały po kolejnych odczytach i restartach.
+- W obrazach bez sieci na jednej testowej bazie odtworzono pauzę 0.6.0 i jeden oczekujący odbiór. 0.6.1 odczytał stan syntetyczny, rozliczył zmianę 1 → 24 i zakończył z zerem oczekujących operacji. Sprawdzono 240 testów Docker, Ruff, Compose, init.d i lokalne ACC.ini. Wynik na VPS nadal wymaga potwierdzenia.
+- Proponowany commit `fix: 0.6.1 - uzgadnianie odbioru wojska i grupowanie pominiętych wariantów farm`.
 
 ## Sesje, katalog i odbiory — 2026-12-31
 

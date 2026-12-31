@@ -1,16 +1,24 @@
-# RoCBot 0.6.0
+# RoCBot 0.6.1
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
 **Domyślnie wszystkie konta są wyłączone.** Po włączeniu konto loguje się również w trybie obserwacji i symulacji. Może to zakończyć sesję telefonu. Używaj usługi wyłącznie w zakresie posiadanej zgody. Nie kopiuj tokenów z HAR.
 
-W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS potwierdzono odczyty i symulację 0.5.0. Zmiany 0.6.0 sprawdzono lokalnie na danych HAR, wyciągu z katalogu i testach HTTPX. Szczegóły zawierają [kontrakt EU](docs/contract.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
+W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS zaobserwowano w 0.6.0 potwierdzenie uzupełnienia farmy i problem przy odbiorze oddziałów. Poprawkę 0.6.1 sprawdzono lokalnie. Szczegóły zawierają [kontrakt EU](docs/contract.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
 
 ### Powrót po konflikcie sesji
 
 Po HTTP 401 podczas odczytu lub rozpoznanym konflikcie HTTP 202 bot usuwa lokalną sesję i wyświetla termin kolejnego logowania. Domyślne `wznowienie_sesji_po = 1800` oznacza 30 minut. Ustawienie 0 pozostawia ręczne wznowienie. Jeśli konto ma w SQLite pauzę `session_taken` z wersji 0.5.0, dodatnia wartość wystarczy do jego przywrócenia przy starcie usługi. Termin jest liczony od wystąpienia konfliktu. Jeśli już minął, konto może wystartować od razu.
 
 Przy wyczerpaniu godzinowego limitu bot czeka na zwolnienie miejsca. Kolejne konflikty nie zwiększają licznika awarii. Nadal obowiązują blokady z powodu błędu uwierzytelnienia, dodatkowej weryfikacji lub nierozliczonego zapisu. Ponowne logowanie pobiera świeży stan i nie ponawia wysłanych zleceń.
+
+### Odbiór wojska przerwany w 0.6.0
+
+Jeżeli po `POST collect_units → 200` pojawił się `ProtocolError` z `collections.py:352`, pozostaw bazę i `numer_wznowienia` bez zmian. Przy aktualizacji zachowaj ten sam świat, miasto i login. Do sprawdzenia wyniku użyj `dostawca = eu_potwierdzone` i `tryb = symulacja`. Przy włączonym wykonaniu po uzgodnieniu mogą ruszyć inne operacje.
+
+Wersja 0.6.1 wznawia sprawdzenie pojedynczego oczekującego odbioru z powodem `uncertain`. Przed nadpisaniem starego odczytu zapisuje dane z właściwych koszar. Jeśli zniknęły oczekiwane wpisy i zgadza się przyrost, bot rozlicza odbiór raz. Do tego czasu kolejne cykle pobierają dane bez wysyłania zmian. Brak lub nadpisanie pierwotnego stanu może uniemożliwić uzgodnienie.
+
+Sprawdź `/etc/init.d/roc status` i pole `nierozliczone`. Jeżeli nadal wynosi 1, zachowaj bazę i sprawdź wpisy `collect_units` w JSONL. Do diagnozy wystarczą liczniki typów komunikatów, spodziewana liczba żołnierzy oraz liczebność przed i po. Nie przesyłaj danych logowania ani całej bazy.
 
 ## Co odświeża bot
 
@@ -55,7 +63,7 @@ Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy ka�
 
 ### Aktualizacja w istniejącym klonie z init.d
 
-Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem 0.6.0 sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
+Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem 0.6.1 sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
 
 ```bash
 cd /opt/roc_automatic

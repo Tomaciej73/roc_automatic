@@ -655,6 +655,7 @@ def startup(data, expected, design=None, *, fallback_city=None):
         totals = defaultdict(int)
         marks = []
         positions = defaultdict(dict)
+        squad_types = defaultdict(dict)
         unknown = False
         barracks = {b["uid"] for b in result["buildings"] if BARRACKS.fullmatch(b["name"])}
         for squad in map(Fields, by_name["UnitSquadDTO"]):
@@ -672,12 +673,14 @@ def startup(data, expected, design=None, *, fallback_city=None):
                         if pos in positions[uid]:
                             unknown = True
                         positions[uid][pos] = squad.number(2)
+                        squad_types[uid][pos] = squad.text(1)
                 except ProtocolError, UnicodeDecodeError:
                     unknown = True
             else:
                 unknown = True
         if not unknown:
             result["squad_slots"] = {k: positions[k] for k in barracks}
+            result["squad_types"] = {k: squad_types[k] for k in barracks}
         if len(marks) != len(set(marks)):
             raise ProtocolError("duplicate")
         result["squad_values"] = dict(totals)

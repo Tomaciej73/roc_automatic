@@ -172,6 +172,7 @@ class Snapshot(Model):
     incidents: list[ID] | None = None
     squad_values: dict[ID, Amount] | None = None
     squad_slots: dict[ID, dict[str, Amount]] = {}
+    squad_types: dict[ID, dict[str, ID]] = {}
     squad_marks: list[ID] = []
     dto_counts: dict[ID, Amount] = {}
     deadlines: list[Moment] = []

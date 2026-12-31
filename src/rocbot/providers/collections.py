@@ -195,8 +195,12 @@ def offers(state, account, book, now):
         ):
             continue
         target = UNITS[recipe]
+        quantity = sum(j.quantity for j in done) if all(j.quantity for j in done) else None
+        if quantity is not None and quantity >= 2**31:
+            continue
         yield Offer(
             operation="collect_units",
+            quantity=quantity,
             request_id=production.request_key("collect_units", target, done),
             target=target,
             uid=b.uid,
@@ -225,7 +229,7 @@ def body(offer, ts, book):
 
 
 def unit_rewards(raw, uid, previous=None):
-    """Porównaj każdy przyznany oddział z zawartością nagrody, łącznie z powtórzeniami."""
+    """Nagroda może łączyć przyrosty z kilku pozycji tego samego typu."""
     rewards, squads, marks = Counter(), Counter(), []
     positions = set()
     for name, payload in messages(raw):
@@ -238,7 +242,7 @@ def unit_rewards(raw, uid, previous=None):
                 reward = Fields(value)
                 if kind != "UnitRewardDTO" or not reward.number(3):
                     raise ProtocolError("uncertain")
-                rewards[reward.text(2), reward.number(3)] += 1
+                rewards[reward.text(2)] += reward.number(3)
         if name == "UnitSquadDTO":
             link = Fields(row.one(3))
             if (
@@ -252,14 +256,128 @@ def unit_rewards(raw, uid, previous=None):
             if position in positions or gained <= 0:
                 raise ProtocolError("uncertain")
             positions.add(position)
-            squads[row.text(1), gained] += 1
+            squads[row.text(1)] += gained
             marks.append(squad_mark(row))
     if not marks or len(set(marks)) != len(marks) or rewards != squads:
         raise ProtocolError("uncertain")
-    amounts = Counter()
-    for (name, amount), count in squads.items():
-        amounts[name] += amount * count
-    return dict(amounts), marks
+    return dict(squads), marks
+
+
+def unit_checkpoint(offer, state):
+    """Zachowaj stan sprzed wysłania. To punkt odniesienia, nie potwierdzenie."""
+    missing = {"unit_check": True, "expected": None}
+    if (
+        state is None
+        or state.city != "City_Capital"
+        or state.production is None
+        or {"squad_values", "production", "resources", "resources.premium"}.intersection(
+            state.stale
+        )
+        or "premium" not in (state.resources or {})
+        or state.squad_values is None
+        or offer.uid not in state.squad_slots
+        or UNITS.get(offer.recipe) != offer.target
+    ):
+        return missing
+    b = next((b for b in state.buildings if b.uid == offer.uid), None)
+    jobs = production.jobs_by_building(state)[offer.uid]
+    ready = [j for j in jobs if j.ready]
+    if (
+        not b
+        or not b.slots
+        or b.upgrading
+        or b.skin
+        or b.level != offer.level
+        or b.name != offer.recipe.partition("_")[2]
+        or not ready
+        or len(jobs) > b.slots
+        or any(kind != offer.target for kind in state.squad_types.get(offer.uid, {}).values())
+        or any(j.recipe != offer.recipe or not j.serial for j in jobs)
+        or any(not j.quantity for j in ready)
+        or production.request_key("collect_units", offer.target, ready) != offer.request_id
+    ):
+        return missing
+    expected = sum(j.quantity for j in ready)
+    if expected >= 2**31 or (offer.quantity is not None and expected != offer.quantity):
+        return missing
+    return dict(
+        unit_check=True,
+        expected=expected,
+        slots=b.slots,
+        remaining=sorted(j.serial for j in jobs if not j.ready),
+        squads=state.squad_slots[offer.uid],
+        previous_total=state.squad_values.get(offer.target, 0),
+        premium=state.resources["premium"],
+    )
+
+
+def verify_unit_change(offer, proof, state):
+    """Porównaj zlecenia i zmianę składu dokładnie tych samych koszar po nowym startup."""
+    uid = offer.uid
+    expected = proof.get("expected")
+    if (
+        not expected
+        or state.stale
+        or state.city != "City_Capital"
+        or state.production is None
+        or state.squad_values is None
+        or UNITS.get(offer.recipe) != offer.target
+        or (state.resources or {}).get("premium") != proof["premium"]
+        or state.squad_values.get(offer.target, 0) - proof["previous_total"] != expected
+    ):
+        return None
+    b = next((b for b in state.buildings if b.uid == uid), None)
+    jobs = production.jobs_by_building(state)[uid]
+    before = proof["squads"]
+    after = state.squad_slots.get(uid)
+    types = state.squad_types.get(uid, {})
+    if (
+        not b
+        or b.upgrading
+        or b.skin
+        or b.name != offer.recipe.partition("_")[2]
+        or b.level != offer.level
+        or b.slots != proof["slots"]
+        or any(not j.serial or j.recipe != offer.recipe for j in jobs)
+        or sorted(j.serial for j in jobs) != proof["remaining"]
+        or not after
+        or len(after) > b.slots
+        or not before.keys() <= after.keys()
+        or any(
+            types.get(pos) != offer.target or qty < before.get(pos, 0) for pos, qty in after.items()
+        )
+        or sum(after.values()) - sum(before.values()) != expected
+    ):
+        return None
+    return Receipt(
+        operation="collect_units",
+        request_id=offer.request_id,
+        outcome="confirmed",
+        gained={offer.target: expected},
+    )
+
+
+def unit_reply_counts(raw):
+    """Tylko liczby typów komunikatów, bez treści i identyfikatorów."""
+    try:
+        counts = Counter(name for name, _ in messages(raw))
+    except ProtocolError, UnicodeDecodeError:
+        return {"undecodable": 1}
+    known = {
+        "BuildingDTO",
+        "UnitSquadDTO",
+        "RewardsReceivedResponse",
+        "VoidResponse",
+        "InventoryUpdateDTO",
+        "WorkersPush",
+        "PlayerStatusIndicatorsDTO",
+        "PoolTaskDTO",
+        "QuestlinesDTO",
+    }
+    result = {key: value for key, value in counts.items() if key in known}
+    if len(result) != len(counts):
+        result["other"] = sum(counts.values()) - sum(result.values())
+    return result
 
 
 def evidence(raw, offer, state, book, people=None, ts=None):
@@ -341,13 +459,13 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         raise ProtocolError("NOT_SUPPORTED")
     jobs = production.jobs_by_building(state)[offer.uid]
     remaining = sorted(j.serial for j in jobs if not j.ready)
-    if kinds != Counter(
-        {
-            "VoidResponse": 1,
-            "BuildingDTO": 1,
-            "RewardsReceivedResponse": 1,
-            "UnitSquadDTO": len(jobs) - len(remaining),
-        }
+    for metadata in ("PoolTaskDTO", "PlayerStatusIndicatorsDTO", "QuestlinesDTO"):
+        kinds.pop(metadata, None)
+    if (
+        set(kinds) != {"VoidResponse", "BuildingDTO", "RewardsReceivedResponse", "UnitSquadDTO"}
+        or kinds["VoidResponse"] != 1
+        or kinds["BuildingDTO"] != 1
+        or kinds["UnitSquadDTO"] != len(jobs) - len(remaining)
     ):
         raise ProtocolError("uncertain")
     row = Fields(dict(parts)["BuildingDTO"])
@@ -360,6 +478,7 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         or sorted(j.number(1) for j in entries) != remaining
         or any(j.text(2) != offer.recipe for j in entries)
         or set(gains) != {offer.target}
+        or (offer.quantity is not None and gains[offer.target] != offer.quantity)
         or set(marks).intersection(state.squad_marks)
     ):
         raise ProtocolError("uncertain")
@@ -367,6 +486,8 @@ def evidence(raw, offer, state, book, people=None, ts=None):
 
 
 def verify(offer, proof, state, book):
+    if offer.operation == "collect_units" and proof.get("unit_check"):
+        return verify_unit_change(offer, proof, state)
     previous = proof["previous"]
     if (
         state.stale
