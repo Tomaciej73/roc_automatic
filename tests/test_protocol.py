@@ -177,6 +177,29 @@ def test_unreadable_reply_keeps_status_and_request(tmp_path):
     assert "502" in har.line(page) and "ProductionQueueMultipleRequest" in har.line(page)
 
 
+@pytest.mark.parametrize("content", ["[1]", "null", "5", '{"serialized": null}', None])
+def test_malformed_frame_does_not_hide_the_rest(tmp_path, content):
+    head = "MESSAGE\nX-SocketServer-Plugin:events\n\n"
+    data = None if content is None else head + content + "\0"
+    entry = call("/ws/stomp", b"", b"")
+    entry |= dict(_webSocketMessages=[dict(type="receive", time=1767175200, opcode=1, data=data)])
+    unread = call("/game/startup", b"", b"")
+    unread["response"]["content"]["text"] = None
+    plain = call("/game/startup", b"", b"")
+    plain["response"]["content"] = dict(mimeType="application/x-protobuf", text=None)
+    good = call("/game/startup", b"", wrap("UUID", field(1, b"x")))
+    (*broken, last), _ = har.rows(recording(tmp_path, entry, unread, plain, good))
+    assert [row["error"] for row in broken] == ["decode_failed"] * 3
+    assert last["response"] == [{"@type": "UUID", "value": "x"}]
+
+
+def test_unknown_address_is_reported_without_request_body(tmp_path):
+    known = ("/game/startup", "/game/loading-process", "/core/api/x")
+    entries = [call(path, b"", wrap("UUID", b"")) for path in (*known, "/game/nowosc")]
+    _, book = har.rows(recording(tmp_path, *entries))
+    assert list(book.unknown) == ["/game/nowosc"]
+
+
 def test_newer_client_is_reported(tmp_path):
     entry = call("/game/nowosc", b"\x08\x01", wrap("UUID", b""))
     entry["request"]["headers"] += [dict(name="X-ClientVersion", value="1.999.0")]
@@ -216,6 +239,43 @@ def test_json_answers_hide_account_data():
     )
     assert har.body("to nie jest JSON", har.Mask()) == "16 zn."
     assert har.body('"sam-token"', har.Mask()) == "11 zn."
+
+
+@pytest.mark.parametrize("names_shown", [False, True])
+def test_tokens_inside_texts_are_hidden(tmp_path, names_shown):
+    """Portal zwraca token logowania w adresie, więc nazwa pola go nie zdradza."""
+    data = dict(
+        redirectUrl="https://eu0.riseofcultures.com/?token=tajny-1&x=1",
+        next="/play?lang=pl&token=tajny-2",
+        socket="Połącz z wss://eu2.riseofcultures.com/ws#tajny-3 teraz",
+        note="eyJhbGciOiJub25l.eyJzdWIiOiIxIn0.tajny-4",
+        authorization="Basic tajny-5",
+        text="Napisz do gracz@example.org",
+    )
+    data["nested"] = json.dumps(dict(data, deeper=json.dumps(data)))
+    login = call("/api/login", b"", b"")
+    login["request"]["url"] = "https://eu-play.riseofcultures.com/api/login?token=tajny-6"
+    login["response"]["content"] = dict(mimeType="application/json", text=json.dumps(data))
+    shop = wrap("BrowserShopUrlResponse", field(1, b"https://example.org/?session=tajny-7"))
+    path = recording(tmp_path, login, call("/game/startup", b"", shop))
+    found, _ = har.rows(path, names_shown)
+    text = json.dumps(found, ensure_ascii=False) + "".join(map(har.line, found))
+    assert "tajny" not in text and "gracz@" not in text
+    (reply, game) = (row["response"] for row in found)
+    assert reply["redirectUrl"] == "https://eu0.riseofcultures.com/?<ukryto>"
+    assert reply["next"] == "/play?lang=<ukryto>&token=<ukryto>"
+    assert reply["socket"] == "Połącz z wss://eu2.riseofcultures.com/ws?<ukryto> teraz"
+    # JSON zapisany jako napis nadal da się odczytać.
+    assert reply["nested"]["deeper"]["redirectUrl"] == reply["redirectUrl"]
+    assert game == [{"@type": "BrowserShopUrlResponse", "url": "https://example.org/?<ukryto>"}]
+
+
+def test_portal_names_and_numbers_are_hidden():
+    data = dict(allianceName="Sojusz", userId=900100, user_id="900100", other=1)
+    assert har.body(json.dumps(data), har.Mask()) == dict(
+        allianceName="<ukryto-1>", userId="<ukryto-2>", user_id="<ukryto-2>", other=1
+    )
+    assert har.body(json.dumps(data), har.Mask(names=True)) == data
 
 
 def test_new_personal_fields_need_a_decision():
@@ -320,7 +380,7 @@ def test_shared_layouts_stay_equal():
         assert messages[name]["1"] == ["id", "int64"] and messages[name]["2"][1] == stamp
 
 
-def descriptor():
+def descriptor(label=b"left"):
     """Opis pliku .proto z listą wartości, mapą, listą, polem optional i grupą oneof."""
 
     def item(name, number, kind, *, many=False, type_name=b"", extra=b""):
@@ -333,7 +393,7 @@ def descriptor():
     message += item(b"stock", 2, 11, many=True, type_name=b".SampleDTO.StockEntry")
     message += item(b"parts", 3, 11, many=True, type_name=b".SampleDTO")
     message += item(b"note", 4, 9, extra=b"\x48\x01" + field(17, 1))
-    message += item(b"left", 5, 8, extra=b"\x48\x00")
+    message += item(label, 5, 8, extra=b"\x48\x00")
     message += field(3, entry + field(7, field(7, 1)))
     message += field(8, field(1, b"side")) + field(8, field(1, b"_note"))
     message += field(9, field(1, 7) + field(2, 9)) + field(10, b"old")
@@ -380,8 +440,8 @@ class FakeClient:
 
     types = range(2)
 
-    def __init__(self, name=b"sample.proto", namespace=proto.MESSAGES):
-        raw = descriptor().replace(field(1, b"sample.proto"), field(1, name), 1)
+    def __init__(self, name=b"sample.proto", namespace=proto.MESSAGES, label=b"left"):
+        raw = descriptor(label).replace(field(1, b"sample.proto"), field(1, name), 1)
         self.text = base64.b64encode(raw).decode()
         self.namespace, self.meta = namespace, self
 
@@ -413,6 +473,8 @@ def test_extraction_writes_everything_or_nothing(tmp_path):
         (FakeClient(), "descriptor_missing_Usuniety"),
         (FakeClient(b"../../poza.proto"), "descriptor_name"),
         (FakeClient(namespace="Nowe"), "descriptor_unknown"),
+        # Nazwa pola trafia do kodu w names.py.
+        (FakeClient(label=b"x = 1\n    y"), "descriptor_name"),
     ):
         with pytest.raises(ProtocolError, match=reason):
             extract.write(client, "1.0", docs, package)

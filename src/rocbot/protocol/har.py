@@ -1,8 +1,8 @@
 """Czytelny zapis nagrania HAR z nazwami pól. Działa lokalnie i nie łączy się z grą.
 
-Tokeny, adresy e-mail i kody sesji są zawsze ukryte. Nicki, numery graczy, nazwy sojuszy
-i komunikaty serwera zastępują stałe numery, na przykład <ukryto-3>. Pokazuje je dopiero
---nazwy. Wynik nadal opisuje konto, więc nie dodawaj go do repozytorium.
+Tokeny, adresy e-mail, kody sesji i zapytania w adresach URL są zawsze ukryte. Nicki, numery
+graczy, nazwy sojuszy i komunikaty serwera zastępują stałe numery, na przykład <ukryto-3>.
+Pokazuje je dopiero --nazwy. Wynik nadal opisuje konto, więc nie dodawaj go do repozytorium.
 """
 
 import argparse
@@ -19,16 +19,34 @@ from urllib.parse import urlsplit
 from rocbot.protocol.schema import Schema, load
 from rocbot.validation import ProtocolError
 
-BROKEN = (ProtocolError, ValueError, KeyError, OverflowError, struct.error)
-MAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+BROKEN = (
+    ProtocolError,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    OverflowError,
+    struct.error,
+)
+# Strona startowa gry, bez wiadomości protobuf.
+STATIC = "/game/loading-process"
 SECRET = re.compile(
-    r"token|session|password|secret|signature|payload|idfv|mail|controllerid|jwt", re.I
+    r"""token|session|password|secret|signature|payload|idfv|mail|controllerid|jwt
+    |authorization|cookie|credential|api_?key""",
+    re.I | re.X,
+)
+# Sekrety w treści napisów. Portal zwraca token logowania w zapytaniu adresu redirectUrl.
+INSIDE = (
+    (re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "<ukryto>"),
+    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]+\.[\w-]*"), "<ukryto>"),
+    (re.compile(r"((?:https?|wss?)://[^\s?#\\\"'<>]*)[?#][^\s\\\"'<>]+", re.I), r"\1?<ukryto>"),
+    (re.compile(r"([?#&][\w.%\[\]-]+=)[^\s?#&\\\"'<>]+"), r"\1<ukryto>"),
 )
 # Wzorzec dostaje "Wiadomość.pole". Pola id, name i description bywają techniczne, na przykład
 # City_Capital, dlatego zakrywamy je tylko w wiadomościach o ludziach i sojuszach.
 PERSON = re.compile(
-    r"""(player|alliance|owner|account|friend)_?ids?$ | collected_by$
-    | \.(username|(display|player|new)_?name|nickname|alliance_name|(sanitized_)?text)$
+    r"""(player|alliance|owner|account|friend|user)_?ids?$ | collected_by$
+    | \.(username|(display|player|new|alliance)_?name|nickname|(sanitized_)?text)$
     | \.(search(_term)?|errorMessage|clientMessage|stackTrace)$
     | (PlayerId|PlayerScore|AllianceScore|RecentMembers)Entry\.key$
     | ^(AffrontWarningNotificationDTO|ServerMessageResponse)\.message$
@@ -63,7 +81,8 @@ class Mask:
         if kind == "secret" and value:
             return "<ukryto>"
         if isinstance(value, str):
-            value = MAIL.sub("<ukryto>", value)
+            for pattern, cover in INSIDE:
+                value = pattern.sub(cover, value)
         if not kind or not value or self.names or isinstance(value, dict | list):
             return value
         if kind == "mixed":
@@ -122,7 +141,7 @@ def sent(entry, path, book):
     text = (entry["request"].get("postData") or {}).get("text") or ""
     if name := book.endpoints.get(path, {}).get("request"):
         return {"request": {"@type": name, **book.decode(name, text.encode("latin1"))}}
-    if text and path.startswith("/game/") and path not in book.endpoints:
+    if path.startswith("/game/") and path not in book.endpoints and path != STATIC:
         book.unknown[path] += 1
     return {"request": body(text, book.hide)} if text else {}
 
@@ -252,7 +271,7 @@ def main():
     args = parser.parse_args()
     try:
         found, book = rows(args.har, args.nazwy)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, *BROKEN) as exc:
         print(f"Nie udało się odczytać nagrania ({type(exc).__name__}).")
         return 2
     if args.wpis is not None:
@@ -264,7 +283,7 @@ def main():
         print(json.dumps(found, ensure_ascii=False, indent=2))
     else:
         for row in found:
-            if row["path"] != "/game/loading-process":
+            if row["path"] != STATIC:
                 print(line(row))
     if book.unknown:
         print(f"Poza schematem {book.client}: " + ", ".join(sorted(book.unknown)))

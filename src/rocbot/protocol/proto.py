@@ -12,6 +12,7 @@ from rocbot.validation import ProtocolError
 
 MESSAGES = "InnoGames.Generated.Protobuf"
 FILE = re.compile(r"[\w-]+(/[\w-]+)*\.proto", re.ASCII)
+NAME = re.compile(r"[A-Za-z_]\w*", re.ASCII)
 NETWORK = "InnoGames.Generated.Network"
 SCALARS = {
     1: "double",
@@ -51,6 +52,14 @@ def checked(raw, kind):
     if not set(row.items) <= KNOWN[kind]:
         raise ProtocolError("descriptor_unknown")
     return row
+
+
+def title(row):
+    """Nazwa typu, pola lub wartości. Trafia do kodu w names.py, więc musi być identyfikatorem."""
+    name = row.text(1)
+    if not NAME.fullmatch(name):
+        raise ProtocolError("descriptor_name")
+    return name
 
 
 def join(parts):
@@ -149,7 +158,7 @@ def type_of(field):
 
 
 def nested(message):
-    return {row.text(1): row for row in (checked(raw, "message") for raw in message.many(3))}
+    return {title(row): row for row in (checked(raw, "message") for raw in message.many(3))}
 
 
 def field_line(field, maps):
@@ -236,19 +245,19 @@ def describe(raw):
 
     def add_enum(item, prefix):
         row = Fields(item)
-        enums[prefix + row.text(1)] = {
-            str(signed(v.number(2))): v.text(1) for v in map(Fields, row.many(2))
+        enums[prefix + title(row)] = {
+            str(signed(v.number(2))): title(v) for v in map(Fields, row.many(2))
         }
 
     def add_message(item, prefix):
         row = Fields(item)
-        name = prefix + row.text(1)
+        name = prefix + title(row)
         maps = {f"{name}.{key}" for key, entry in nested(row).items() if is_map(entry)}
         fields = {}
         for field in map(Fields, row.many(2)):
             kind = type_of(field)
             label = ["map"] if kind in maps else ["repeated"] if field.number(4) == 3 else []
-            fields[str(field.number(3))] = [field.text(1), kind, *label]
+            fields[str(field.number(3))] = [title(field), kind, *label]
         messages[name] = fields
         for inner in row.many(4):
             add_enum(inner, name + ".")
