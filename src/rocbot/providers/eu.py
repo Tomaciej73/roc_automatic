@@ -607,26 +607,34 @@ class Verified(ReadOnly):
             raise
         if reply.status_code == 202:
             return rejected
-        if extra:
-            try:
-                proof = collections.evidence(
-                    reply.content, offer, state, self.book, self.people, ts
-                )
-            except ProtocolError, UnicodeDecodeError:
-                if offer.operation != "collect_units":
-                    raise
-                proof = collections.unit_checkpoint(offer, state)
-                event(
-                    self.account,
-                    "ArmyManager",
-                    "collect_units",
-                    "check_units",
-                    level="WARNING",
-                    expected=proof["expected"],
-                    reply_counts=collections.unit_reply_counts(reply.content),
-                )
-            return Pending(proof)
-        return Pending(production.evidence(reply.content, offer, state, ts, people=self.people))
+        try:
+            return Pending(
+                collections.evidence(reply.content, offer, state, self.book, self.people, ts)
+                if extra
+                else production.evidence(reply.content, offer, state, ts, people=self.people)
+            )
+        except (ProtocolError, UnicodeDecodeError) as exc:
+            return self._unmatched(reply.content, offer, state, exc)
+
+    def _unmatched(self, raw, offer, state, exc):
+        """Serwer przyjął zapis, ale odpowiedź nie potwierdza wyniku. Rozstrzygnie to stan miasta."""
+        if production.overspent(raw, offer, state):
+            raise Pause("overspent") from exc
+        proof = (
+            collections.unit_checkpoint(offer, state) if offer.operation == "collect_units" else {}
+        )
+        event(
+            self.account,
+            OPERATIONS[offer.operation][0],
+            offer.operation,
+            "check_units" if proof else "check_state",
+            level="WARNING",
+            reply_counts=collections.reply_counts(raw),
+            **({"expected": proof["expected"]} if proof else {}),
+        )
+        if not proof:
+            raise Temporary() from exc
+        return Pending(proof)
 
     async def reconcile(self, request_id, *, offer=None, proof=None):
         if not offer or offer.request_id != request_id or proof is None or self.current is None:

@@ -92,6 +92,9 @@ def describe(payload, zone):
             )
         counts = value("reply_counts", d["reply_counts"], zone)
         return f"Sprawdzę odbiór wojska przy kolejnym odczycie. Odpowiedź HTTP 200 · {counts}"
+    if result == "check_state":
+        counts = value("reply_counts", d["reply_counts"], zone)
+        return f"{action.capitalize()}: {outcome}. Rozstrzygnie to stan miasta · {counts}"
     if op == "collect_units" and result == "unconfirmed":
         text = "Odbiór wojska niepotwierdzony. Zapisy zablokowane, ponowię tylko odczyt."
         if d.get("expected") is not None:

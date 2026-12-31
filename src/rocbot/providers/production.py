@@ -502,6 +502,23 @@ def prepare(data, design, account, now):
     return state.model_copy(update={"offers": planned, "deadlines": deadlines}), people
 
 
+def overspent(raw, offer, state):
+    """Czy odpowiedź pokazuje saldo niższe, niż wynika z kosztu zlecenia."""
+    try:
+        updates = [
+            inventory(payload)
+            for name, payload in messages(raw)
+            if name in ("InventoryDTO", "InventoryUpdateDTO")
+        ]
+    except ProtocolError, UnicodeDecodeError:
+        return False
+    return any(
+        balance < (state.resources or {}).get(name, 0) - offer.cost.get(name, 0)
+        for update in updates
+        for name, balance in update.items()
+    )
+
+
 def evidence(raw, offer, state, ts, *, people=None):
     """Odpowiedź bez niezależnej synchronizacji jest tylko dowodem wstępnym."""
     changes = {}

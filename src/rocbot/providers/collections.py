@@ -32,6 +32,7 @@ from rocbot.protocol.names import (
     WonderProductionLocationDTO,
     WorkersPush,
 )
+from rocbot.protocol.schema import load
 from rocbot.providers import production
 from rocbot.providers.wire import (
     SIDE_MESSAGES,
@@ -417,21 +418,13 @@ def verify_unit_change(offer, proof, state):
     )
 
 
-def unit_reply_counts(raw):
-    """Tylko liczby typów komunikatów, bez treści i identyfikatorów."""
+def reply_counts(raw):
+    """Liczby komunikatów o typach znanych ze schematu, bez treści i identyfikatorów."""
     try:
         counts = Counter(name for name, _ in messages(raw))
     except ProtocolError, UnicodeDecodeError:
         return {"undecodable": 1}
-    known = {
-        "BuildingDTO",
-        "UnitSquadDTO",
-        "RewardsReceivedResponse",
-        "VoidResponse",
-        "InventoryUpdateDTO",
-        "WorkersPush",
-        *SIDE_MESSAGES,
-    }
+    known = load()["messages"]
     result = {key: value for key, value in counts.items() if key in known}
     if len(result) != len(counts):
         result["other"] = sum(counts.values()) - sum(result.values())

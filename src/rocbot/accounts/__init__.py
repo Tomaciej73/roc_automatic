@@ -41,6 +41,7 @@ class Runner:
                         raise Pause("login_limit")
                     if not self.store.login(self.key, a.login_limit):
                         raise LoginWindowFull
+                read_at = time.time()
                 data = await self.provider.sync()
                 state = snapshot(data, a)
                 # Zachowaj ostatni stan sprzed wysłania, również przy migracji
@@ -66,7 +67,9 @@ class Runner:
                     production=len(state.production) if state.production is not None else None,
                     elapsed=time.monotonic() - start,
                 )
-                ends = await run_modules(a, self.key, self.provider, state, self.store)
+                ends = await run_modules(
+                    a, self.key, self.provider, state, self.store, read_at=read_at
+                )
                 due = next_sync(a, state, time.time(), ends)
             except Temporary as exc:
                 count = self.store.failures(self.key)

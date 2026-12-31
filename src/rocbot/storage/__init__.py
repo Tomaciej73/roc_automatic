@@ -365,7 +365,7 @@ class Store:
         ).fetchone()
         return row[0] or 0
 
-    def release(self, key, offer):
+    def release(self, key, offer, result="released"):
         """Serwer nie wykonał zlecenia, więc po nowym odczycie wolno je zaplanować ponownie."""
         with self.db:
             changed = self.db.execute(
@@ -374,7 +374,16 @@ class Store:
             ).rowcount
             if changed != 1:
                 raise RuntimeError("brak oczekującej operacji")
-            self._history(key, offer.operation, "released", offer.request_id)
+            self._history(key, offer.operation, result, offer.request_id)
+
+    def session_refusals(self, key):
+        """Ile ostatnich zapisów z rzędu serwer odrzucił razem z sesją."""
+        return self.db.execute(
+            """SELECT COUNT(*) FROM history WHERE account=:key AND result='session_refused'
+               AND rowid>(SELECT COALESCE(MAX(rowid),0) FROM history WHERE account=:key
+                          AND result IN ('confirmed','rejected','unknown'))""",
+            {"key": key},
+        ).fetchone()[0]
 
     def proof(self, key, offer):
         raw = self.db.execute(

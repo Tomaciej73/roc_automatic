@@ -95,10 +95,8 @@ def test_metadata_and_combined_reward(army):
     after = Snapshot.model_validate(wire.startup(packet(False), army.city))
     assert collections.verify(offer, proof, after, None).gained == {UNIT: 23}
     assert not collections.verify(offer, proof, before, None)
-    assert (
-        collections.unit_reply_counts(reply() + wrap(b"PrivateDataDTO", b"details"))["other"] == 1
-    )
-    assert "Private" not in repr(collections.unit_reply_counts(wrap(b"PrivateDataDTO", b"details")))
+    assert collections.reply_counts(reply() + wrap(b"PrivateDataDTO", b"details"))["other"] == 1
+    assert "Private" not in repr(collections.reply_counts(wrap(b"PrivateDataDTO", b"details")))
 
 
 @pytest.mark.parametrize(

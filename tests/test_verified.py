@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,10 +11,11 @@ from test_eu import design, portal, wrap
 
 from rocbot import pl
 from rocbot.accounts import Runner
-from rocbot.models import Snapshot
+from rocbot.logging.messages import describe
+from rocbot.models import Offer, Receipt, Snapshot
 from rocbot.protocol.names import SoftErrorType
 from rocbot.providers.eu import GAME, ReadOnly, Verified, create_provider
-from rocbot.providers.production import VERSION, body, evidence, prepare, verify
+from rocbot.providers.production import VERSION, body, evidence, overspent, prepare, verify
 from rocbot.providers.wire import Fields, inventory, startup
 from rocbot.providers.wire import field as f
 from rocbot.storage import Store, identity
@@ -270,6 +272,127 @@ async def test_time_for_reply_counts_from_last_sending(live, store):
     await provider.close()
 
 
+async def test_state_read_too_early_does_not_settle_write(live, store, monkeypatch):
+    """Odczyt zaczął się przed upływem czasu na odpowiedź, a skończył po nim."""
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(now))
+        return httpx.Response(500)
+
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    assert await runner.cycle()
+    pass_time(store, 290)
+    clock = time.time
+    with monkeypatch.context() as patch:
+        patch.setattr("rocbot.tasks.time", lambda: clock() + 20)
+        assert await runner.cycle() and store.unsettled(runner.key)
+    pass_time(store, 20)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    await provider.close()
+
+
+@pytest.mark.parametrize(
+    "answer, counts",
+    [
+        (lambda now: response(now, (2, 3), 12) + wrap(b"IncidentDTO", b""), {"IncidentDTO": 1}),
+        (lambda now: response(now, (2, 3), 12) + wrap(b"Nieznana", b""), {"other": 1}),
+        # Następny wpis skończył się, zanim żądanie dotarło na serwer.
+        (lambda now: response(now, (3,), 22), {"BuildingDTO": 1, "InventoryUpdateDTO": 1}),
+        # Razem z odbiorem przyszła inna nagroda.
+        (
+            lambda now: (
+                response(now, (2, 3))
+                + wrap(b"InventoryUpdateDTO", wallet(12) + wallet(11, b"coins"))
+            ),
+            {"InventoryUpdateDTO": 1},
+        ),
+        (lambda now: b"\x0a\xff", {"undecodable": 1}),
+    ],
+    ids=["dodatkowa", "spoza_schematu", "kolejny_wpis", "nagroda", "nieczytelna"],
+)
+async def test_unmatched_reply_is_settled_by_state(live, store, monkeypatch, answer, counts):
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    writes, seen = [], []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(now, (2, 3), 12) if writes else packet(now))
+        writes.append(1)
+        return httpx.Response(200, content=answer(now))
+
+    def capture(_, module, operation, result, **details):
+        if result == "check_state":
+            details.pop("level")
+            seen.append(dict(module=module, operation=operation, result=result, details=details))
+
+    monkeypatch.setattr("rocbot.providers.eu.event", capture)
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() and store.unsettled(runner.key)
+    (row,) = seen
+    assert row["module"] == "ResourceCollector" and row["operation"] == "collect"
+    assert counts.items() <= row["details"]["reply_counts"].items()
+    assert "odpowiedź nie potwierdza wyniku" in describe(row, None)
+    pass_time(store, 310)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    assert results(store) == ["pending", "unknown"]
+    assert await runner.cycle() and not store.failures(runner.key)
+    assert writes == [1] and not store.stats(runner.key)
+    await provider.close()
+
+
+async def test_unexpected_cost_stops_account(live, store):
+    """Odbiór jest darmowy. Jeśli ubyło po nim monet, dalsze zapisy czekają na właściciela."""
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(now, (2, 3), 12) if writes else packet(now))
+        writes.append(1)
+        paid = wrap(b"InventoryUpdateDTO", wallet(12) + wallet(9, b"coins"))
+        return httpx.Response(200, content=response(now, (2, 3)) + paid)
+
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() is None
+    assert store.restore(a) == (None, "overspent") and store.unsettled(runner.key)
+    assert "koszt zlecenia" in pl.reason("overspent")
+    # Po ręcznym wznowieniu decyduje stan miasta.
+    resumed = a.model_copy(update={"resume_generation": 1})
+    assert store.restore(resumed)[0]
+    pass_time(store, 310)
+    assert await Runner(resumed, provider, store).cycle() and not store.unsettled(runner.key)
+    assert results(store) == ["pending", "unknown"] and writes == [1]
+    await provider.close()
+
+
+@pytest.mark.parametrize(
+    "balances, expected",
+    [
+        ({"coins": 60, "food": 40}, False),
+        ({"coins": 80}, False),
+        ({"coins": 59, "food": 40}, True),
+        ({"food": 39}, True),
+        ({"premium": 4}, True),
+        ({"iron_pendant": 1}, False),
+    ],
+)
+def test_overspending_is_measured_against_order_cost(balances, expected):
+    state = SimpleNamespace(resources={"coins": 100, "food": 50, "premium": 5})
+    order = SimpleNamespace(cost={"coins": 40, "food": 10})
+    rows = b"".join(wallet(amount, name.encode()) for name, amount in balances.items())
+    raw = wrap(b"VoidResponse", b"") + wrap(b"InventoryUpdateDTO", rows)
+    assert overspent(raw, order, state) is expected
+    assert not overspent(raw[:-1], order, state)
+
+
 async def test_accepted_write_without_matching_state_does_not_block(live, store):
     """Gracz wydał żywność przed kolejnym odczytem, więc przyrostu nie da się potwierdzić."""
     now = int(time.time())
@@ -369,6 +492,46 @@ async def test_refused_write_is_planned_again(live, store, answer, reason):
     assert len(set(writes)) == 2 and store.stats(runner.key) == {"food": 10}
     assert not store.unsettled(runner.key)
     await provider.close()
+
+
+async def test_write_refused_with_every_session_is_given_up(live, store):
+    """Serwer przyjmuje logowanie i odczyt, ale stale odrzuca zapis razem z sesją."""
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",), "login_limit": 9})
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            return httpx.Response(200, content=packet(now))
+        writes.append(1)
+        return httpx.Response(401)
+
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    for _ in range(5):
+        assert await runner.cycle()
+    assert results(store) == ["pending", "session_refused"] * 2 + ["pending", "rejected"]
+    assert len(writes) == 3 and not provider.needs_login and not store.failures(runner.key)
+    await provider.close()
+
+
+def test_session_refusals_count_since_last_result(account, store, offer):
+    order = Offer.model_validate(offer)
+    key = store.key_for(account)
+
+    def refuse(result):
+        assert store.reserve(key, order)
+        store.release(key, order, result)
+        return store.session_refusals(key)
+
+    assert [refuse("session_refused"), refuse("released"), refuse("session_refused")] == [1, 1, 2]
+    other = account.model_copy(update={"username": "Inny"})
+    store.restore(other)
+    assert store.session_refusals(store.key_for(other)) == 0
+    assert store.reserve(key, order)
+    done = Receipt(operation="produce", request_id=order.request_id, outcome="confirmed", end=5)
+    store.confirm(key, order, done)
+    assert store.session_refusals(key) == 0
 
 
 async def test_outdated_order_is_dropped(live, store):

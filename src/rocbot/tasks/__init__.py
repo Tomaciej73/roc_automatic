@@ -13,6 +13,8 @@ from rocbot.validation import Declined, SessionExpired, Temporary, receipt
 
 # Tyle klient gry czeka na odpowiedź. Wcześniejszy odczyt mógłby jeszcze nie pokazać skutku.
 REPLY_LIMIT = 300
+# Tyle zapisów z rzędu może wrócić do planu po odmowie sesji. Każdy oznacza nowe logowanie.
+SESSION_REFUSALS = 2
 
 
 class Manager:
@@ -351,14 +353,14 @@ def reply_deadline(a, key, store, offer):
     return store.sent(key, offer) + a.min_interval + REPLY_LIMIT
 
 
-def verdict(a, key, provider, store, offer, state):
+def verdict(a, key, provider, store, offer, state, read_at):
     """Rozlicz zapis bez potwierdzenia według stanu odczytanego po czasie na odpowiedź.
 
     Zlecenie nie jest wysyłane drugi raz, a zysk nie jest naliczany. Brak wyniku oznacza,
     że jest za wcześnie albo z odczytu nie da się tego ustalić.
     """
     if (
-        time() < reply_deadline(a, key, store, offer)
+        read_at < reply_deadline(a, key, store, offer)
         or offer.operation not in provider.capabilities
         or state.production is None
         or not state.resources
@@ -372,7 +374,8 @@ def verdict(a, key, provider, store, offer, state):
     )
 
 
-async def run_modules(a, key, provider, state, store):
+async def run_modules(a, key, provider, state, store, *, read_at=None):
+    """Rozlicz zaległe zapisy i wykonaj moduły. read_at to początek odczytu stanu."""
     buildings = {b.uid: b for b in state.buildings}
     ends = []
     changed = False
@@ -385,7 +388,7 @@ async def run_modules(a, key, provider, state, store):
             raw = await provider.reconcile(offer.request_id)
         details = {}
         if raw is None:
-            raw = verdict(a, key, provider, store, offer, state)
+            raw = verdict(a, key, provider, store, offer, state, read_at or time())
             if offer.operation == "collect_units":
                 slots = state.squad_slots.get(offer.uid)
                 details = dict(
@@ -525,13 +528,16 @@ async def run_modules(a, key, provider, state, store):
             )
             # Po awarii, przekroczeniu limitu czasu lub błędnym potwierdzeniu zapis czeka na uzgodnienie.
             # Jawna odmowa serwera oznacza, że zlecenie nie weszło, i nie wymaga uzgodnienia.
+            refused = dict(request_id=o.request_id, operation=o.operation, outcome="rejected")
             try:
                 raw = await provider.execute(o)
             except SessionExpired:
-                store.release(key, o)
+                if store.session_refusals(key) < SESSION_REFUSALS:
+                    store.release(key, o, "session_refused")
+                else:
+                    settle(a, key, store, o, refused, started, buildings.get(o.uid), state.workers)
                 raise
             except Declined:
-                refused = dict(request_id=o.request_id, operation=o.operation, outcome="rejected")
                 settle(a, key, store, o, refused, started, buildings.get(o.uid), state.workers)
                 raise
             except (TimeoutError, Temporary) as exc:
