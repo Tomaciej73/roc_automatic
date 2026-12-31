@@ -1,16 +1,16 @@
-# RoCBot 0.6.1
+# RoCBot 0.7.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
 **Domyślnie wszystkie konta są wyłączone.** Po włączeniu konto loguje się również w trybie obserwacji i symulacji. Może to zakończyć sesję telefonu. Używaj usługi wyłącznie w zakresie posiadanej zgody. Nie kopiuj tokenów z HAR.
 
-W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS zaobserwowano w 0.6.0 potwierdzenie uzupełnienia farmy i problem przy odbiorze oddziałów. Poprawkę 0.6.1 sprawdzono lokalnie. Szczegóły zawierają [kontrakt EU](docs/contract.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
+W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS zaobserwowano w 0.6.0 potwierdzenie uzupełnienia farmy i problem przy odbiorze oddziałów. Poprawki 0.6.1 i 0.7.0 sprawdzono tylko lokalnie. Szczegóły zawierają [kontrakt EU](docs/contract.md), [opis protokołu gry](docs/protocol.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
 
-### Powrót po konflikcie sesji
+### Powrót po utracie sesji
 
-Po HTTP 401 podczas odczytu lub rozpoznanym konflikcie HTTP 202 bot usuwa lokalną sesję i wyświetla termin kolejnego logowania. Domyślne `wznowienie_sesji_po = 1800` oznacza 30 minut. Ustawienie 0 pozostawia ręczne wznowienie. Jeśli konto ma w SQLite pauzę `session_taken` z wersji 0.5.0, dodatnia wartość wystarczy do jego przywrócenia przy starcie usługi. Termin jest liczony od wystąpienia konfliktu. Jeśli już minął, konto może wystartować od razu.
+Gdy serwer odrzuci sesję (HTTP 401, 417 lub odmowa REQUEST_SESSION_EXPIRED), bot usuwa ją i wyświetla termin kolejnego logowania. Gra nie podaje, czy sesja wygasła, czy konto otwarto na innym urządzeniu. Domyślne `wznowienie_sesji_po = 1800` oznacza 30 minut. Ustawienie 0 pozostawia ręczne wznowienie. Jeśli konto ma w SQLite pauzę `session_taken` z wersji 0.5.0, dodatnia wartość wystarczy do jego przywrócenia przy starcie usługi. Termin jest liczony od utraty sesji. Jeśli już minął, konto może wystartować od razu.
 
-Przy wyczerpaniu godzinowego limitu bot czeka na zwolnienie miejsca. Kolejne konflikty nie zwiększają licznika awarii. Nadal obowiązują blokady z powodu błędu uwierzytelnienia, dodatkowej weryfikacji lub nierozliczonego zapisu. Ponowne logowanie pobiera świeży stan i nie ponawia wysłanych zleceń.
+Przy wyczerpaniu godzinowego limitu bot czeka na zwolnienie miejsca. Kolejne utraty sesji nie zwiększają licznika awarii. Nadal obowiązują blokady z powodu błędu uwierzytelnienia, dodatkowej weryfikacji lub nierozliczonego zapisu. Po zalogowaniu bot pobiera świeży stan i nie ponawia zleceń bez odpowiedzi. Zlecenie odrzucone razem z sesją nie zostało wykonane, więc może zostać zaplanowane od nowa. Po trzeciej takiej odmowie z rzędu bot odkłada je do zmiany stanu miasta.
 
 ### Odbiór wojska przerwany w 0.6.0
 
@@ -24,13 +24,13 @@ Sprawdź `/etc/init.d/roc status`, pole `nierozliczone` i wpisy `collect_units` 
 
 Po każdym logowaniu bot pobiera stan konta, katalog budynków, a na obsługiwanej wersji klienta także liczbę miejsc handlowych. Dzieje się to również przy wyłączonych modułach. Nie trzeba ustawiać `moduły = ALL`. Ta opcja włącza zadania i w trybie wykonania może zezwolić na zmiany w grze.
 
-Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne salda, stan pracowników, przydziały, budynki, ich poziomy, skórki, kulturę, pojemność i wpisy kolejek, czasy produkcji, badania, zadania oraz incydenty. Katalog budynków obowiązuje w obrębie sesji. Po zmianie budynku stosowana jest definicja odpowiadająca jego aktualnej nazwie. Brak danych nie jest uzupełniany na potrzeby decyzji ze starej sesji. Przy włączonej diagnostyce log pokazuje m.in. zmianę liczby pracowników i liczbę budynków ze zmianą poziomu.
+Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne salda, stan pracowników, przydziały, budynki, ich poziomy, dekoracje, kulturę, pojemność i wpisy kolejek, czasy produkcji, badania, zadania oraz incydenty. Katalog budynków obowiązuje w obrębie sesji. Po zmianie budynku stosowana jest definicja odpowiadająca jego aktualnej nazwie. Brak danych nie jest uzupełniany na potrzeby decyzji ze starej sesji. Przy włączonej diagnostyce log pokazuje m.in. zmianę liczby pracowników i liczbę budynków ze zmianą poziomu.
 
 ## Możliwości modułów
 
 | Moduł w ACC.ini | Dostawca EU | Dodatkowe reguły testowane lokalnie |
 |---|---|---|
-| Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po 401 i rozpoznanym konflikcie 202, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
+| Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po utracie sesji, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
 | statystyki | Salda, liczba budynków, wielkość kolejki i statystyki zweryfikowanych przyrostów za 1 h, 24 h i łącznie | Wyniki walk z potwierdzeń syntetycznych |
 | pracownicy | Liczba wolnych i zajętych, przydziały i prognozy zwolnienia | Rezerwa i rozdzielenie dostępnych pracowników na oferty |
 | zbieranie zasobów | Wybrane domy, farmy, iron_pendant, bronze_bracelet i opcjonalnie punkty badań ze Stonehenge | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
@@ -63,7 +63,9 @@ Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy ka�
 
 ### Aktualizacja w istniejącym klonie z init.d
 
-Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem 0.6.1 sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
+Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem nowej wersji sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
+
+Wersja 0.7.0 sama rozliczy zapisy, które od dawna czekają na potwierdzenie. Konto zatrzymane jeszcze przez starszą wersję najpierw trzeba wznowić, zwiększając raz `numer_wznowienia`. Dotyczy to powodów z HTTP 202, 401, 408 lub 417, „serwer odmówił odczytu” oraz „nie można przypisać wyniku do operacji”. Wyjątkiem jest pojedynczy odbiór wojska, który bot wznawia sam.
 
 ```bash
 cd /opt/roc_automatic
@@ -157,7 +159,7 @@ odbieraj_cud_świata = TAK
 
 Wykonanie wymaga pustej kolejki bez przydziałów i oddziałów w tych koszarach, znanej obsady, cen z katalogu oraz odpowiednich rezerw i limitów. Obsługiwane są pełne oddziały piechoty z brązu i minojskiej oraz kawalerii z brązu. Niepełny skład i łucznicy pozostają w symulacji. Brak danych o oddziałach lub kosztach blokuje start. Sprawdź najpierw liczby i cenę z grą, ponieważ ceny w zapisanym wyciągu z katalogu były ukryte. Nowe zezwolenia domyślnie mają wartość NIE.
 
-Nagroda dzienna ma prognozowany termin po 24 godzinach od czasu z serwera. Moduł nagród uwzględnia go przy planowaniu odczytu. Do automatycznego odbioru nadal brakuje potwierdzenia darmowej opcji.
+Termin nagrody dziennej wynika z godziny resetu podanej przez grę. W nagraniach to 12:00 UTC, czyli 13:00 w Polsce zimą. Moduł nagród uwzględnia go przy planowaniu odczytu. Do automatycznego odbioru nadal brakuje potwierdzenia darmowej opcji.
 
 ### Pozostałe odbiory
 
@@ -292,7 +294,7 @@ Po pełnym logowaniu z `diagnostyka = TAK` następujące polecenie odczytuje z b
 docker compose exec -T roc python -m rocbot.catalog > katalog.json
 ```
 
-Sprawdź wynik przed udostępnieniem. Wyciąg zawiera wybrane nazwy typów, pola liczbowe i strukturę definicji farm, koszar oraz incydentu ze skrzynią. Służy do weryfikacji kosztów i czasów. Pełny katalog może być niedostępny, jeśli serwer zwróci tylko odniesienie do wersji danych. Wtedy program zgłosi brak wyciągu.
+Sprawdź wynik przed udostępnieniem. Wyciąg zawiera wybrane nazwy typów, pola liczbowe i strukturę definicji farm, koszar oraz incydentu ze skrzynią. Numery pól objaśnia [kontrakt](docs/contract.md). Służy do weryfikacji kosztów i czasów. Pełny katalog może być niedostępny, jeśli serwer zwróci tylko odniesienie do wersji danych. Wtedy program zgłosi brak wyciągu.
 
 ## Testy i analiza nowego HAR
 
@@ -311,4 +313,13 @@ Do weryfikacji nagrania na hoście użyj Pythona 3.15 w środowisku z zależnoś
 PYTHONPATH=src python -m rocbot.har /ścieżka/do/nagrania.har
 ```
 
-Raport jest lokalny. Liczby zgodnych żądań opisują porównanie pól z nagraniem. Wynik nie poświadcza działania klienta na serwerze. [Procedura po aktualizacji gry](.ai/workflow.md) opisuje dalsze kroki.
+Raport jest lokalny. Liczby zgodnych żądań opisują porównanie pól z nagraniem. Budynki, pracownicy i kolejki pochodzą z ostatniego odczytu miasta. Wynik nie poświadcza działania klienta na serwerze.
+
+Pełną treść nagrania z nazwami pól pokazuje dekoder. Tokeny, nicki i nazwy sojuszy są w nim ukryte.
+
+```bash
+PYTHONPATH=src python -m rocbot.protocol.har /ścieżka/do/nagrania.har
+PYTHONPATH=src python -m rocbot.protocol.har /ścieżka/do/nagrania.har --wpis 39
+```
+
+[Opis protokołu](docs/protocol.md) zawiera instrukcję nagrywania HAR, listę 263 operacji gry, znaczenie odmów i sposób odtworzenia schematu po aktualizacji gry. Dalsze kroki opisuje [procedura po zmianie klienta](.ai/workflow.md#procedura-po-zmianie-klienta).

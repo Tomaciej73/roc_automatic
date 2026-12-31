@@ -1,4 +1,16 @@
-# Praca nad RoCBot 0.6.1
+# Praca nad RoCBot 0.7.0
+
+## Schemat protokołu, odmowy i utracone odpowiedzi — 2026-12-31
+
+- Schemat pochodzi z publicznego klienta WebGL 1.153.0, bez logowania. Sposób odtworzenia, znaczenie danych i instrukcja nagrywania są w [protocol.md](../docs/protocol.md). Ta instrukcja zastępuje listę trzech osobnych plików HAR z 30 grudnia.
+- W kodzie używaj nazw z `rocbot.protocol.names`, na przykład `BuildingDTO.LEVEL`. Po dodaniu lub usunięciu importu uruchom `PYTHONPATH=src python -m rocbot.protocol.extract` bez argumentów. Zgodność pliku ze schematem i kodem sprawdza `test_names_match_schema_and_code`.
+- Nagrania przeglądaj dekoderem `PYTHONPATH=src python -m rocbot.protocol.har nagranie.har`. Wynik ma ukryte tokeny i nicki, ale nadal opisuje konto, więc nie trafia do repozytorium.
+- Samą zamianę numerów na nazwy sprawdzono na trzech nagraniach. Raporty `rocbot.har` były identyczne z wersją 0.6.1. Zmiany odczytu miasta i obsługi odmów mają osobne testy.
+- Zapis można zaplanować od nowa tylko wtedy, gdy na pewno nie został wykonany: serwer odmówił z powodu sesji, limitu lub blokady współbieżności albo httpx zgłosił `ConnectError` lub `ConnectTimeout`. Te dwa błędy powstają przed wysłaniem pierwszego bajtu. Każdy inny błąd transportu oznacza, że serwer mógł wykonać zlecenie.
+- Rozliczanie zapisów według stanu miasta jest w commitach 2fbce26, f2423ae, 84d8f04 i 9acce04, a jego opis w commicie „docs: rozliczanie zapisów według stanu miasta”. Całość można cofnąć przez `git revert` tych pięciu commitów, od najnowszego. Na klonie przeszło to bez konfliktów i z kompletem testów.
+- Testy poprawek sprawdzono, celowo psując poprawiony kod. Każda taka zmiana została wykryta. Zmiany przejrzeli też niezależni recenzenci, w trzech rundach i na zamrożonej kopii. Z 32 zgłoszeń potwierdzono 30 i wszystkie poprawiono. Twierdzenia o kliencie gry w protocol.md sprawdzono drugi raz w jego kodzie.
+- Żadne nagranie nie zawiera odmowy serwera. Znaczenie kodów i statusów pochodzi z kodu klienta, a testy odmów są syntetyczne. Przy pierwszej odmowie na VPS porównaj log z tabelą w protocol.md.
+- Przeszły 373 testy w obrazie verify, 339 na Windows, Ruff i formatowanie. Test scripts/smoke.sh przeszedł na czystej kopii z `.env.example`, tymczasowym obrazem i wyłączonymi kontami. Obrazu rocbot:0.7.0 nie utworzono, więc pierwszy start zbuduje go z bieżącego kodu. Format ACC.ini się nie zmienił. Prywatnej konfiguracji nie odczytywano.
 
 ## Odbiór wojska po HTTP 200 — 2026-12-31
 
@@ -35,7 +47,7 @@
 - Przed aktualizacją sprawdź `tryb`. Starszy wpis `moduły = ALL` włącza już moduły. Przełącznik TAK ustawia AUTO tylko wtedy, gdy brakuje klucza priorytetów. Walidator `python -m rocbot.check_config` wymaga prawidłowej konfiguracji wszystkich kont i dostępu do pliku haseł. Skrypt usługi dodaje `--allow-partial`, aby poprawne konta mogły działać niezależnie.
 - Skrypty start i restart pobierają numer z VERSION. Przed ręcznym użyciem Compose uzgodnij ROC_VERSION w lokalnym .env. W teście sprawdzamy udaną budowę brakującego tagu, zachowanie starego kontenera po błędzie budowy lub walidacji i trwałość SQLite.
 - W obu ostatnich plikach zweryfikowano identyczne 48 wpisów gry. Odczyt stolicy dał 40 budynków, 24 wpisy produkcji i 5 wolnych osób z 17. Trzy operacje na farmie domowej dotyczyły po 120 minut. Rezerwa 2 w lokalnej konfiguracji pozostawia 3 osoby do pracy, co nie wystarcza do powtórzenia startu. Testy niezależnego odczytu po każdej zmianie korzystają z syntetycznych odpowiedzi.
-- Nowe nagrania zapisuj osobno. Zacznij przed odświeżeniem, zarejestruj pojedynczy scenariusz i ponownie odśwież po odpowiedzi. Przydadzą się `wiejska.har` (start pustej farmy i wybór kolejno 2, 10 i 60 min), `bonus.har` (darmowy odbiór dzienny) oraz `incydent.har` (rozwiązanie, przydział pracowników i odbiór). Do dziennika przenoś wyłącznie wyniki zbiorcze z lokalnego `python -m rocbot.har`. Nie dodawaj surowego pliku do repozytorium.
+- Nowe nagrania zapisuj osobno, według [instrukcji](../docs/protocol.md#jak-nagrać-har). Eksportuj przed odświeżeniem strony, bo Chrome usuwa wtedy treść wcześniejszych odpowiedzi. Przydadzą się `wiejska.har` (start pustej farmy i wybór kolejno 2, 10 i 60 min), `bonus.har` (darmowy odbiór dzienny) oraz `incydent.har` (rozwiązanie, przydział pracowników i odbiór). Do dziennika przenoś wyłącznie wyniki zbiorcze z lokalnego `python -m rocbot.har`. Nie dodawaj surowego pliku do repozytorium.
 
 ## Rozpoznawanie kont od 0.3.1
 
@@ -77,9 +89,9 @@ Repozytorium bazowe roc_automatic 0.1.0-pre.2, projekt referencyjny mfbot 7334ef
 
 ## Procedura po zmianie klienta
 
-1. Sprawdzić stan Git, wersję, rozmiar i kompletność lokalnego HAR. Przeczytać wyłącznie potrzebne odpowiedzi i typy operacji. Porównać liczbę DTO, typy wire, relacje i stan przed oraz po.
+1. Sprawdzić stan Git, wersję, rozmiar i kompletność lokalnego HAR. Uruchomić `rocbot.protocol.extract` na nagraniu ładowania gry i przejrzeć wypisane różnice schematu ([opis](../docs/protocol.md#nowa-wersja-gry)). Potrzebne wymiany czytać przez `rocbot.protocol.har`. Porównać relacje i stan przed oraz po.
 2. Odtworzyć format w syntetycznych testach, porównać bajty żądań offline. Przetestować także obcy budynek, płatną zmianę, utratę odpowiedzi, powtórzenie i restart.
-3. Dopuścić konkretną wersję i operację tylko po wykazaniu zgodności. Uaktualnić docs/contract.md i rejestr braków. Symulacja nie zapisuje zamiaru ani zysku.
+3. Dopuścić konkretną wersję i operację tylko po wykazaniu zgodności. `VERSION` w protocol/schema.py wybiera schemat, a `VERSION` w providers/production.py dopuszcza zapisy i zmienia się osobno. Uaktualnić docs/contract.md, docs/protocol.md i rejestr braków. Symulacja nie zapisuje zamiaru ani zysku.
 4. Sprawdzić Ruff, Pytest, Compose, cykl init.d na wyłączonych kontach. Podnieść VERSION i ROC_VERSION w przykładzie oraz lokalnym .env. Opisać zmiany i zaproponować commit. Bez automatycznej publikacji.
 
 ## Weryfikacja 0.2.0

@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2026-12-31** · Lokalnie **0.6.1** · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2026-12-31** · Lokalnie **0.7.0** na gałęzi `feature/rea-claude` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — sprawdzić w symulacji na VPS uzgodnienie odbioru wojska po aktualizacji do 0.6.1. Zachować bazę i dotychczasowe konto. Sprawdzić stan `nierozliczone`, wynik `collect_units` i faktyczną zmianę liczebności. W razie niezgodności zebrać liczniki z JSONL. Porównać koszt pełnych oddziałów z widokiem gry. Nadal potrzebne są nagrania rzeczywistego startu pustej farmy wiejskiej i odbioru darmowej nagrody dziennej.
+**Następny krok** — nagrać `pelne.har` według [instrukcji](../docs/protocol.md#jak-nagrać-har). Powinien zawierać pełny katalog, odbiór darmowej nagrody dziennej, start pustej farmy wiejskiej i rozpoczęcie ulepszenia. Stan po zmianach zapisać w osobnym `pelne2.har`, bo odświeżenie strony przed eksportem usuwa treść odpowiedzi. Potem uruchomić 0.7.0 na VPS w symulacji z dotychczasową bazą i kontem. Sprawdzić `nierozliczone`, wynik `collect_units`, zgodność `roster` z grą i ceny z katalogu. README opisuje, które pauzy wymagają wcześniej podniesienia `numer_wznowienia`.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -29,12 +29,18 @@
 - [x] **Lokalnie 0.6.0** — 224 testy w Dockerze, Ruff, formatowanie, testy Compose i init.d. W obrazie bez sieci zweryfikowano prywatny ACC.ini i nowe nagranie.
 - [x] **Lokalnie 0.6.1** — 240 testów w Dockerze, 206 na Windows, Ruff, formatowanie, testy Compose i init.d. Sprawdzono prywatny ACC.ini i nowe nagranie w obrazie bez sieci.
 - [x] **Lokalnie 0.6.1** — grupowanie komunikatów o rezerwie według celu i wymaganej obsady. W teście 12 wariantów z czterech farm daje jeden wpis.
+- [x] **Protokół 0.7.0** — z klienta 1.153.0 odzyskano 93 pliki .proto, 1113 wiadomości, 263 operacje i 69 kodów odmowy. Numery 3383 pól zgadzają się ze stałymi w kodzie klienta. Opis w [protocol.md](../docs/protocol.md).
+- [x] **HAR 0.7.0** — dekoder `python -m rocbot.protocol.har` odczytuje trzy nagrania z nazwami pól i bez danych spoza schematu. Kod bota używa nazw zamiast numerów.
+- [x] **Lokalnie 0.7.0** — utrata sesji, HTTP 408 i 417, chwilowe odmowy, brak odpowiedzi i odpowiedź niezgodna ze zleceniem nie zatrzymują konta na stałe. Powód odmowy i typy wiadomości trafiają do logu z nazwami ze schematu. Nieoczekiwany wydatek nadal zatrzymuje konto.
+- [x] **Lokalnie 0.7.0** — obsada z najnowszej listy w odpowiedzi, dekoracje poza kolejką budynku, gotowość według serwera i czas niepełnego oddziału.
+- [x] **Lokalnie 0.7.0** — 373 testy w Dockerze, 339 na Windows, Ruff, formatowanie, testy Compose i init.d na czystej kopii. Format ACC.ini bez zmian, prywatnego pliku nie sprawdzano.
 - [ ] **VPS** — sprawdzić wznowienie po konflikcie sesji, liczbę nierozliczonych operacji w statusie, wykonanie kopii danych oraz restart przez init.d.
+- [ ] **VPS 0.7.0** — zebrać z logu nazwy kodów odmowy i statusy HTTP. Z VPS znamy tylko kod 555876709, a w nagraniach nie ma żadnej odmowy. Nieznany kod przy zapisie zatrzymuje konto. Po poznaniu kodów zdecydować, które mogą go nie zatrzymywać.
 - [ ] **VPS** — sprawdzić w symulacji trzy nowe odbiory przy spełnionych warunkach i włączonych zezwoleniach.
 - [ ] **VPS** — porównać `roster` i `queue` w `roc.jsonl` z widokiem gry z tej samej chwili. Przy braku danych sprawdzić `details.reason`.
 - [x] **VPS** — porównano trzy odczyty startup i snapshot w 0.5.0. Liczba budynków i zleceń była stabilna, a na jednej farmie przybyła gotowa produkcja. Rozpoznano puste kolejki.
-- [ ] **VPS** — zweryfikować interpretację jawnie zerowych sald.
-- [ ] **Sesje** — ustalić, czy serwer zwraca jednoznaczny sygnał odróżniający wygaśnięcie sesji od przejęcia jej przez telefon. Sam HTTP 401 nie wystarcza.
+- [x] **Salda** — jawne zero nie występuje, bo protokół pomija wartości domyślne. Wpis bez kwoty oznacza zero i tak czyta go 0.7.0.
+- [x] **Sesje** — protokół nie odróżnia wygaśnięcia sesji od przejęcia jej przez telefon. Klient ma jedno okno dla HTTP 417 i kodu 555876709. Bot w obu przypadkach odczekuje `wznowienie_sesji_po`.
 
 ## ○ P1 — pracownicy, zbiory i kolejki produkcji
 
@@ -55,42 +61,46 @@
 - [x] **Zrzut VPS 0.6.0** — odczyt receptur i obsady farm na poziomach 6 i 7. Uzupełnienie czynnej farmy o 60 min przy zerowym dodatkowym przydziale potwierdzone po następnym startup. Zgodnie z konfiguracją 4 wolnych i rezerwa 2 nie pozwoliły przydzielić kolejnych 4 osób.
 - [ ] **Farma wiejska** — potwierdzić na osobnym nagraniu start od zera, czasy 2/10/60 min, przydział, zmianę receptury, koszt i zachowanie po odmowie. Start od zera potwierdzono dotychczas tylko dla farmy domowej.
 - [x] **HAR 0.5.0** — trzy osobne anulowania pierwszej pozycji na farmie prowadzące do pustej kolejki. Potwierdzono sumę przyrostów salda monet z czterech odbiorów.
-- [ ] Ustalić zasady zwrotu kosztów i ochrony gotowych wpisów przed ewentualnym anulowaniem. Brak automatycznego kasowania.
-- [ ] Porównać rzeczywiste ilości dla pojedynczej produkcji z plonem opisanym w ACC.ini. Ustalić wpływ premii na ilość. Nie księgować prognoz.
-- [ ] Ustalić gotowość, koszt i sposób odbioru produkcji ratusza, warsztatów oraz budynków ze skórkami.
+- [ ] Ustalić zasady zwrotu kosztów i ochrony gotowych wpisów przed ewentualnym anulowaniem. Brak automatycznego kasowania. `ProductionCancelRequest` nie zawiera kwoty, więc potrzebne jest nagranie anulowania płatnej produkcji.
+- [x] **HAR** — plon farmy to ilość z katalogu powiększona o premię za osiągnięty próg kultury. Dwie farmy wiejskie poziomu 6 dały 11 200 żywności, czyli 3200 z premią 100% i 3200 z premią 50%. Prognoz nadal nie księgujemy.
+- [x] **HAR** — koszt warsztatu schodzi z salda przy dodaniu do kolejki. Zlecenie rzemieślnika kosztowało 2100 monet i 1300 żywności, a kamieniarza 1000 i 650.
+- [ ] Ustalić odbiór produkcji ratusza i dekoracji. Gotowość podaje `is_complete`, a produkcja dekoracji ma źródło CUSTOMIZATION. Brakuje nagrania odbioru. Same skórki nie wpływają na produkcję.
 
 ## ○ P2 — budowa, badania, nagrody i kody
 
 - [x] Odczyt budynków, technologii, wkładów, stanów zadań i indeksu nagrody dziennej. Lokalne reguły priorytetów i rezerw zasobów.
 - [x] **HAR i testy 0.5.0** — zakończenie ulepszenia koszar piechoty z brązu do epoki minojskiej po terminie i zwolnieniu pracowników. Osobny przełącznik odbioru.
-- [ ] Zweryfikować miejsce, koszty, wymagania, odmowę i rozpoczęcie budowy oraz ulepszenia. Brak żądania rozpoczęcia budowy w ostatnim HAR.
-- [ ] Potwierdzić zmianę stanu badań i koszt bez klejnotów. W nagraniu odblokowanie technologii zmniejszyło saldo premium o 5.
+- [ ] Zweryfikować miejsce, koszty, wymagania, odmowę i rozpoczęcie budowy oraz ulepszenia. Pola `StartConstructionRequest` i `StartUpgradeRequest` są znane ze schematu. Brakuje nagrania startu i kosztów z katalogu.
+- [ ] Potwierdzić zmianę stanu badań i koszt bez klejnotów. W nagraniu odblokowanie technologii zmniejszyło saldo premium o 5. Klejnoty mają w żądaniach osobne pole `invested_premium`, więc zlecenie bez nich powinno mieć tam zero.
 - [x] Odczyt indeksu i czasu bonusu dziennego oraz liczby incydentów własnego miasta i pracowników po rezerwie.
 - [x] **Lokalnie 0.6.0** — odbiór ulepszenia farmy wiejskiej 6→7 i planowanie odczytu po 24 h od czasu z DailyBonusPush. Termin jest prognozą.
-- [ ] **Bonus dzienny** — potwierdzić dostępność, wybór darmowej opcji, żądanie `/game/daily-bonus/collect`, przyrost i stan po ponownym odczycie. Sprawdzić postęp zadań.
-- [x] **Incydenty 0.5.0** — powiązano solve, sync i collect dla skrzyni. Rozpoznano cztery osoby na incydencie i ich zwolnienie po 120 s. Saldo wzrosło o 3 punkty badań.
-- [ ] Ustalić wymagania i termin wygaśnięcia konkretnego incydentu przed wysłaniem załogi. Porównać startup przed rozwiązaniem, w trakcie oraz po odbiorze. Nie przenosić wymagań skrzyni na mamuta.
+- [x] **Lokalnie 0.7.0** — termin bonusu wynika z godziny resetu, a nie z 24 h od odbioru. Zimą to 13:00 w Polsce, latem 14:00.
+- [ ] **Bonus dzienny** — potwierdzić dostępność, żądanie `/game/daily-bonus/collect`, przyrost i stan po ponownym odczycie. Sprawdzić postęp zadań. Według schematu odbiór podaje numer bonusu i czas, a płatne jest osobne `/game/daily-bonus/purchase-progress`.
+- [x] **Incydenty 0.5.0** — powiązano solve, sync i collect dla skrzyni. Rozpoznano cztery osoby na incydencie i ich zwolnienie po 120 s. Saldo wzrosło o 3 punkty badań. Nagrodą był 1 punkt, a 2 odnowiły się w tym czasie.
+- [ ] Ustalić wymagania i termin wygaśnięcia konkretnego incydentu przed wysłaniem załogi. Porównać startup przed rozwiązaniem, w trakcie oraz po odbiorze. Nie przenosić wymagań skrzyni na mamuta. Wymagania i czas trwania są w katalogu, którego dotąd nie nagrano w całości.
 - [ ] **Kody bonusowe — wyszukiwanie** — dla każdego aktywnego świata z ACC.ini automatycznie wyszukiwać w internecie opublikowane kody, sprawdzać źródło, region i termin ważności oraz usuwać duplikaty.
-- [ ] **Kody bonusowe — aktywacja** — po włączeniu modułu automatycznie wpisywać znalezione kody dla właściwego konta i serwera. Potwierdzić odpowiedzi dla kodu przyjętego, wykorzystanego, błędnego i wygasłego. Zapisywać wyniki w SQLite, ograniczyć próby i pomijać już sprawdzone kody.
+- [ ] **Kody bonusowe — aktywacja** — po włączeniu modułu automatycznie wpisywać znalezione kody dla właściwego konta i serwera. Potwierdzić odpowiedzi dla kodu przyjętego, wykorzystanego, błędnego i wygasłego. Zapisywać wyniki w SQLite, ograniczyć próby i pomijać już sprawdzone kody. Schemat zawiera `/game/voucher/redeem` i jeden kod odmowy, VOUCHER_NOT_FOUND 55976478.
 
 ## ○ P3 — szkolenie i bitwy
 
 - [x] Odczyt typów oddziałów, dowódców i wybranych terminów. Lokalne reguły kwalifikacji i testy statystyk walk.
 - [x] **HAR i testy 0.5.0** — trzy kolejki po dwa zlecenia, odczyt czasu, kosztów i obsady. Odbiór gotowych oddziałów po osobnym zezwoleniu, pełne rozliczenie na podstawie wpisów oddziałów po synchronizacji przetestowane syntetycznie.
-- [x] Powiązano cztery etapy bitwy. Wynik przegranej pochodzi z opisu, nie naliczono statystyki za VoidResponse.
+- [x] Powiązano cztery etapy bitwy. Od 0.7.0 raport HAR bierze wynik i straty z `CompleteBattleWaveRequest`. W nagraniu to przegrana i 8 straconych jednostek.
 - [x] **HAR i testy 0.6.0** — odczyt ilości 12+10 piechoty, 1 łucznika oraz 4+4 kawalerii, przyrost oddziału 7→8 i wycena symulacji. Osobny przełącznik startu pełnych oddziałów w pustych koszarach piechoty i kawalerii, limity, rezerwy i rozliczenie żądania.
 - [x] **Zrzut VPS 0.6.0** — przy dwóch gotowych pozycjach piechoty minojskiej 12 + 11 odpowiedź HTTP 200 nie spełniała warunku liczby lub typu wiadomości. Wiersz 352 w collections.py. Brak danych, który typ się różnił i jaki był końcowy stan oddziałów.
 - [x] **Lokalnie 0.6.1** — uwzględniono dodatkowe komunikaty postępu i sumowanie nagród. Przy nieznanej odpowiedzi weryfikacja według stanu koszar. Przejście między obrazami z tą samą testową bazą rozliczyło +23 dokładnie raz po odczycie, bez powtórnego wysyłania odbioru.
-- [ ] **VPS 0.6.1** — sprawdzić odtworzenie i rozliczenie rzeczywistego odbioru z 09:29:47 oraz licznik nierozliczonych operacji.
-- [ ] **VPS 0.6.0** — porównać z grą ilości, obsadę i ceny z pola 8 katalogu. W eksporcie 0.5.0 kwoty pozostają zamaskowane. Łucznicy i częściowe uzupełnienia w symulacji.
-- [ ] Potwierdzić limity, cenę przed wyborem szkolenia, straty i odbudowę oddziału.
-- [ ] Ustalić dostępność dowódcy, czas oczekiwania, liczbę prób i sposób potwierdzenia wyniku każdego trybu bitwy.
+- [ ] **VPS 0.6.1 lub 0.7.0** — sprawdzić odtworzenie i rozliczenie rzeczywistego odbioru z 09:29:47 oraz licznik nierozliczonych operacji.
+- [ ] **VPS** — porównać z grą ilości, obsadę i ceny z katalogu. Eksport z 0.5.0 miał ukryte kwoty, od 0.7.0 `python -m rocbot.catalog` je pokazuje.
+- [ ] **Decyzja** — czy włączyć w trybie wykonania częściowe uzupełnienia i łuczników. Format, cenę i czas potwierdzają nagrania. Nie wiadomo, czy zmienia je premia kultury.
+- [ ] Potwierdzić limity, cenę przed wyborem szkolenia i odbudowę oddziału po stratach.
+- [ ] Ustalić dostępność dowódcy, czas oczekiwania, liczbę prób i sposób potwierdzenia wyniku każdego trybu bitwy. W nagranej bitwie wynik podał klient, a serwer odesłał samo potwierdzenie.
 
 ## ○ P4 — handel, sojusz i wydarzenia
 
 - [x] Odczyt liczby miejsc handlowych, produkcji sojuszu i terminów wydarzeń. Lokalne filtry ofert.
 - [x] **HAR i testy 0.5.0** — wolne miejsca i odbiór rozliczonej sprzedaży. W raporcie HAR powiązano zakup globalny z konkretną ofertą, ilością i spadkiem salda żetonów.
 - [x] **HAR 0.6.0** — powiązano dwie oferty po 20 wisiorków z akceptacją oraz osobnymi odbiorami po 300 żetonów. Raport nie gubi drugiej sprzedaży.
+- [x] **Lokalnie 0.7.0** — odbiór zapłaty obejmuje także oferty widoczne tylko dla sojuszu.
 - [ ] Potwierdzić ceny przed zakupem, ważność, prowizję, odmowy i samodzielne wystawianie ofert.
 - [ ] Sprawdzić wymagania i limity sojuszu oraz stan wkładu przed i po operacji.
 - [ ] Ustalić zasady uczestnictwa, koszty i potwierdzenia odbioru nagród w wydarzeniach.
@@ -98,8 +108,22 @@
 ## ○ P5 — optymalizacja miasta
 
 - [x] Odczyt ekspansji, progów premii i statycznej emisji kultury. Lokalne rekomendacje położenia, obrotu i zamiany budynków.
-- [ ] Uzupełnić definicje `gamedesign`, modyfikatory dynamiczne, emisję ratusza i ograniczenia obrotu.
+- [ ] Uzupełnić definicje `gamedesign`, modyfikatory dynamiczne, emisję ratusza i ograniczenia obrotu. Wskazówki nie rozróżniają jeszcze lądu, wody i portu.
 - [ ] Porównać szacowaną premię z rzeczywistą produkcją godzinową na poszczególnych poziomach. Przesuwanie budynków w grze pozostaje wyłączone.
+
+## ○ Uwagi z przeglądu 0.7.0
+
+Zauważone przy porównaniu kodu ze schematem. Zachowanie bota w tych miejscach pozostało bez zmian.
+
+- [ ] **Limit logowań** — gdy nie ma sesji, `limit_logowań` nieudanych cykli z rzędu zatrzymuje konto na stałe. Przy wartości 3 wystarcza około 3 min przerwy serwera. Błędna konfiguracja też zwiększa ten licznik.
+- [ ] **Sesja po logowaniu** — chwilowy błąd pierwszego odczytu usuwa nową sesję i zużywa kolejne logowanie.
+- [ ] **Katalog** — po jednej odmowie `gamedesign` bot do następnego logowania nie ma receptur ani obsady.
+- [ ] **Zapis zamiaru** — zamiar powstaje przed odczekaniem `minimalny_odstęp`. Zatrzymanie bota w tej przerwie zostawia zlecenie, którego nie wysłano. Rozliczy je dopiero późniejszy odczyt.
+- [ ] **HTTP 403** — klient traktuje go jak 401, bot jako blokadę dostępu. Na razie nie wiadomo, kiedy serwer go zwraca.
+- [ ] **Awans epoki** — domy i koszary są rozpoznawane po nazwach. Po ulepszeniu do nazwy spoza listy bot pomija je bez wpisu w logu.
+- [ ] **Przyspieszenia** — bot wymaga czasu produkcji równego katalogowi. Nie wiadomo, czy aktywne przyspieszenie zmienia to pole.
+- [ ] **Incydenty** — serwer tworzy incydent dopiero po zapytaniu klienta, więc zero nie oznacza, że żaden nie czeka. Bot nie pokazuje też etapu incydentu.
+- [ ] **Zadania** — odczyt postępu miesza zadania ukończone z bieżącymi. Żadna decyzja od niego nie zależy.
 
 ## Dziennik prac
 
@@ -107,6 +131,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2026-12-31 | 0.7.0 | Odzyskano schemat protokołu z klienta 1.153.0 i dodano dekoder HAR. Poprawiono znaczenie odmów, sesji, obsady, sald, gotowości i terminu bonusu. Utracone odpowiedzi rozlicza stan miasta, bez ponownego wysłania. Po samej zamianie numerów na nazwy raporty z trzech nagrań były identyczne z wersją 0.6.1. Trzy rundy niezależnego przeglądu dały 32 uwagi, potwierdzono 30 i wszystkie poprawiono. Przeszły 373 testy w Dockerze, 339 na Windows, Ruff, testy Compose i init.d na czystej kopii z wyłączonymi kontami. Praca jest na gałęzi `feature/rea-claude`, bez publikacji, logowania do gry i wdrożenia. Otwarte: `pelne.har`, test na VPS i uwagi z przeglądu. |
 | 2026-12-31 | 0.6.1 | Zrzut z VPS ujawnił pauzę po odbiorze wojska i wielokrotne komunikaty o braku obsady. Dodano sprawdzenie poprzednich zleceń i rzeczywistego przyrostu po nowym odczycie, automatyczny powrót ze wskazanej pauzy i grupowanie pominięć. Sprawdzono dwa lokalne obrazy, 240 testów Docker, Compose i init.d. Stan oddziałów na VPS wymaga potwierdzenia. |
 | 2026-12-31 | 0.6.0 | Porównano MFBot i obsługę utraty sesji. Dodano automatyczne wznowienie, bieżące receptury, obsadę i plony, szkolenie, dodatkowe odbiory i prognozę dzienną. Zweryfikowano nowe2.har oraz poprzednie nagrania, 224 testy Docker, Compose i init.d, przejście między obrazami oraz konfigurację offline. Brak publikacji, logowania do gry i wdrożenia na VPS. Do weryfikacji na VPS w symulacji pozostają przede wszystkim ceny i parametry produkcji. |
 | 2026-12-31 | 0.5.0 | Porównano 329 wpisów JSONL i 388 wierszy tekstowych z 30 grudnia. Po trzech cyklach symulacji o 22:04:08 nastąpiła odpowiedź HTTP 202 i pauza session_taken. Dwa testy zachowania sesji i próba wznowienia na tymczasowej bazie przeszły. Na VPS trzeba potwierdzić bieżący status. |
@@ -122,6 +147,6 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 ## Materiały do dalszej pracy
 
-[Procedury i wyniki testów](workflow.md) · [Kontrakt EU i ograniczenia](../docs/contract.md) · [Historia wydań](../CHANGELOG.md) · [Instrukcja uruchomienia](../README.md)
+[Procedury i wyniki testów](workflow.md) · [Protokół gry i nagrywanie HAR](../docs/protocol.md) · [Kontrakt EU i ograniczenia](../docs/contract.md) · [Historia wydań](../CHANGELOG.md) · [Instrukcja uruchomienia](../README.md)
 
 Do dziennika wpisuj wyłącznie zanonimizowane wyniki. Nie kopiuj haseł, sesji, tokenów ani surowych nagrań HAR do notatek lub testów.

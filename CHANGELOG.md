@@ -1,5 +1,30 @@
 # Historia zmian
 
+## 0.7.0 – 2026-12-31
+
+Protokół gry:
+
+- Odzyskano z klienta 1.153.0 pełny schemat: 93 pliki .proto, 1113 wiadomości, 263 operacje i 69 kodów odmowy. Opis, instrukcja nagrywania HAR i sposób odtworzenia schematu po aktualizacji gry są w docs/protocol.md.
+- Dekoder `python -m rocbot.protocol.har` pokazuje nagranie z nazwami pól. Ukrywa tokeny, zapytania w adresach, nicki i nazwy sojuszy, a dane spoza schematu zgłasza na końcu.
+- Kod bota używa nazw pól ze schematu zamiast samych numerów.
+
+Praca konta:
+
+- HTTP 401, 417 i odmowa sesji przy zapisie nie zatrzymują już konta na stałe. Bot loguje się ponownie po `wznowienie_sesji_po`, a odrzucone zlecenie może zaplanować od nowa, najwyżej dwa razy z rzędu.
+- Utrata odpowiedzi albo odpowiedź niezgodna ze zleceniem wstrzymuje zmiany tylko do pierwszego pełnego odczytu rozpoczętego co najmniej 5 minut po wysłaniu. Zlecenie jest wtedy rozliczane według stanu miasta i nie jest wysyłane drugi raz w tym samym stanie. Zapis, przy którym nie udało się nawiązać połączenia, nie został wysłany, więc niczego nie wstrzymuje.
+- Jeśli odpowiedź pokazuje wydatek większy niż koszt zlecenia, konto zatrzymuje się z osobnym powodem. Log podaje zasób i różnicę.
+- HTTP 408, chwilowe odmowy odczytu i brak wolnego miejsca w kolejce nie zatrzymują konta. Powód odmowy trafia do logu z nazwą ze schematu. Odmowa jest rozpoznawana po `errorType`, także przy HTTP 200.
+
+Odczyt miasta:
+
+- Obsada pochodzi z najnowszej listy w odpowiedzi. Wcześniej bot mógł widzieć 3 wolnych pracowników zamiast 8.
+- Pominięte saldo oznacza zero. Dodatkowa produkcja dekoracji nie liczy się do kolejki budynku.
+- O gotowości produkcji decyduje serwer. Prognoza końca uwzględnia krótszy czas niepełnego oddziału.
+- Termin bonusu dziennego wynika z godziny resetu, a nie z 24 h od ostatniego odbioru.
+- Odbierana jest też sprzedaż widoczna tylko dla sojuszu. Budynek w budowie nie dostaje zleceń.
+
+Raport HAR podaje wynik i straty bitwy, właściwą nagrodę incydentu oraz odmowy serwera. Przy kilku odczytach miasta w nagraniu pokazuje ostatni, zamiast je sumować. Wyciąg z katalogu pokazuje ceny.
+
 ## 0.6.1 – 2026-12-31
 
 - Poprawiono sprawdzanie odpowiedzi przy odbiorze wojska. Uzgadnianie według stanu koszar obsługuje również przerwany odbiór z 0.6.0. Nie powtarza wysłanej operacji i nie dolicza jednostek przy braku dowodu.
