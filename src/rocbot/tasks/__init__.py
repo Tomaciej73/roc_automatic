@@ -374,7 +374,7 @@ def verdict(a, key, provider, store, offer, state, read_at):
     )
 
 
-async def run_modules(a, key, provider, state, store, *, read_at=None):
+async def run_modules(a, key, provider, state, store, read_at):
     """Rozlicz zaległe zapisy i wykonaj moduły. read_at to początek odczytu stanu."""
     buildings = {b.uid: b for b in state.buildings}
     ends = []
@@ -388,7 +388,7 @@ async def run_modules(a, key, provider, state, store, *, read_at=None):
             raw = await provider.reconcile(offer.request_id)
         details = {}
         if raw is None:
-            raw = verdict(a, key, provider, store, offer, state, read_at or time())
+            raw = verdict(a, key, provider, store, offer, state, read_at)
             if offer.operation == "collect_units":
                 slots = state.squad_slots.get(offer.uid)
                 details = dict(
@@ -402,9 +402,10 @@ async def run_modules(a, key, provider, state, store, *, read_at=None):
             if raw is None:
                 # Udany odczyt z nierozliczonym zapisem nie jest błędem logowania.
                 # Blokada zapisów pozostaje, następna próba wykonuje tylko odczyt.
-                # Gdy czas na odpowiedź minął, wystarcza zwykły rytm odczytów.
                 event(a, "tasks", offer.operation, "unconfirmed", level="WARNING", **details)
-                return [reply_deadline(a, key, store, offer)]
+                deadline = reply_deadline(a, key, store, offer)
+                # Po tym czasie częstsze odczyty niczego już nie wyjaśnią.
+                return [max(deadline, time() + a.min_interval)] if read_at < deadline else []
         ends.append(settle(a, key, store, offer, raw, started, **details))
         if offer.operation == "collect_units" and proof and proof.get("unit_check"):
             return [time() + a.min_interval]

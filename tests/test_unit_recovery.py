@@ -5,7 +5,7 @@ import asyncio
 import httpx
 import pytest
 from test_eu import wrap
-from test_verified import client, wallet
+from test_verified import capture, client, wallet
 
 from rocbot.accounts import Runner
 from rocbot.logging.messages import describe
@@ -194,7 +194,7 @@ def test_other_pauses_stay_paused(army, store, why):
     assert store.restore(army) == (None, why)
 
 
-async def test_unexpected_200_rechecks_without_writes(army, store):
+async def test_unexpected_200_rechecks_without_writes(army, store, monkeypatch):
     writes = []
     fresh = False
 
@@ -204,10 +204,14 @@ async def test_unexpected_200_rechecks_without_writes(army, store):
         writes.append(req.url.path)
         return httpx.Response(200, content=reply() + wrap(b"NewMessageDTO", b"redacted"))
 
+    seen = capture(monkeypatch, "check_units")
     p = client(army, handler)
     runner = Runner(army, p, store)
     try:
         assert await runner.cycle()
+        (row,) = seen
+        assert row["module"] == "ArmyManager" and row["details"]["expected"] == 23
+        assert "Sprawdzę odbiór wojska" in describe(row, None) and "other=1" in describe(row, None)
         (intent,) = store.unsettled(runner.key)
         assert store.proof(runner.key, intent)["expected"] == 23
         for _ in range(army.login_limit + 1):
@@ -269,6 +273,6 @@ async def test_worker_skips_summarized_once(account, store, provider, data, offe
             )
 
     monkeypatch.setattr("rocbot.tasks.event", capture)
-    await run_modules(a, store.key_for(a), provider, state, store)
+    await run_modules(a, store.key_for(a), provider, state, store, 0)
     assert len(skipped) == 1 and "warianty 12" in skipped[0] and "farmy 4" in skipped[0]
     assert not provider.executed

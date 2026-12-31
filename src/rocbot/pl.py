@@ -309,6 +309,7 @@ RESULTS = {
     "unknown": "wynik nieznany, zysku nie naliczono",
     "check_units": "sprawdzanie odbioru wojska w kolejnym odczycie",
     "check_state": "odpowiedź nie potwierdza wyniku",
+    "overspent": "serwer pobrał więcej zasobów, niż wynosił koszt zlecenia",
     "skipped": "pominięto",
     "confirmed": "potwierdzono wykonanie",
     "rejected": "odrzucono",

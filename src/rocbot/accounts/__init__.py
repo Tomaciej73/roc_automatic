@@ -67,9 +67,7 @@ class Runner:
                     production=len(state.production) if state.production is not None else None,
                     elapsed=time.monotonic() - start,
                 )
-                ends = await run_modules(
-                    a, self.key, self.provider, state, self.store, read_at=read_at
-                )
+                ends = await run_modules(a, self.key, self.provider, state, self.store, read_at)
                 due = next_sync(a, state, time.time(), ends)
             except Temporary as exc:
                 count = self.store.failures(self.key)

@@ -503,20 +503,16 @@ def prepare(data, design, account, now):
 
 
 def overspent(raw, offer, state):
-    """Czy odpowiedź pokazuje saldo niższe, niż wynika z kosztu zlecenia."""
+    """Ile zasobów ubyło ponad koszt zlecenia według sald z odpowiedzi."""
+    balances = {}
     try:
-        updates = [
-            inventory(payload)
-            for name, payload in messages(raw)
-            if name in ("InventoryDTO", "InventoryUpdateDTO")
-        ]
+        for name, payload in messages(raw):
+            if name in ("InventoryDTO", "InventoryUpdateDTO"):
+                balances.update(inventory(payload))
     except ProtocolError, UnicodeDecodeError:
-        return False
-    return any(
-        balance < (state.resources or {}).get(name, 0) - offer.cost.get(name, 0)
-        for update in updates
-        for name, balance in update.items()
-    )
+        return {}
+    least = {k: state.resources.get(k, 0) - offer.cost.get(k, 0) for k in balances}
+    return {k: least[k] - balance for k, balance in balances.items() if balance < least[k]}
 
 
 def evidence(raw, offer, state, ts, *, people=None):

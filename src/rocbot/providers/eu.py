@@ -627,20 +627,23 @@ class Verified(ReadOnly):
 
     def _unmatched(self, raw, offer, state, exc):
         """Serwer przyjął zapis, ale odpowiedź nie potwierdza wyniku. Rozstrzygnie to stan miasta."""
-        if production.overspent(raw, offer, state):
-            raise Pause("overspent") from exc
-        proof = (
-            collections.unit_checkpoint(offer, state) if offer.operation == "collect_units" else {}
-        )
+        result, proof, details = "check_state", None, {}
+        if missing := production.overspent(raw, offer, state):
+            result, details = "overspent", {"missing": missing}
+        elif offer.operation == "collect_units":
+            proof = collections.unit_checkpoint(offer, state)
+            result, details = "check_units", {"expected": proof["expected"]}
         event(
             self.account,
             OPERATIONS[offer.operation][0],
             offer.operation,
-            "check_units" if proof else "check_state",
+            result,
             level="WARNING",
             reply_counts=collections.reply_counts(raw),
-            **({"expected": proof["expected"]} if proof else {}),
+            **details,
         )
+        if missing:
+            raise Pause("overspent") from exc
         if not proof:
             raise Temporary() from exc
         return Pending(proof)

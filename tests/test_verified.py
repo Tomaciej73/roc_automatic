@@ -205,6 +205,19 @@ def pass_time(store, seconds):
         store.db.execute("UPDATE history SET at=at-? WHERE result='pending'", (seconds,))
 
 
+def capture(monkeypatch, wanted):
+    """Zdarzenia dostawcy o podanym wyniku, w postaci zapisywanej w dzienniku."""
+    seen = []
+
+    def event(_, module, operation, result, **details):
+        details.pop("level", None)
+        if result == wanted:
+            seen.append(dict(module=module, operation=operation, result=result, details=details))
+
+    monkeypatch.setattr("rocbot.providers.eu.event", event)
+    return seen
+
+
 def results(store, operation="collect"):
     rows = store.db.execute(
         "SELECT result FROM history WHERE operation=? ORDER BY rowid", (operation,)
@@ -277,8 +290,12 @@ async def test_state_read_too_early_does_not_settle_write(live, store, monkeypat
     now = int(time.time())
     a = live.model_copy(update={"modules": ("ResourceCollector",)})
 
+    clock, delay = time.time, 0
+
     def handler(req):
+        nonlocal delay
         if req.url.path == "/game/startup":
+            delay = 20
             return httpx.Response(200, content=packet(now))
         return httpx.Response(500)
 
@@ -286,10 +303,13 @@ async def test_state_read_too_early_does_not_settle_write(live, store, monkeypat
     runner = Runner(a, provider, store)
     assert await runner.cycle()
     pass_time(store, 290)
-    clock = time.time
+    delay = 0
     with monkeypatch.context() as patch:
-        patch.setattr("rocbot.tasks.time", lambda: clock() + 20)
-        assert await runner.cycle() and store.unsettled(runner.key)
+        patch.setattr(time, "time", lambda: clock() + delay)
+        patch.setattr("rocbot.tasks.time", lambda: clock() + delay)
+        due = await runner.cycle()
+    # Ten odczyt niczego nie rozstrzygnął, więc następny wypada od razu, a nie w zwykłym rytmie.
+    assert store.unsettled(runner.key) and 20 < due - time.time() < 25
     pass_time(store, 20)
     assert await runner.cycle() and not store.unsettled(runner.key)
     await provider.close()
@@ -317,7 +337,7 @@ async def test_state_read_too_early_does_not_settle_write(live, store, monkeypat
 async def test_unmatched_reply_is_settled_by_state(live, store, monkeypatch, answer, counts):
     now = int(time.time())
     a = live.model_copy(update={"modules": ("ResourceCollector",)})
-    writes, seen = [], []
+    writes = []
 
     def handler(req):
         if req.url.path == "/game/startup":
@@ -325,19 +345,16 @@ async def test_unmatched_reply_is_settled_by_state(live, store, monkeypatch, ans
         writes.append(1)
         return httpx.Response(200, content=answer(now))
 
-    def capture(_, module, operation, result, **details):
-        if result == "check_state":
-            details.pop("level")
-            seen.append(dict(module=module, operation=operation, result=result, details=details))
-
-    monkeypatch.setattr("rocbot.providers.eu.event", capture)
+    seen = capture(monkeypatch, "check_state")
     provider = client(a, handler)
     runner = Runner(a, provider, store)
     assert await runner.cycle() and store.unsettled(runner.key)
     (row,) = seen
     assert row["module"] == "ResourceCollector" and row["operation"] == "collect"
     assert counts.items() <= row["details"]["reply_counts"].items()
-    assert "odpowiedź nie potwierdza wyniku" in describe(row, None)
+    text = describe(row, None)
+    assert "odpowiedź nie potwierdza wyniku. Rozstrzygnie to stan miasta" in text
+    assert all(f"{name}={count}" in text for name, count in counts.items())
     pass_time(store, 310)
     assert await runner.cycle() and not store.unsettled(runner.key)
     assert results(store) == ["pending", "unknown"]
@@ -346,7 +363,7 @@ async def test_unmatched_reply_is_settled_by_state(live, store, monkeypatch, ans
     await provider.close()
 
 
-async def test_unexpected_cost_stops_account(live, store):
+async def test_unexpected_cost_stops_account(live, store, monkeypatch):
     """Odbiór jest darmowy. Jeśli ubyło po nim monet, dalsze zapisy czekają na właściciela."""
     now = int(time.time())
     a = live.model_copy(update={"modules": ("ResourceCollector",)})
@@ -359,11 +376,16 @@ async def test_unexpected_cost_stops_account(live, store):
         paid = wrap(b"InventoryUpdateDTO", wallet(12) + wallet(9, b"coins"))
         return httpx.Response(200, content=response(now, (2, 3)) + paid)
 
+    seen = capture(monkeypatch, "overspent")
     provider = client(a, handler)
     runner = Runner(a, provider, store)
     assert await runner.cycle() is None
     assert store.restore(a) == (None, "overspent") and store.unsettled(runner.key)
     assert "koszt zlecenia" in pl.reason("overspent")
+    # Log podaje zasób i różnicę, bo sprawę musi wyjaśnić człowiek.
+    (row,) = seen
+    assert row["details"]["missing"] == {"coins": 1}
+    assert "Różnica coins=1 · VoidResponse=1" in describe(row, None)
     # Po ręcznym wznowieniu decyduje stan miasta.
     resumed = a.model_copy(update={"resume_generation": 1})
     assert store.restore(resumed)[0]
@@ -376,21 +398,23 @@ async def test_unexpected_cost_stops_account(live, store):
 @pytest.mark.parametrize(
     "balances, expected",
     [
-        ({"coins": 60, "food": 40}, False),
-        ({"coins": 80}, False),
-        ({"coins": 59, "food": 40}, True),
-        ({"food": 39}, True),
-        ({"premium": 4}, True),
-        ({"iron_pendant": 1}, False),
+        ({"coins": 60, "food": 40}, {}),
+        ({"coins": 80}, {}),
+        ({"coins": 59, "food": 40}, {"coins": 1}),
+        ({"food": 30}, {"food": 10}),
+        ({"premium": 4}, {"premium": 1}),
+        ({"iron_pendant": 1}, {}),
     ],
 )
 def test_overspending_is_measured_against_order_cost(balances, expected):
     state = SimpleNamespace(resources={"coins": 100, "food": 50, "premium": 5})
     order = SimpleNamespace(cost={"coins": 40, "food": 10})
     rows = b"".join(wallet(amount, name.encode()) for name, amount in balances.items())
-    raw = wrap(b"VoidResponse", b"") + wrap(b"InventoryUpdateDTO", rows)
-    assert overspent(raw, order, state) is expected
-    assert not overspent(raw[:-1], order, state)
+    raw = wrap(b"WorkersPush", f(1, 200)) + wrap(b"InventoryUpdateDTO", rows)
+    assert overspent(raw, order, state) == expected
+    # Liczy się ostatnie saldo. Nieczytelna odpowiedź niczego nie dowodzi.
+    full = wrap(b"InventoryUpdateDTO", b"".join(wallet(100, k.encode()) for k in balances))
+    assert not overspent(raw + full, order, state) and not overspent(raw[:-1], order, state)
 
 
 async def test_accepted_write_without_matching_state_does_not_block(live, store):
