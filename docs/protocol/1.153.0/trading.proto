@@ -1,0 +1,174 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "resource.proto";
+import "uuid.proto";
+import "player.proto";
+import "reward.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TradingProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum TradeOfferState {
+  TradeOfferState_EMPTY = 0;
+  TradeOfferState_OPEN = 1;
+  TradeOfferState_ACCEPTED = 2;
+}
+
+message TradePartnerInfoDTO {
+  PlayerInfoDTO player = 1;
+  int32 relationship_level = 2;
+}
+
+message TradeOfferSlotsDTO {
+  repeated TradeOfferSlotDTO slots = 1;
+  int32 available_slots = 2;
+  int32 bought_slots = 3;
+}
+
+message TradeOfferSlotDTO {
+  int32 slot = 1;
+  TradeOfferDTO offer = 2;
+}
+
+message TradeOfferDTO {
+  UUID offer_id = 1;
+  ResourceDTO resource = 2;
+  google.protobuf.Timestamp created_at = 3;
+  TradeOfferState state = 4;
+  TradePartnerDetailDTO accepted_player = 5;
+  bool is_alliance_only = 6;
+}
+
+message GlobalTradeOffersDTO {
+  repeated PlayerTradeOfferDTO offers = 1;
+}
+
+message PlayerTradeOfferDTO {
+  TradePartnerDetailDTO trade_partner = 1;
+  TradeOfferDTO offer = 2;
+  bool is_npc = 3;
+}
+
+message CreateOfferRequest {
+  TradeOfferSlotDTO slot = 1;
+  repeated UUID reserved_worker_ids = 2;
+  bool is_tutorial = 3;
+}
+
+message GetSlotsRequest {
+  google.protobuf.Timestamp get_at = 1;
+}
+
+message GetGlobalTradeOffersRequest {
+  google.protobuf.Timestamp get_at = 1;
+  int32 limit = 2;
+  GlobalOffersFilterDTO filter = 3;
+}
+
+message GlobalOffersFilterDTO {
+  string resource_id = 1;
+  int64 player_id = 2;
+  UUID offer_id = 3;
+}
+
+message AcceptTradeOfferRequest {
+  google.protobuf.Timestamp accepted_at = 1;
+  UUID offer_id = 2;
+  repeated UUID reserved_worker_ids = 3;
+}
+
+message CollectAcceptedTradeOfferRequest {
+  google.protobuf.Timestamp collected_at = 1;
+  UUID offer_id = 2;
+}
+
+message DeleteTradeOfferRequest {
+  google.protobuf.Timestamp deleted_at = 1;
+  UUID offer_id = 2;
+}
+
+message TradeRelationshipLevelDefinitionDTO {
+  string id = 1;
+  int32 level = 2;
+  int32 discount_percent = 3;
+  int32 min_trades = 4;
+}
+
+message TradePremiumSlotDefinitionDTO {
+  string id = 1;
+  int32 order = 2;
+  repeated ResourceDTO resource_changes = 3;
+}
+
+message GetTradePartnersRequest {
+  google.protobuf.Timestamp get_at = 1;
+}
+
+message SkipCooldownRequest {
+  UUID worker_id = 1;
+  google.protobuf.Timestamp skip_at = 2;
+}
+
+message UnlockPremiumTradeSlotRequest {
+  google.protobuf.Timestamp buy_at = 1;
+  int32 amount = 2;
+}
+
+message TradePartnerDetailDTO {
+  PlayerInfoDTO player = 1;
+  int32 trade_count = 2;
+  int32 relationship_level = 3;
+}
+
+message TradePartnerDetailsDTO {
+  repeated TradePartnerDetailDTO trade_partners = 1;
+}
+
+message TradeOfferCreatedDTO {
+  UUID offer_id = 1;
+}
+
+message TradeOfferAcceptedDTO {
+  UUID offer_id = 1;
+  int32 relationship_level_before = 2;
+  int32 relationship_level_after = 3;
+}
+
+message TradeOfferCollectedDTO {
+  UUID offer_id = 1;
+  int32 relationship_level_before = 2;
+  int32 relationship_level_after = 3;
+}
+
+message TradeOfferDeletedDTO {
+  UUID offer_id = 1;
+}
+
+message TradeOfferAlreadyAcceptedDTO {
+  UUID offer_id = 1;
+}
+
+message IncreaseTradingSlotRewardDTO {
+  int32 amount = 1;
+}
+
+message IncreaseAvailablePremiumTradeSlotsRewardDTO {
+  BaseRewardDTO base_data = 1;
+  int32 amount = 2;
+  string trading_culture_definition_id = 3;
+}
+
+message ShareTradeOfferRequest {
+  UUID offer_id = 1;
+  google.protobuf.Timestamp shared_at = 2;
+}
+
+message TradeRequestSharedNotificationDataDTO {
+  UUID tradeSlotId = 1;
+  string resource_definition_id = 2;
+  int32 amount = 3;
+  PlayerInfoDTO player_info = 4;
+}

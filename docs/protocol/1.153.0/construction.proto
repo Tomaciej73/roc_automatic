@@ -1,0 +1,43 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "init.proto";
+import "worker.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ConstructionProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message ConstructionDTO {
+  int64 id = 1;
+  string definition_id = 2;
+  bool started = 3;
+  google.protobuf.Timestamp started_at = 4;
+  bool completed = 5;
+  google.protobuf.Timestamp complete_at = 6;
+  google.protobuf.Duration duration = 7;
+}
+
+message ConstructionComponentDTO {
+  reserved 2, 4;
+  string id = 1;
+  google.protobuf.Duration duration = 3;
+  ActionComponentDTO start = 5;
+  ActionComponentDTO complete = 6;
+  RequiredWorkersDTO workers_required = 8;
+  ActionComponentDTO finish = 9;
+  string dynamic_duration = 10;
+}
+
+message RebuildConstructionComponentDTO {
+  reserved 2, 4;
+  string id = 1;
+  google.protobuf.Duration duration = 3;
+  ActionComponentDTO start = 5;
+  ActionComponentDTO complete = 6;
+  int32 required_workers = 7;
+  RequiredWorkersDTO workers_required = 8;
+  string dynamic_duration = 9;
+}

@@ -1,0 +1,76 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "init.proto";
+import "resource.proto";
+import "technology_state.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TechnologyProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message AgesDefinitionListDTO {
+  repeated AgeDefinitionDTO ages = 1;
+}
+
+message AgeDefinitionDTO {
+  string id = 1;
+  int32 order = 2;
+  repeated google.protobuf.Any components = 3;
+}
+
+message TechnologyDefinitionDTO {
+  string id = 1;
+  string name = 2;
+  string age = 3;
+  int32 column = 4;
+  int32 order = 5;
+  repeated string cities = 6;
+  repeated google.protobuf.Any components = 7;
+}
+
+message ResearchStateDTO {
+  repeated TechnologyDTO technologies = 1;
+}
+
+message TechnologyDTO {
+  string id = 1;
+  string definition_id = 2;
+  TechnologyState state = 3;
+  repeated ResourceDTO resources = 4;
+}
+
+message ResearchComponentDTO {
+  reserved 2;
+  string id = 1;
+  ActionComponentDTO start = 3;
+  ActionComponentDTO finish = 4;
+}
+
+message ResearchRequirementDTO {
+  string id = 1;
+}
+
+message TechnologyColumnNotReachedRequirementDTO {
+  string id = 1;
+}
+
+message QuestsInAgeRequirementDTO {
+  string id = 1;
+}
+
+message InvestOnTechnologyRequest {
+  reserved 2;
+  string technology_definition_id = 1;
+  google.protobuf.Timestamp invest_at = 3;
+  int64 invested_premium = 4;
+  int64 invested_research_points = 5;
+}
+
+message UnlockTechnologyRequest {
+  string technology_definition_id = 1;
+  google.protobuf.Timestamp unlock_at = 2;
+  map<string, int64> invested_premium = 3;
+}

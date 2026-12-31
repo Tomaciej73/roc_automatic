@@ -1,0 +1,331 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "city.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/any.proto";
+import "init.proto";
+import "worker.proto";
+import "expansion_type.proto";
+import "rarity.proto";
+import "building.proto";
+import "resource.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "RewardProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum MysteryChestRewardMode {
+  MysteryChestRewardMode_INCREASE = 0;
+  MysteryChestRewardMode_REPLACEMENT = 1;
+}
+
+enum FixedRewardStrategy {
+  FixedRewardStrategy_Wonder = 0;
+}
+
+message RewardDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any rewards = 2;
+  repeated google.protobuf.Any components = 3;
+  bool hidden = 4;
+  BaseRewardDTO base_data = 5;
+}
+
+message RewardsReceivedResponse {
+  reserved 1;
+  repeated ReceivedRewardDTO rewards = 2;
+  string feature = 3;
+}
+
+message RewardsReceivedDTO {
+  string feature = 1;
+  string displayId = 2;
+  repeated google.protobuf.Any rewards = 3;
+  RandomSeedInfoDTO randomSeed = 4;
+}
+
+message ReceivedRewardDTO {
+  google.protobuf.Any reward = 1;
+  repeated ReceivedRewardParentDTO parents = 2;
+  string source = 3;
+}
+
+message ReceivedRewardParentDTO {
+  string rewardId = 1;
+  RandomSeedInfoDTO seedInfo = 2;
+}
+
+message RandomSeedInfoDTO {
+  int64 seed = 1;
+  repeated int64 mergedSeeds = 2;
+}
+
+message BaseRewardDTO {
+  string id = 1;
+  bool hidden = 2;
+  repeated google.protobuf.Any requirements = 3;
+  google.protobuf.Any replacementReward = 4;
+  Rarity rarity = 5;
+}
+
+message IncreaseBuildingLimitRewardDTO {
+  BaseRewardDTO base_data = 1;
+  repeated LimitByTypeDTO limits_by_type = 2;
+  repeated LimitByGroupDTO limits_by_group = 3;
+  repeated string cities = 4;
+}
+
+message IncreaseBuildingMaxLevelRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string group = 2;
+  int32 new_max_level = 3;
+}
+
+message UnlockBuildingRewardDTO {
+  BaseRewardDTO base_data = 1;
+  repeated string cities = 2;
+}
+
+message UnlockBuildingUpgradeRewardDTO {
+  BaseRewardDTO base_data = 1;
+  repeated string cities = 3;
+}
+
+message UnlockGoodRewardDTO {
+  BaseRewardDTO base_data = 1;
+  repeated string cities = 2;
+  string age = 3;
+}
+
+message UnlockQuestlineRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message CompleteQuestRewardDTO {
+  string questline_definition_id = 1;
+  string quest_component_definition_id = 2;
+  BaseRewardDTO base_data = 3;
+}
+
+message IncreaseExpansionRightRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string city = 2;
+  int32 regular = 3;
+  int32 premium = 4;
+  ExpansionSubType sub_type = 5;
+}
+
+message UnlockAgeRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message LootContainerRewardDTO {
+  BaseRewardDTO base_data = 1;
+  repeated google.protobuf.Any rewards = 2;
+  string assetId = 3;
+}
+
+message MysteryChestRewardDTO {
+  BaseRewardDTO base_data = 1;
+  repeated google.protobuf.Any rewards = 2;
+  repeated int32 chances = 3;
+  string assetId = 5;
+  repeated google.protobuf.Any components = 6;
+  string random_seed_counter = 7;
+  MysteryChestRewardMode mode = 8;
+}
+
+message ResourceRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string resource = 2;
+  int32 amount = 3;
+  string dynamic_amount_id = 4;
+}
+
+message CycleCounterRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string resource = 2;
+  int32 amount = 3;
+}
+
+message SeasonPassPremiumLaneRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string event = 2;
+}
+
+message UnitRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string unit = 2;
+  int32 amount = 3;
+}
+
+message InstantUpgradeRewardDTO {
+  reserved 3, 6;
+  BaseRewardDTO base_data = 1;
+  string target = 2;
+  bool auto_finish = 4;
+  google.protobuf.Duration duration = 5;
+  ActionComponentDTO start = 7;
+  ActionComponentDTO complete = 8;
+  string source = 9;
+  string source_group = 10;
+  repeated string cities = 11;
+}
+
+message UnlockCityRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string city = 2;
+}
+
+message WorkerRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string city = 2;
+  WorkerType type = 3;
+  int32 amount = 4;
+}
+
+message ActivateShopOfferRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string offer_id = 2;
+  google.protobuf.Duration active_duration = 3;
+  int32 purchase_limit = 4;
+}
+
+message EventDailySpecialRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string event_definition_id = 2;
+}
+
+message DynamicActionChangeRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string dynamic_definition_id = 2;
+}
+
+message GoodRewardDTO {
+  int32 offset = 1 [deprecated = true];
+  int32 number = 2 [deprecated = true];
+  int32 amount = 3 [deprecated = true];
+  string dynamic_amount_id = 4 [deprecated = true];
+  DynamicGoodDTO dynamic_good = 5;
+}
+
+message TCResourceRewardDTO {
+  TCResourceDTO tc_resource = 1;
+}
+
+message FillArmyRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string building_type = 2;
+  string building_group = 3;
+}
+
+message FillWonderArmyRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string wonder_definition_id = 2;
+  repeated string tags = 3;
+}
+
+message BuildingAgeUpgradeRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message DailyEconomyBoostRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message HealCasualtiesRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message FixedRewardComponentDTO {
+  string id = 1;
+  FixedRewardStrategy strategy = 2;
+  string requiredEntity = 3;
+  string rewardId = 4;
+}
+
+message SelectionKitRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string selection_kit = 2;
+  int32 amount = 3;
+}
+
+message UnlockExpansionRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string expansion = 2;
+}
+
+message InstantExpansionConstructionUnlockedRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string construction_component_id = 2;
+  string city = 3;
+}
+
+message WonderPromotionComponentDTO {
+  string id = 1;
+  Rarity rarity = 2;
+  int32 promoted_chance = 3;
+  int32 not_promoted_chance = 4;
+  int32 promoted_with_guaranteed_pull_chance = 5;
+  int32 not_promoted_with_guaranteed_pull_chance = 6;
+  string collection_id = 7;
+}
+
+message IncreaseBazaarOfferSlotsRewardDTO {
+  BaseRewardDTO base_data = 1;
+  int32 amount = 2;
+  repeated string cities = 3;
+}
+
+message IncreaseBazaarLevelRewardDTO {
+  BaseRewardDTO base_data = 1;
+  int32 amount = 2;
+  repeated string cities = 3;
+}
+
+message NegotiationTurnRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message HealSquadRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message PlaceConstructedBuildingRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string building_definition_id = 2;
+  int32 x = 3;
+  int32 y = 4;
+  BuildingRotationType rotation = 6;
+  string city_definition_id = 7;
+}
+
+message SkipConstructionUpgradeRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message SkipProductionRewardDTO {
+  BaseRewardDTO base_data = 1;
+}
+
+message BoostRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string boost_definition_id = 2;
+}
+
+message FeatureFlagRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string feature_flag = 2;
+  bool enable = 3;
+}
+
+message PlayerPortraitRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string player_portrait_id = 2;
+}
+
+message PlayerPortraitFrameRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string player_portrait_frame_id = 2;
+}

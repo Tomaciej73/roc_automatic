@@ -1,0 +1,184 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "init.proto";
+import "rank.proto";
+import "uuid.proto";
+import "worker.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "HeritageVaultProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum HeritageEffectGroupType {
+  HeritageEffectGroupType_UNKNOWN = 0;
+  HeritageEffectGroupType_PRODUCTION = 1;
+  HeritageEffectGroupType_BOOST = 2;
+}
+
+message HeritageVaultMarkerComponentDTO {
+  string theme_id = 1;
+}
+
+message HeritageContributionTraitDTO {
+  int32 heritage_xp_per_unit = 1;
+}
+
+message HeritageVaultDefinitionDTO {
+  string theme_id = 1;
+  repeated HeritageVaultSlotComponentDTO slots = 2;
+  repeated HeritageEffectComponentDTO effects = 3;
+  int32 max_level = 4;
+  repeated string eligible_resource_ids = 5;
+  string building_definition_id = 6;
+  string xp_per_level_definition_id = 7;
+  string event = 8;
+  int32 order = 9;
+  string keeper_reputation_points_per_level_definition_id = 10;
+}
+
+message HeritageVaultSlotComponentDTO {
+  reserved 5;
+  string id = 1;
+  int32 slot_index = 2;
+  int32 min_level = 3;
+  repeated HeritageEffectGroupType allowed_groups = 4;
+  google.protobuf.Duration premium_duration = 6;
+  ActionComponentDTO unlock_action = 7;
+}
+
+message HeritageEffectComponentDTO {
+  string id = 1;
+  repeated google.protobuf.Any components = 2;
+  int32 min_level = 3;
+  HeritageEffectGroupType effect_group = 4;
+  google.protobuf.Duration lock_duration = 5;
+}
+
+message HeritageVaultStateDTO {
+  repeated HeritageVaultThemeDTO themes = 1;
+}
+
+message HeritageVaultThemeDTO {
+  string theme_id = 1;
+  int32 heritage_level = 2;
+  int32 heritage_xp = 3;
+  repeated HeritageVaultSlotDTO slots = 4;
+  string selected_appearance_variant_id = 5;
+  repeated HeritageVaultConversionDTO conversions = 6;
+  repeated HeritageKeeperOfferDTO keeper_offers = 7;
+  int32 keeper_reputation_points = 8;
+  int32 keeper_reputation_level = 9;
+  google.protobuf.Timestamp keeper_next_rotation_at = 10;
+  int32 keeper_reputation_points_in_level = 11;
+}
+
+message HeritageVaultSlotDTO {
+  int32 slot_index = 1;
+  string active_effect_id = 2;
+  bool unlocked = 3;
+  google.protobuf.Timestamp effect_switched_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message HeritageKeeperOfferDTO {
+  string id = 1;
+  int32 reputation_points = 2;
+  ActionComponentDTO action = 3;
+  int32 offer_group = 4;
+  int32 purchase_count = 5;
+}
+
+message KeeperRankingDTO {
+  string theme_id = 1;
+  repeated PlayerRankDTO top_100 = 2;
+  repeated PlayerRankDTO player_position = 3;
+}
+
+message HeritageVaultConversionDTO {
+  string building_definition_id = 1;
+  int32 pending_levels = 2;
+  google.protobuf.Timestamp started_at = 3;
+  google.protobuf.Timestamp complete_at = 4;
+}
+
+message SwitchHeritageEffectRequest {
+  string theme_id = 1;
+  int32 slot_index = 2;
+  string effect_id = 3;
+  google.protobuf.Timestamp switched_at = 4;
+  repeated PrepareableWorker preparable_workers = 5;
+  repeated UUID worker_ids_to_remove = 6;
+}
+
+message UnlockHeritageSlotRequest {
+  string theme_id = 1;
+  int32 slot_index = 2;
+  google.protobuf.Timestamp unlocked_at = 3;
+}
+
+message DonateHeritageResourceRequest {
+  string theme_id = 1;
+  string resource_id = 2;
+  int64 amount = 3;
+  google.protobuf.Timestamp donated_at = 4;
+  repeated PrepareableWorker preparable_workers = 5;
+}
+
+message DonateHeritageBuildingRequest {
+  string theme_id = 1;
+  string building_definition_id = 2;
+  google.protobuf.Timestamp donated_at = 3;
+  repeated PrepareableWorker preparable_workers = 4;
+}
+
+message ChangeHeritageAppearanceRequest {
+  string theme_id = 1;
+  string variant_building_definition_id = 2;
+  google.protobuf.Timestamp changed_at = 3;
+}
+
+message AcceptKeeperOfferRequest {
+  string theme_id = 1;
+  string offer_id = 2;
+  google.protobuf.Timestamp accepted_at = 3;
+}
+
+message GetKeeperRankingRequest {
+  string theme_id = 1;
+}
+
+message GetKeeperOffersRequest {
+  string theme_id = 1;
+}
+
+message SkipHeritageCooldownRequest {
+  string theme_id = 1;
+  int32 slot_index = 2;
+  google.protobuf.Timestamp skipped_at = 3;
+}
+
+message StartHeritageConversionRequest {
+  string theme_id = 1;
+  string building_definition_id = 2;
+  int32 levels = 3;
+  google.protobuf.Timestamp started_at = 4;
+}
+
+message CancelHeritageConversionRequest {
+  string theme_id = 1;
+  string building_definition_id = 2;
+}
+
+message SkipHeritageConversionRequest {
+  string theme_id = 1;
+  string building_definition_id = 2;
+  google.protobuf.Timestamp skipped_at = 3;
+}
+
+message SyncHeritageConversionsRequest {
+  string theme_id = 1;
+}

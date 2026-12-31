@@ -1,0 +1,14 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "AbsolutionProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message AbsolutionRequest {
+  reserved 1;
+}
+
+message AbsolutionResponse {
+  map<string, string> ab_tests = 1;
+}

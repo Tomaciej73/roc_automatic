@@ -1,0 +1,351 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "production.proto";
+import "uuid.proto";
+import "worker.proto";
+import "init.proto";
+import "resource.proto";
+import "player.proto";
+import "upgrade.proto";
+import "rarity.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "WonderProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum WonderContributionState {
+  WonderContributionState_HELP_REQUESTED = 0;
+  WonderContributionState_PAID_BY_OWNER = 1;
+  WonderContributionState_PAID_BY_OTHER = 2;
+}
+
+enum SlotType {
+  SlotType_CAPITAL = 0;
+  SlotType_ALLIED = 1;
+}
+
+message ReworkedWondersDTO {
+  repeated ReworkedWonderDTO wonders = 1;
+}
+
+message ReworkedWonderDTO {
+  string definition = 1;
+  bool isActive = 2;
+  int32 level = 3;
+  repeated WonderContributionDTO contributions = 4;
+  int32 slot = 5;
+  UUID frontend_id = 7;
+  repeated ProductionDTO productions = 6;
+  UpgradeDTO upgrade = 11;
+  bool isUpgrading = 9;
+  string source = 10;
+  bool is_favorite = 12;
+  int64 contributions_version = 13;
+}
+
+message WonderContributionsDTO {
+  repeated WonderContributionDTO contributions = 1;
+}
+
+message OwnWonderContributionsDTO {
+  repeated WonderContributionsForWonderDTO wonders = 1;
+}
+
+message WonderContributionsForWonderDTO {
+  string wonder_definition_id = 1;
+  repeated WonderContributionDTO contributions = 2;
+  int64 contributions_version = 3;
+}
+
+message WonderContributionDTO {
+  int64 id = 1;
+  PlayerDetailsDTO owner = 2;
+  PlayerDetailsDTO contributor = 3;
+  string wonder_definition_id = 4;
+  string crateId = 5;
+  WonderContributionState state = 6;
+  string resource_definition_id = 7;
+  int32 wonder_level = 8;
+  bool is_favorite = 9;
+}
+
+message ReworkedWonderDefinitionDTO {
+  reserved 4;
+  string id = 1;
+  string city_definition = 2;
+  int32 free_production_slots = 3;
+  repeated string tags = 5;
+  repeated google.protobuf.Any components = 6;
+  string blueprint_material_definition_id = 7;
+  string first_material_definition_id = 8;
+  string second_material_definition_id = 9;
+  Rarity rarity = 10;
+  google.protobuf.Timestamp new_until = 11;
+  SlotType slotType = 12;
+}
+
+message PremiumLayoutDefinitionDTO {
+  string id = 1;
+  google.protobuf.Any cost = 2;
+  int32 order = 3;
+}
+
+message WonderCollectionDefinitionDTO {
+  string id = 1;
+  ActionComponentDTO buyChest = 2;
+  int32 order = 3;
+  repeated string wonder_ids = 4;
+  repeated WonderPromotionDefinitionDTO promotions = 5;
+}
+
+message WonderPromotionDefinitionDTO {
+  string id = 1;
+  int32 order = 2;
+  repeated string promoted_wonder_ids = 3;
+}
+
+message SetWonderActivityRequest {
+  string definition = 1;
+  bool is_active = 2;
+  int32 slot = 3;
+  google.protobuf.Timestamp set_activity_at = 4;
+  repeated UUID lose_worker_ids = 5;
+}
+
+message SwapWondersRequest {
+  string origin_definition = 1;
+  string target_definition = 2;
+  google.protobuf.Timestamp swapped_at = 3;
+  repeated UUID lose_worker_ids = 4;
+}
+
+message SetFavoriteWonderRequest {
+  string definition = 1;
+  bool is_favorite = 2;
+  google.protobuf.Timestamp set_favorite_at = 3;
+}
+
+message SyncWonderRequest {
+  string definition = 1;
+  google.protobuf.Timestamp synced_at = 2;
+}
+
+message WonderLevelUpComponentDTO {
+  string id = 1;
+  google.protobuf.Duration duration = 2;
+  RequiredWorkersDTO required_workers = 3;
+  WonderDynamicCostDefinitionDTO dynamicCosts = 4;
+}
+
+message WonderDynamicCostDefinitionDTO {
+  string id = 1;
+  google.protobuf.Any mapping = 2;
+}
+
+message WonderDynamicCostDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message CratesDTO {
+  repeated CrateDTO crates = 1;
+}
+
+message CrateDTO {
+  string id = 1;
+  int32 crate_amount = 2;
+  int32 gears_amount = 3;
+  bool is_instant_help_request = 4;
+  ResourceDTO cost = 5;
+}
+
+message WonderProductionLocationDTO {
+  string definition_id = 1;
+}
+
+message UnlockWonderTraitDTO {
+  string wonder_definition_id = 1;
+}
+
+message GetContributionsRequest {
+  int32 amount = 1;
+}
+
+message ContributeRequest {
+  int32 owner_id = 1;
+  string wonder_definition_id = 2;
+  string crate_id = 3;
+  google.protobuf.Timestamp requested_at = 4;
+  int32 amount = 5;
+}
+
+message ContributionRequestAlreadyTakenEventDTO {
+  int32 owner_id = 1;
+  string wonder_definition_id = 2;
+  string crate_id = 3;
+  int32 wonder_level = 4;
+}
+
+message GetFilteredContributionsRequest {
+  int32 limit = 1;
+  int32 owner_id = 2;
+  int64 resource_amount = 4;
+  bool favorites_only = 5;
+  bool alliance_only = 6;
+  bool can_fulfil = 7;
+  repeated string resource_definition_ids = 8;
+  bool friends_only = 9;
+}
+
+message CreateContributionRequest {
+  string wonder_definition_id = 1;
+  string crate_id = 2;
+  bool is_alliance_only = 3;
+  google.protobuf.Timestamp requested_at = 4;
+}
+
+message CancelContributionRequest {
+  string wonder_definition_id = 1;
+  string crate_id = 2;
+  google.protobuf.Timestamp requested_at = 3;
+}
+
+message StartWonderUpgradeRequest {
+  string wonder_definition_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+  repeated UUID reserved_worker_ids = 3;
+}
+
+message FinishWonderUpgradeRequest {
+  string wonder_definition_id = 1;
+  google.protobuf.Timestamp finished_at = 2;
+}
+
+message SkipWonderUpgradeRequest {
+  string wonder_definition_id = 1;
+  google.protobuf.Timestamp finished_at = 2;
+}
+
+message IncreaseWonderSlotsRewardDTO {
+  int32 amount = 1;
+  SlotType slot_type = 2;
+  bool hidden = 3;
+}
+
+message UnlockWonderCollectionRewardDTO {
+  string wonder_collection_definition = 1;
+  bool hidden = 2;
+}
+
+message UnlockedWonderCollectionDTO {
+  string wonder_collection_definition = 1;
+}
+
+message WonderSlotStatDTO {
+  int32 unlocked_slots = 1;
+  SlotType slot_type = 2;
+}
+
+message BattleWonConditionDTO {
+}
+
+message NegotiationCompleteConditionDTO {
+}
+
+message QuestCompleteConditionDTO {
+}
+
+message ConditionalBonusComponentDTO {
+  string id = 1;
+  google.protobuf.Any condition = 2;
+  ActionComponentDTO fulfilled = 3;
+  int32 cap = 4;
+}
+
+message ConditionalBonusCapDTO {
+  string conditional_bonus_component_id = 1;
+  int32 rewarded_today = 2;
+  google.protobuf.Timestamp last_reward_at = 3;
+}
+
+message WonderBonusBehaviourDTO {
+  string tag = 1;
+  repeated google.protobuf.Any rewards = 2;
+}
+
+message IncreaseTagBonusComponentDTO {
+  string id = 1;
+  int32 amount = 2;
+}
+
+message BuyChestRequest {
+  string id = 1;
+  string collection_definition_id = 2;
+  int32 amount = 3;
+  google.protobuf.Timestamp spend_at = 4;
+}
+
+message WonderPromotionsDTO {
+  repeated WonderPromotionDTO promotions = 1;
+}
+
+message WonderPromotionDTO {
+  string collection_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+  int32 current_order = 3;
+  google.protobuf.Timestamp next_start_at = 4;
+}
+
+message WonderPromotionsDataDTO {
+  repeated WonderPromotionDataDTO promotion_data = 1;
+}
+
+message WonderPromotionDataDTO {
+  string collection_id = 1;
+  map<string, bool> guaranteedPulls = 2;
+}
+
+message WonderLayoutDTO {
+  repeated WonderLayoutsBySlotDTO wonder_layouts_by_slot = 1;
+  string name = 2;
+  int32 slot = 3;
+}
+
+message WonderLayoutsBySlotDTO {
+  map<int32, string> wonder_definition_ids = 1;
+  SlotType slot_type = 2;
+}
+
+message WonderLayoutsDTO {
+  repeated WonderLayoutDTO layouts = 1;
+}
+
+message SaveLayoutRequest {
+  int32 slot_id = 1;
+  google.protobuf.Timestamp requested_at = 2;
+}
+
+message ActivateLayoutRequest {
+  int32 slot_id = 1;
+  google.protobuf.Timestamp requested_at = 2;
+  repeated LoseWorkerIds lose_worker_ids = 3;
+}
+
+message LoseWorkerIds {
+  string wonder_definition_id = 1;
+  repeated UUID ids = 2;
+}
+
+message BuyLayoutRequest {
+  int32 investedPremium = 1;
+  google.protobuf.Timestamp requested_at = 2;
+}
+
+message ChangeLayoutNameRequest {
+  int32 slotId = 1;
+  string name = 2;
+  google.protobuf.Timestamp requested_at = 3;
+}

@@ -1,0 +1,113 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/duration.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ConstantsProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message ConstantsDefinitionDTO {
+  reserved 2, 3, 4, 9;
+  string id = 1;
+  int32 max_battle_duration_in_seconds = 5;
+  int32 max_commander_deck_size = 6;
+  string tutorial_collection_building_id = 7;
+  int32 tutorial_collection_min_amount = 8;
+  repeated string building_group_sorting = 10;
+  IncidentConstantsDefinitionDTO incident = 12;
+  TradingConstantsDefinitionDTO trading = 13;
+  TreasureHuntConstantsDefinitionDTO treasureHunt = 23;
+  PlayerNameConstantsDTO player_name = 14;
+  double scouting_skip_cost_base = 15;
+  double scouting_skip_cost_exponent = 16;
+  double construction_skip_cost_base = 17;
+  double construction_skip_cost_exponent = 18;
+  double upgrade_skip_cost_base = 19;
+  double upgrade_skip_cost_exponent = 20;
+  double expansion_skip_cost_base = 21;
+  double expansion_skip_cost_exponent = 22;
+  int32 negotiation_game_turn_cost = 24;
+  CrmConstantsDefinitionDTO crm = 25;
+  WondersConstantsDefinitionDTO wonders = 26;
+  int32 event_multi_purchase_amount = 27;
+  SeasonPassConstantsDefinitionDTO season_pass = 28;
+  PlayerEncountersConstantsDefinitionDTO player_encounters = 29;
+  FriendsConstantsDTO friends = 30;
+  double heritage_conversion_skip_cost_per_minute = 31;
+  google.protobuf.Duration heritage_conversion_duration = 32;
+  double heritage_skip_cost_per_minute = 33;
+  double minimum_boosted_duration_factor = 34;
+}
+
+message WondersConstantsDefinitionDTO {
+  int32 gears_to_wonder_orb_exchange_rate = 1;
+  int32 orb_multi_purchase_amount = 2;
+  int32 maximum_wonder_level = 3;
+  int32 maximum_contribution_requests_per_level = 4;
+  repeated int32 crate_research_point_amounts = 5;
+  google.protobuf.Duration promotion_runtime = 6;
+  map<string, double> promotion_drop_chances = 7;
+  int32 freeLayouts = 8;
+}
+
+message SeasonPassConstantsDefinitionDTO {
+  repeated SeasonPassEventsConstantsDefinitionDTO events = 1;
+}
+
+message SeasonPassEventsConstantsDefinitionDTO {
+  string eventName = 1;
+  google.protobuf.Duration extendDuration = 2;
+  google.protobuf.Duration pauseDuration = 3;
+}
+
+message PlayerEncountersConstantsDefinitionDTO {
+  google.protobuf.Duration season_duration = 1;
+  google.protobuf.Duration season_break = 2;
+}
+
+message IncidentConstantsDefinitionDTO {
+  reserved 7;
+  int32 incident_spawn_interval = 1;
+  int32 incident_spawn_delay = 2;
+  int32 incident_spawn_delay_variance = 3;
+  int32 incident_skip_spawn_delay_after_offline_seconds = 4;
+  int32 max_concurrent_incidents = 5;
+  int32 incident_cap = 6;
+}
+
+message TradingConstantsDefinitionDTO {
+  int32 trade_offer_fetch_amount = 1;
+  int32 trade_offer_auto_accept_by_npc_after_hours = 2;
+  int32 trade_offer_max_tradeable_amount = 3;
+  int32 trade_slot_cooldown_seconds = 4;
+  int32 trade_slot_skip_cost_per_minute = 5;
+}
+
+message TreasureHuntConstantsDefinitionDTO {
+  int32 premium_cost_per_attempt = 1;
+  float resource_cost_growth_factor = 2;
+  string resource_cost_base_dynamic_change_id = 3;
+  int32 base_donation_amount = 4;
+  int32 min_solved_encounters_for_checkpoint_chests = 5;
+}
+
+message CrmConstantsDefinitionDTO {
+  google.protobuf.Duration poll_interval = 1;
+  google.protobuf.Duration max_content_fetch_delay = 2;
+  google.protobuf.Duration max_instant_content_fetch_delay = 3;
+}
+
+message PlayerNameConstantsDTO {
+  int32 minLength = 1;
+  int32 maxLength = 2;
+  string pattern = 3;
+}
+
+message FriendsConstantsDTO {
+  int32 friends_cap = 1;
+}
+
+message GameSpeedResponse {
+  int32 game_speed = 1;
+}

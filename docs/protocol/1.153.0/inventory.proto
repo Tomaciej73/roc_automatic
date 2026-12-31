@@ -1,0 +1,54 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "InventoryProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message InventoryEntryDTO {
+  google.protobuf.Any definition = 1;
+  int64 amount = 2;
+  repeated google.protobuf.Any traits = 3;
+}
+
+message InventoryDTO {
+  repeated InventoryEntryDTO entries = 1;
+}
+
+message InventoryUpdateDTO {
+  repeated InventoryEntryDTO entries = 1;
+}
+
+message InventoryItemDefinitionDTO {
+  string definition_id = 1;
+  repeated google.protobuf.Any rewards = 2;
+  repeated google.protobuf.Any possible_targets = 3;
+}
+
+message UseItemRequest {
+  google.protobuf.Timestamp use_at = 1;
+  string definition_id = 2;
+  google.protobuf.Any selected_target = 3;
+}
+
+message InventoryItemRewardDTO {
+  string definition = 1;
+  int32 amount = 2;
+  BaseRewardDTO base_data = 3;
+}
+
+message SyncResourcesRequest {
+  google.protobuf.Timestamp sync_at = 1;
+  string resource_type = 2;
+}
+
+message InventoryItemCostDTO {
+  string item_definition_id = 1;
+  int64 amount = 2;
+  string dynamic_amount_id = 3;
+}

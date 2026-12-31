@@ -1,0 +1,41 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "init.proto";
+import "uuid.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "LimitProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum LimitType {
+  LimitType_LIMIT_TRADING_TOKENS = 0;
+  LimitType_LIMIT_TRADING_GOODS = 1;
+}
+
+message DynamicLimitDefinitionDTO {
+  string definition_id = 1;
+  int64 max = 2;
+  int64 min = 3;
+}
+
+message DynamicLimitDTO {
+  int64 max = 1;
+  int64 min = 2;
+  LimitType type = 3;
+}
+
+message DynamicLimitsDTO {
+  repeated DynamicLimitDTO limits = 1;
+}
+
+message IncreaseLimitRewardDTO {
+  int64 max_increase = 1;
+  int64 min_increase = 2;
+  LimitType type = 3;
+}
+
+message DynamicLimitTraitDTO {
+  string definition_id = 1;
+}

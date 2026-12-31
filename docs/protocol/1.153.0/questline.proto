@@ -1,0 +1,446 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "init.proto";
+import "resource.proto";
+import "building.proto";
+import "worker.proto";
+import "battle.proto";
+import "uuid.proto";
+import "negotiation_game.proto";
+import "expansion_type.proto";
+import "unit.proto";
+import "taskpool.proto";
+import "google/protobuf/duration.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "QuestlineProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum QuestlineState {
+  QuestlineState_UNSEEN = 0;
+  QuestlineState_ACCEPTED = 1;
+  QuestlineState_COMPLETABLE = 2;
+  QuestlineState_COMPLETED = 3;
+  QuestlineState_EXPIRED = 4;
+}
+
+enum WonderResearchPointTarget {
+  WonderResearchPointTarget_ANY = 0;
+  WonderResearchPointTarget_OWN = 1;
+  WonderResearchPointTarget_OTHER = 2;
+}
+
+enum RelativeAge {
+  RelativeAge_CURRENT = 0;
+  RelativeAge_PREVIOUS = 1;
+  RelativeAge_PREVIOUS_OR_CURRENT = 2;
+}
+
+enum ProductionTime {
+  ProductionTime_ALL = 0;
+  ProductionTime_SHORT = 2;
+  ProductionTime_MEDIUM = 3;
+  ProductionTime_LONG = 4;
+}
+
+message QuestlineDefinitionDTO {
+  string id = 1;
+  string age = 2;
+  int32 order = 3;
+  bool hidden = 4;
+  repeated google.protobuf.Any components = 5;
+  repeated string cities = 6;
+  string group = 7;
+}
+
+message TaskFallbackDefinitionDTO {
+  string id = 1;
+  google.protobuf.Any task = 2;
+}
+
+message QuestlineDTO {
+  int64 id = 1;
+  string definition_id = 2;
+  QuestlineState state = 3;
+  string questComponentId = 4;
+  map<string, int64> progress = 5;
+  google.protobuf.Timestamp last_updated = 6;
+  google.protobuf.Timestamp accepted_at = 7;
+}
+
+message QuestlinesDTO {
+  repeated QuestlineDTO questlines = 1;
+}
+
+message QuestlineDeletedDTO {
+  QuestlineDTO questline = 1;
+}
+
+message QuestlineComponentDTO {
+  string id = 1;
+  ActionComponentDTO start = 2;
+  ActionComponentDTO finish = 3;
+  google.protobuf.Duration duration = 4;
+}
+
+message QuestComponentDTO {
+  string id = 1;
+  string questGiver = 2;
+  int32 order = 3;
+  ActionComponentDTO finish = 4;
+  repeated google.protobuf.Any tasks = 5;
+  bool or_condition = 6;
+  bool is_optional = 7;
+}
+
+message QuestlineCompletedRequirementDTO {
+  string id = 1;
+}
+
+message EventActiveRequirementDTO {
+  string id = 1;
+}
+
+message EventDayActiveRequirementDTO {
+  string id = 1;
+  int32 day = 2;
+}
+
+message DefeatEnemyUnitsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string unit_type = 3;
+}
+
+message AcceptQuestRequest {
+  string id = 1;
+  google.protobuf.Timestamp accepted_at = 2;
+}
+
+message CompleteQuestRequest {
+  string id = 1;
+  google.protobuf.Timestamp completed_at = 2;
+  ExpectedTaskProgressionDTO expected_progress = 3;
+}
+
+message PartialPayQuestRequest {
+  reserved 3;
+  string id = 1;
+  string task_id = 2;
+  google.protobuf.Timestamp invested_at = 4;
+  ResourceDTO invest_resource = 5;
+  int64 invested_premium = 6;
+  PartialPaymentType partial_payment_type = 7;
+}
+
+message PartialPayUnitQuestRequest {
+  string id = 1;
+  string task_id = 2;
+  google.protobuf.Timestamp invested_at = 3;
+  UnitCostDTO unit_cost = 4;
+  int64 invested_premium = 5;
+  PartialPaymentType partial_payment_type = 6;
+}
+
+message HaveBuildingTaskDTO {
+  string id = 1;
+  string building_definition_id = 3;
+  repeated string building_definition_ids = 14;
+  int64 amount = 4;
+  string buildingType = 5;
+  string age = 6;
+  string city = 7;
+  bool retrospective = 8;
+  string resource = 9;
+  int32 buildingLevel = 11;
+  bool is_minimum_level = 12;
+  repeated string building_groups = 13;
+  repeated string exclude_types = 15;
+}
+
+message CollectResourceTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string resource_definition_id = 3;
+  string building_type = 4;
+  string city_definition_id = 5;
+  string age = 6;
+  string building_definition_id = 7;
+  string building_group = 8;
+  string dynamic_change_definition_id = 9;
+}
+
+message ResearchTechnologyTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string technology_definition_id = 3;
+  string city_definition_id = 4;
+  string age = 5;
+  string city = 6;
+  string fallback_task_id = 7;
+}
+
+message ProductionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  bool is_collect = 3;
+  string resource_definition_id = 4;
+  string city_definition_id = 5;
+  string building_type = 6;
+  string building_group = 7;
+  string age = 8;
+  string building_definition_id = 9;
+}
+
+message PerformRitualTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string building_group = 3;
+}
+
+message HaveWorkerTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string city_definition_id = 3;
+  bool retrospective = 4;
+  WorkerType worker_type = 5;
+}
+
+message UnlockExpansionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string expansion_id = 3;
+  string city_definition_id = 4;
+  ExpansionSubType expansion_sub_type = 5;
+}
+
+message ScoutRegionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string region_definition_id = 3;
+  string faction = 4;
+  string leader = 5;
+  string fallback_task_id = 6;
+}
+
+message AcquireRegionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string region_definition_id = 3;
+  string faction = 4;
+  string leader = 5;
+  string fallback_task_id = 6;
+}
+
+message AcquirePartTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string region_definition_id = 3;
+  string faction = 4;
+  string leader = 5;
+  string fallback_task_id = 6;
+}
+
+message RecruitUnitTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string age = 3;
+  string unit_type = 4;
+  string unit_definition_id = 5;
+  string city_definition_id = 6;
+}
+
+message SolveIncidentsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message HaveResourceTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string resource_definition_id = 3;
+  string resource_type = 4;
+  string city_definition_id = 5;
+  string age = 6;
+}
+
+message HaveHappyBuildingsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  int32 happiness_level = 3;
+  string building_definition_id = 4;
+  string building_type = 5;
+  string building_group = 6;
+  string age = 7;
+  string city_definition_id = 8;
+  string resource = 9;
+}
+
+message PayResourceTaskDTO {
+  reserved 2, 3;
+  string id = 1;
+  ResourceDTO resource = 4;
+  string dynamic_change_definition_id = 5;
+}
+
+message PayUnitTaskDTO {
+  string id = 1;
+  DynamicUnitCostDefinitionDTO dynamic_unit_costs = 2;
+}
+
+message TradingCollectResourceTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string resource = 3;
+  string resource_type = 4;
+  string age = 5;
+}
+
+message TradingCreateOfferTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string resource = 4;
+  string resource_type = 5;
+  string age = 6;
+}
+
+message TradingAcceptOfferTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string resource = 4;
+  string resource_type = 5;
+  string age = 6;
+}
+
+message HaveCommanderTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string commander_definition_id = 3;
+}
+
+message WondersSpendResearchPointsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  WonderResearchPointTarget target = 4;
+}
+
+message SpendResearchPointsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message HaveAllianceTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message CollectWorkerProductionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  RelativeAge relativeAge = 3;
+  string city = 4;
+  string buildingType = 5;
+  string buildingGroup = 6;
+  ProductionTime productionTime = 7;
+  bool is_trade_quest = 8;
+}
+
+message QuestBattleTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string battlefield_definition_id = 3;
+  string battlefield_wave_definition_id = 4;
+}
+
+message QuestlineLocationDTO {
+  string taskId = 1;
+}
+
+message NegotiationTaskDTO {
+  string id = 1;
+  string negotiation_game_definition_id = 4;
+}
+
+message QuestNegotiationGameStartRequest {
+  google.protobuf.Timestamp started_at = 1;
+  string quest_task_id = 2;
+}
+
+message QuestBattleDTO {
+  UUID battle_id = 1;
+  string task_id = 2;
+  BattleDataDTO data = 3;
+}
+
+message WinBattleTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message WinConsecutiveBattleTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message WinBattleWithoutUnitTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string unit_type = 3;
+}
+
+message WinBattleWaveWithCommanderTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string commander_name = 3;
+}
+
+message WonderContributionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string fallback_task_id = 3;
+}
+
+message WonderInventionTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message HaveWonderActiveTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message WonderSpendResearchPointsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message CompleteTreasureHuntDifficultyTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  int32 difficulty = 3;
+}
+
+message SolveQuestsTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+}
+
+message CrossSellingTaskDTO {
+  string id = 1;
+  map<string, string> app_install_urls_by_platform = 2;
+}
+
+message LoginBrowserTaskDTO {
+  string id = 1;
+}
+
+message ApplyCustomizationTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  string customization_definition_id = 3;
+  string building_group = 4;
+}

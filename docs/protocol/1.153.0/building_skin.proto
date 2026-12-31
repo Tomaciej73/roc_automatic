@@ -1,0 +1,45 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+import "uuid.proto";
+import "google/protobuf/any.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "BuildingSkinProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message ApplySkinRequest {
+  string skin_id = 1;
+  repeated UUID building_ids = 2;
+  google.protobuf.Timestamp applied_at = 4;
+}
+
+message RemoveSkinRequest {
+  string building_group = 2;
+  google.protobuf.Timestamp removed_at = 3;
+  repeated UUID building_ids = 4;
+}
+
+message BuildingSkinDefinitionDTO {
+  string id = 1;
+  string building_group = 2;
+  repeated google.protobuf.Any components = 3;
+  repeated google.protobuf.Any requirements = 4;
+}
+
+message BuildingSkinDefinitionCollectionDTO {
+  string id = 1;
+  repeated string skin_ids = 2;
+}
+
+message SkinCustomizationComponentDTO {
+  string id = 1;
+  string building_customization_definition_id = 2;
+}
+
+message SkinBuildingComponentDTO {
+  string id = 1;
+  string asset_id = 2;
+  string age = 3;
+}

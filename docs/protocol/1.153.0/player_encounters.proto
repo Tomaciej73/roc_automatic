@@ -1,0 +1,252 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "battle.proto";
+import "campaign.proto";
+import "google/protobuf/any.proto";
+import "player.proto";
+import "init.proto";
+import "google/protobuf/timestamp.proto";
+import "boost.proto";
+import "resource.proto";
+import "rank.proto";
+import "reward.proto";
+import "google/protobuf/duration.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "PlayerEncountersProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum LeagueRankingSearchType {
+  LeagueRankingSearchType_AROUND_PLAYER = 0;
+  LeagueRankingSearchType_TOP_100 = 1;
+}
+
+enum PlayerEncountersDifficulty {
+  PlayerEncountersDifficulty_VERY_EASY = 0;
+  PlayerEncountersDifficulty_EASY = 1;
+  PlayerEncountersDifficulty_NORMAL = 2;
+  PlayerEncountersDifficulty_HARD = 3;
+  PlayerEncountersDifficulty_VERY_HARD = 4;
+}
+
+message PlayerEncountersDefenseDTO {
+  int32 player_id = 1;
+  string battlefield_id = 2;
+  repeated BattleUnitSquadBaseDataDTO placed_units = 3;
+  repeated string commander_definition_ids = 4;
+  repeated BattleUnitSquadBaseDataDTO stashed_units = 5;
+  string age = 6;
+}
+
+message PlayerEncountersSquadDataDTO {
+  int32 player_id = 1;
+  repeated DamagedSquadDataDTO damaged_squad_data = 2;
+}
+
+message PlayerEncountersMatchmakingResultsDTO {
+  repeated PlayerEncountersMatchmakingResultDTO results = 1;
+  google.protobuf.Timestamp reshuffle_timer_end_at = 2;
+}
+
+message PlayerEncountersRankingThresholdsDTO {
+  int64 own_score = 1;
+  repeated PlayerEncountersRankingThresholdDTO thresholds = 2;
+}
+
+message PlayerEncountersRankingThresholdDTO {
+  int64 score_needed = 1;
+  double threshold = 2;
+}
+
+message PlayerEncountersMatchmakingResultDTO {
+  PlayerDetailsDTO defender = 1;
+  PlayerEncountersDefenseDTO defense = 2;
+  map<string, PlayerEncountersBoostsDTO> unitBoosts = 3;
+  int64 strategy_points = 4;
+  int32 winScoreIncrease = 5;
+  int32 loseScoreIncrease = 7;
+  PlayerEncountersDifficulty difficulty = 6;
+}
+
+message PlayerEncountersBoostsDTO {
+  map<string, PlayerEncountersBoostValuesDTO> boosts = 1;
+}
+
+message PlayerEncountersBoostValuesDTO {
+  double originalValue = 1 [deprecated = true];
+  double boostedValue = 2 [deprecated = true];
+  float originalFloatValue = 3;
+  float boostedFloatValue = 4;
+}
+
+message PlayerEncountersBattleDTO {
+  string battle_id = 1;
+  int32 attacker_id = 2 [deprecated = true];
+  int32 defender_id = 3 [deprecated = true];
+  int32 battle_points = 4;
+  PlayerEncountersBattleCasualtiesDTO battle_casualties = 5;
+  BattleState battle_state = 6;
+  PlayerDetailsDTO defender = 7;
+  PlayerDetailsDTO attacker = 8;
+  int64 points_before_attacker = 9;
+  int64 points_before_defender = 10;
+  int32 points_gained_defender = 11;
+  int32 points_gained_attacker = 12;
+  google.protobuf.Timestamp battle_at = 13;
+}
+
+message PlayerEncountersBattlesDTO {
+  repeated PlayerEncountersBattleDTO battles = 1;
+}
+
+message PlayerEncountersBattlefieldDefinitionDTO {
+  string id = 1;
+  string scene_id = 2;
+  int32 width = 3;
+  int32 height = 4;
+  PlayerEncountersSpawnGridsDTO spawn_grids = 5;
+  repeated ObstacleDTO obstacles = 7;
+  repeated google.protobuf.Any components = 8;
+  string technology_definition_id = 9;
+  repeated string boosts_definition_ids = 10;
+  ActionComponentDTO start = 11;
+  ActionComponentDTO win = 12;
+  repeated PlayerEncountersDefaultBattleUnitsDTO default_defense_by_age = 13;
+  repeated PlayerEncountersDefenseDefaultUnitDTO default_defense = 14;
+}
+
+message PlayerEncountersDefaultBattleUnitsDTO {
+  string age_definition_id = 1;
+  repeated EnemyUnitDTO default_defense = 2;
+}
+
+message PlayerEncountersDefenseDefaultUnitDTO {
+  int32 x = 1;
+  int32 y = 2;
+  string unit_type = 3;
+  int32 squad_size = 4;
+}
+
+message PlayerEncountersSpawnGridsDTO {
+  repeated SpawnGridDTO attacker = 1;
+  repeated SpawnGridDTO defender = 2;
+}
+
+message PlayerEncountersBattleLocationDTO {
+  PlayerEncountersDefenseDTO player_encounters_defense = 1;
+  int64 win_score_increase = 2;
+  int64 lose_score_increase = 3;
+}
+
+message PlayerEncountersBattleCasualtiesDTO {
+  PlayerEncountersSquadDataDTO attacker_casualties = 1;
+  PlayerEncountersSquadDataDTO defender_casualties = 2;
+}
+
+message PlayerEncountersUpdateDefenseRequest {
+  repeated string commander_definition_ids = 1;
+  repeated BattleUnitSquadDataDTO all_defense_units = 2;
+}
+
+message PlayerEncountersReshuffleOpponentsRequest {
+  PartialPaymentDTO invested_premium = 1;
+}
+
+message BuyArsenalShopOfferRequest {
+  string offer_id = 1;
+  google.protobuf.Timestamp buy_at = 2;
+  PartialPaymentDTO invested_premium = 3;
+}
+
+message GetLeagueRankingRequest {
+  string league_definition_id = 1;
+  google.protobuf.Timestamp get_at = 2;
+  LeagueRankingSearchType ranking_type = 3;
+}
+
+message ArsenalShopOfferComponentDTO {
+  string id = 1;
+  int32 order = 2;
+  int32 buy_limit = 3;
+  ActionComponentDTO buy = 4;
+  PlayerEncounterRole role = 5;
+}
+
+message ArsenalShopDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any components = 2;
+}
+
+message PlayerEncountersDefinitionDTO {
+  string id = 1;
+  google.protobuf.Duration reshuffle_timer = 2;
+  ResourceDTO reshuffle_costs = 3;
+  string event_name = 4;
+}
+
+message LeagueDefinitionDTO {
+  string id = 1;
+  repeated LeagueEndOfSeasonDTO end_of_season_thresholds = 2;
+  string arsenal_shop_definition_id = 3;
+  string battlefield_definition_id = 4;
+  double upper_cutoff = 5;
+  double lower_cutoff = 6;
+  int32 order = 7;
+}
+
+message LeagueEndOfSeasonDTO {
+  double threshold = 1;
+  ActionComponentDTO action = 2;
+}
+
+message PlayerEncountersEventDTO {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  int32 season_id = 4;
+}
+
+message PlayerEncountersSeasonDefinitionDTO {
+  string id = 1;
+}
+
+message PlayerEncountersSeasonDTO {
+  int32 season_id = 1;
+  string commander_definition_id = 2;
+  google.protobuf.Timestamp start_at = 3;
+  google.protobuf.Timestamp end_at = 4;
+}
+
+message PlayerEncountersSeasonEndedDTO {
+  int32 season_id = 1;
+  string league_definition_id = 2;
+  repeated google.protobuf.Any rewards = 3;
+  string next_league_definition_id = 4;
+  int32 placement_rank = 5;
+}
+
+message LeagueDTO {
+  string definition_id = 1;
+  int32 season_id = 2;
+  int32 player_id = 3;
+  int64 score = 4;
+}
+
+message LeagueRankingDTO {
+  repeated PlayerRankDTO top_100 = 1;
+  PlayerRankDTO player = 2;
+  string league_definition_id = 3;
+}
+
+message BuyPlayerEncounterAttemptsWithPremiumRequest {
+  google.protobuf.Timestamp buy_at = 1;
+  int32 amount = 2;
+  int32 expected_premium = 3;
+}
+
+message GetBattleLogsRequest {
+  google.protobuf.Timestamp request_at = 1;
+  bool attacker = 2;
+  int32 page = 3;
+}

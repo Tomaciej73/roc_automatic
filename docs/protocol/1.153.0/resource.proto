@@ -1,0 +1,218 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+import "uuid.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ResourceProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum PartialPaymentType {
+  PartialPaymentType_PAY_NO_PREMIUM = 0;
+  PartialPaymentType_PAY_ALL_WITH_PREMIUM = 1;
+  PartialPaymentType_PAY_REST_WITH_PREMIUM = 2;
+}
+
+message ResourceDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any traits = 2;
+  string resource_type = 3;
+  string age = 4;
+  repeated string cities = 5;
+  int64 order = 6;
+  string group = 7;
+}
+
+message ResourceDTO {
+  string definition_id = 1;
+  int64 amount = 2;
+  repeated google.protobuf.Any traits = 3;
+  string dynamic_amount = 4;
+}
+
+message DynamicGoodDTO {
+  int32 offset = 1;
+  int32 number = 2;
+  int64 amount = 3;
+  string dynamic_amount_id = 4;
+  string dynamic_offset_id = 5;
+  string group = 6;
+}
+
+message TCResourceDTO {
+  int32 offset = 1;
+  string resource_type = 2;
+  int32 number = 3;
+  int64 amount = 4;
+  string dynamic_amount_id = 5;
+}
+
+message PartialPaymentDTO {
+  PartialPaymentType partial_payment_type = 1;
+  map<string, int64> invested_premium = 2;
+}
+
+message PartialPaymentCost {
+  string cost_id = 1;
+  int64 amount = 2;
+}
+
+message GoodCostDTO {
+  int32 offset = 1 [deprecated = true];
+  int32 number = 2 [deprecated = true];
+  int64 amount = 3 [deprecated = true];
+  string dynamic_amount_id = 4 [deprecated = true];
+  string dynamic_offset_id = 5 [deprecated = true];
+  DynamicGoodDTO dynamic_good = 6;
+}
+
+message TCResourceCostDTO {
+  TCResourceDTO tc_resource = 1;
+}
+
+message PartialPaymentResultDTO {
+  string definition_id = 1;
+  int64 owner_id = 2;
+  repeated ResourceDTO paid_resources = 3;
+  repeated ResourceDTO remaining_resources = 4;
+  repeated PartialPaymentCost paid_costs = 5;
+  repeated PartialPaymentCost remaining_costs = 6;
+}
+
+message GetPartialPaymentsRequest {
+  string definition_id = 1;
+}
+
+message NotSmallerZeroTraitDTO {
+}
+
+message IncreaseResourceCapacityAwareTraitDTO {
+}
+
+message ResourceCapNotReachedRequirementDTO {
+  string resource = 1;
+}
+
+message HaveResourceRequirementDTO {
+  string resource = 1;
+  int64 amount = 2;
+}
+
+message CappingTraitDTO {
+  int64 min = 1;
+  int64 max = 2;
+}
+
+message PremiumTraitDTO {
+}
+
+message RegeneratingTraitDTO {
+  int64 max = 1;
+  float amount_per_unit = 2;
+  google.protobuf.Duration duration = 3;
+  bool is_reset = 4;
+}
+
+message RegeneratingTraitDataDTO {
+  google.protobuf.Timestamp last_update = 1;
+}
+
+message CronRegeneratingTraitDTO {
+  int64 max = 1;
+  float amount_per_unit = 2;
+  string cron = 3;
+  google.protobuf.Timestamp next_regeneration = 4;
+}
+
+message CronRegeneratingTraitDataDTO {
+  google.protobuf.Timestamp last_update = 1;
+  google.protobuf.Timestamp next_update = 2;
+}
+
+message GoodRequirementDTO {
+  string id = 1;
+}
+
+message AgeRequirementDTO {
+  string id = 1;
+  string max_age_definition = 2;
+  string min_age_definition = 3;
+}
+
+message ConversionTraitDTO {
+  string resource = 1;
+  repeated ConversionAgeFactorDTO age_factors = 2;
+}
+
+message ConversionAgeFactorDTO {
+  string age = 1;
+  float factor = 2;
+}
+
+message BuyResourcesRequest {
+  repeated BuyResourceDTO buy_resources = 1;
+  google.protobuf.Timestamp buy_at = 2;
+}
+
+message BuyResourceDTO {
+  string wanted_resource = 1;
+  string buy_with_resource = 2;
+  int64 amount = 3;
+  string feature_main_type = 4;
+  string context_definition_id = 5;
+  UUID context_id = 6;
+  int64 passivePlayerId = 7;
+}
+
+message RelatedBuildingTraitDTO {
+  string building = 1;
+}
+
+message OriginTraitDTO {
+  string type = 1;
+  string name = 2;
+  int32 order = 3;
+  int32 min_year = 4;
+}
+
+message CapByBuildingLimitTraitDTO {
+}
+
+message WonderBlueprintTraitDTO {
+  string buildingGroup = 1;
+}
+
+message GoodBuildingTraitDTO {
+  string building = 1;
+}
+
+message TradingTraitDTO {
+  float exchangeRate = 1;
+}
+
+message EventGrandPrizeTraitDTO {
+}
+
+message EventGrandPrizeTraitDataDTO {
+  int32 received_grand_prizes = 1;
+}
+
+message WildcardTraitDTO {
+  string feature = 1;
+}
+
+message GameRegeneratingTraitDTO {
+  int64 max = 1;
+  float amount_per_unit = 2;
+  google.protobuf.Duration duration = 3;
+  bool is_reset = 4;
+}
+
+message TradingHubRegeneratingTraitDTO {
+  float amount_per_unit = 1;
+  google.protobuf.Duration duration = 2;
+  bool is_reset = 3;
+}

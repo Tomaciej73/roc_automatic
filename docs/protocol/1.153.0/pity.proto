@@ -1,0 +1,29 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "rarity.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "PityProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message PitiesDTO {
+  repeated PityDTO pities = 1;
+}
+
+message PityDTO {
+  string definition_id = 1;
+  int32 pool_fill = 2;
+}
+
+message PityDefinitionDTO {
+  string id = 1;
+  int32 poolsize = 2;
+  Rarity minimumRarity = 3;
+}
+
+message PityComponentDTO {
+  string id = 1;
+  string pity_definition_id = 2;
+  int32 fill_value = 3;
+}

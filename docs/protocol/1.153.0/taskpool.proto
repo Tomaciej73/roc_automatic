@@ -1,0 +1,64 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+import "init.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TaskPoolProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message PoolTaskListDTO {
+  repeated PoolTaskDTO pool_tasks = 1;
+}
+
+message PoolTaskDTO {
+  int32 player_id = 1;
+  map<string, int64> progress = 2;
+  string selector = 3;
+  string task_pool_entry_id = 4;
+}
+
+message TaskPoolSelectorDefinitionDTO {
+  string id = 1;
+  string pool_definition_id = 2;
+  string trait = 3;
+  bool stacking = 4;
+  string interval = 5;
+  map<string, int32> weights = 6;
+  int32 amount = 7;
+  string type = 8;
+  string feature_main_type = 9;
+  google.protobuf.Duration cooldown = 10;
+}
+
+message TaskPoolDefinitionDTO {
+  string id = 1;
+  repeated TaskPoolEntryComponentDTO task_entries = 2;
+}
+
+message TaskPoolEntryComponentDTO {
+  string id = 1;
+  bool or_condition = 2;
+  repeated google.protobuf.Any tasks = 3;
+  repeated google.protobuf.Any requirements = 4;
+  repeated string traits = 5;
+  ActionComponentDTO finish = 6;
+}
+
+message CollectTaskRequest {
+  string id = 1;
+  google.protobuf.Timestamp completed_at = 2;
+  ExpectedTaskProgressionDTO expected_progress = 3;
+}
+
+message TaskPoolNegotiationLocationDTO {
+  string task_entry_id = 1;
+  string task_id = 2;
+}
+
+message ExpectedTaskProgressionDTO {
+  map<string, int64> progress = 1;
+}

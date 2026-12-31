@@ -1,0 +1,190 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "building.proto";
+import "init.proto";
+import "region_state.proto";
+import "part_state.proto";
+import "battle.proto";
+import "uuid.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "negotiation_game.proto";
+import "resource.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "CampaignProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum ObstacleRotationType {
+  ObstacleRotationType_ROTATION_0 = 0;
+  ObstacleRotationType_ROTATION_90 = 1;
+  ObstacleRotationType_ROTATION_180 = 2;
+}
+
+message ContinentDefinitionDTO {
+  string id = 1;
+  string name = 2;
+  int32 order = 3;
+  repeated google.protobuf.Any components = 4;
+  bool is_initial = 5;
+}
+
+message RegionDefinitionDTO {
+  string id = 1;
+  string name = 2;
+  string continent = 3;
+  repeated google.protobuf.Any components = 4;
+  string faction = 5;
+  string leader = 6;
+  string age = 7;
+  bool is_initial = 8;
+}
+
+message FactionDefinitionDTO {
+  string id = 1;
+  string name = 2;
+  repeated string leaders = 3;
+  repeated google.protobuf.Any components = 4;
+}
+
+message FactionDTO {
+  int64 id = 1;
+  string definition_id = 2;
+}
+
+message CampaignStateDTO {
+  repeated RegionDTO regions = 1;
+  string current_continent = 2;
+  repeated FactionDTO factions = 3;
+}
+
+message RegionDTO {
+  int64 id = 1;
+  string definition_id = 2;
+  RegionState state = 3;
+  repeated PartDTO parts = 4;
+  google.protobuf.Timestamp scouting_started_at = 5;
+  google.protobuf.Timestamp scouting_complete_at = 6;
+}
+
+message PartDTO {
+  string component_id = 1;
+  PartState state = 2;
+}
+
+message ScoutComponentDTO {
+  string id = 1;
+  google.protobuf.Duration duration = 2;
+  ActionComponentDTO start = 3;
+}
+
+message PartComponentDTO {
+  string id = 1;
+  ActionComponentDTO unlock = 2;
+  BattlefieldDefinitionDTO combat = 4;
+  BattlefieldWavesDefinitionDTO combat_waves = 6;
+  ActionComponentDTO finish = 5;
+  NegotiationGameComponentDTO negotiationGame = 7;
+}
+
+message BattlefieldDefinitionListDTO {
+  repeated BattlefieldDefinitionDTO battlefields = 1;
+}
+
+message BattlefieldDefinitionDTO {
+  string id = 1;
+  string scene_id = 2;
+  int32 width = 3;
+  int32 height = 4;
+  repeated SpawnGridDTO spawn_grids = 5;
+  repeated EnemyUnitDTO enemy_units = 6;
+  repeated ObstacleDTO obstacles = 7;
+  repeated google.protobuf.Any components = 8;
+  string technology_definition_id = 9;
+  repeated string boosts_definition_ids = 10;
+}
+
+message BattlefieldWavesDefinitionDTO {
+  string id = 1;
+  repeated BattlefieldDefinitionDTO battlefields = 2;
+}
+
+message SpawnGridDTO {
+  int32 x = 1;
+  int32 y = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
+message EnemyUnitDTO {
+  string unit_definition_id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int32 squad_size = 4;
+}
+
+message ObstaclesDefinitionListDTO {
+  repeated ObstacleDefinitionDTO obstacles = 1;
+}
+
+message ObstacleDefinitionDTO {
+  string id = 1;
+  int32 width = 2;
+  int32 height = 3;
+}
+
+message ObstacleDTO {
+  string obstacle_definition_id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  ObstacleRotationType rotation = 4;
+}
+
+message RegionComponentDTO {
+  string id = 1;
+  ActionComponentDTO finish = 2;
+}
+
+message RegionAcquiredRequirementDTO {
+  repeated string regions = 1;
+}
+
+message ScoutRegionRequest {
+  string region_definition_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+  PartialPaymentDTO investedPremium = 3;
+}
+
+message SkipScoutingRequest {
+  string region_definition_id = 1;
+  google.protobuf.Timestamp skipped_at = 2;
+}
+
+message DiscoverRegionRequest {
+  string region_definition_id = 1;
+  google.protobuf.Timestamp sync_at = 2;
+}
+
+message AcquireRegionRequest {
+  string region_definition_id = 1;
+  google.protobuf.Timestamp acquire_at = 2;
+}
+
+message SyncRegionRequest {
+  string id = 1;
+  google.protobuf.Timestamp sync_at = 2;
+}
+
+message CampaignBattleDTO {
+  UUID battle_id = 1;
+  string region_definition_id = 2;
+  string part_component_id = 3;
+  BattleDataDTO data = 4;
+}
+
+message CampaignNegotiationLocationDTO {
+  string region_definition_id = 1;
+  string part_component_id = 2;
+}

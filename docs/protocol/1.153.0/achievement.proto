@@ -1,0 +1,30 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "init.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "AchievementProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message AchievementDTO {
+  string achievement_id = 1;
+  map<string, int64> task_progress = 2;
+  bool completed = 3;
+  google.protobuf.Timestamp completed_at = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message PlayerAchievementsDTO {
+  repeated AchievementDTO achievements = 1;
+}
+
+message AchievementDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any tasks = 2;
+  ActionComponentDTO unlock = 3;
+  bool is_hidden = 4;
+}

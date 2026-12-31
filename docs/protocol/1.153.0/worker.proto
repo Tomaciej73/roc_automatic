@@ -1,0 +1,84 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "uuid.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "WorkerProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum WorkerType {
+  WorkerType_CITY = 0;
+  WorkerType_TRADING = 1;
+  WorkerType_PRIEST_MAYA = 2;
+  WorkerType_SAILOR_VIKINGS = 3;
+  WorkerType_SEAFARER = 4;
+  WorkerType_TRADING_VESSEL = 5;
+}
+
+enum WorkerLocationType {
+  WorkerLocationType_BUILDING = 0;
+  WorkerLocationType_EXPANSION = 1;
+  WorkerLocationType_INCIDENT = 2;
+  WorkerLocationType_TRADING = 3;
+  WorkerLocationType_WONDER = 4;
+  WorkerLocationType_TRADINGHUB = 5;
+}
+
+enum GrantWorkerSource {
+  GrantWorkerSource_BUILDING_CONSTRUCTION = 0;
+  GrantWorkerSource_BUILDING_UPGRADE = 1;
+  GrantWorkerSource_REWARD = 2;
+  GrantWorkerSource_BUILDING_AGE_UPGRADE = 3;
+  GrantWorkerSource_WONDER_ACTIVATION = 4;
+  GrantWorkerSource_WONDER_UPGRADE = 5;
+}
+
+message WorkerDTO {
+  UUID id = 1;
+  WorkerType type = 2;
+  WorkerLocationDTO location = 3;
+  google.protobuf.Timestamp release_at = 4;
+}
+
+message WorkerLocationDTO {
+  WorkerLocationType type = 1;
+  UUID id = 2;
+  int64 numeric_id = 3;
+}
+
+message WorkersPush {
+  int64 city_id = 1;
+  repeated WorkerDTO workers = 2;
+}
+
+message PrepareableWorker {
+  UUID id = 1;
+  WorkerType type = 2;
+}
+
+message RequiredWorkersDTO {
+  int32 amount = 1;
+  WorkerType type = 2;
+  string dynamic_value_definition_id = 3;
+  repeated RequiredWorkerDTO required_workers = 4;
+  string dynamic_lua_script = 5;
+}
+
+message RequiredWorkerDTO {
+  int32 amount = 1;
+  WorkerType type = 2;
+  string dynamic_value_definition_id = 3;
+  string dynamic_lua_script = 4;
+}
+
+message PrepareGrantWorkerRequest {
+  google.protobuf.Timestamp prepare_at = 1;
+  repeated UUID worker_ids = 2;
+  GrantWorkerSource source = 3;
+  UUID source_building_id = 4;
+  string source_reward_id = 5;
+  repeated PrepareableWorker preparableWorkers = 6;
+  UUID source_wonder_id = 7;
+}

@@ -1,0 +1,15 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "SocketServerProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message SocketLoginResponse {
+  string url = 1;
+  string token = 2;
+}
+
+message SocketServerPing {
+  string message = 1;
+}

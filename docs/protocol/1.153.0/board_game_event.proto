@@ -1,0 +1,135 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "ingame_event.proto";
+import "init.proto";
+import "reward.proto";
+import "resource.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "BoardGameEventProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum MilestoneGroup {
+  MilestoneGroup_EASY = 0;
+  MilestoneGroup_INTERMEDIATE = 1;
+  MilestoneGroup_HARD = 2;
+  MilestoneGroup_FINAL = 3;
+}
+
+message BoardGameEventDTO {
+  BoardGameEventDefinitionDTO event_definition = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  google.protobuf.Any daily_special = 4;
+  int32 event_day = 5;
+  EventDailyLoginDTO daily_login = 6;
+  EventRankingDefinitionDTO EventRankingDefinition = 7;
+  repeated BoardGameFieldDTO fields = 8;
+  repeated BoardGameMilestoneDTO milestones = 9;
+  int32 position = 10;
+  int64 random_seed = 11;
+  bool has_seen_tutorial = 12;
+}
+
+message RollDiceResponse {
+  BoardGameEventDTO board_game_event = 1;
+}
+
+message BoardGameMilestoneDTO {
+  string milestone_definition_id = 1;
+}
+
+message BoardGameFieldDTO {
+  int32 level = 1;
+  int32 position = 2;
+  string board_game_field_definition_id = 3;
+}
+
+message RollDiceRequestDTO {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp roll_at = 2;
+}
+
+message CollectBoardGameMilestoneRequest {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp request_at = 2;
+  string milestone_definition_id = 3;
+}
+
+message UpgradeBoarGameFieldRequest {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp request_at = 2;
+  int32 field_position = 3;
+  map<string, int64> invested_premium = 4;
+}
+
+message BoardGameEventDefinitionDTO {
+  string id = 1;
+  ActionComponentDTO start = 2;
+  ActionComponentDTO roll = 3;
+  repeated string field_ids = 4;
+  string cycle_counter_definition_id = 5;
+}
+
+message BoardGameFieldDefinitionDTO {
+  string id = 1;
+  int32 order = 2;
+  repeated google.protobuf.Any components = 3;
+  string group = 4;
+}
+
+message BoardGameResourceComponentDTO {
+  ActionComponentDTO onFieldFinish = 1;
+  ActionComponentDTO onFieldPass = 2;
+}
+
+message BoardLevelUpComponentDTO {
+  string id = 1;
+  int32 maxLevel = 2;
+  ActionComponentDTO upgrade = 3;
+  ActionComponentDTO upgradeOnField = 4;
+}
+
+message DailySpecialComponentDTO {
+  EventDailySpecialRewardDTO dailySpecial = 1;
+}
+
+message StormRewardEffectDTO {
+  int32 weight = 1;
+  repeated google.protobuf.Any rewards = 2;
+}
+
+message StormMoveRandomEffectDTO {
+  int32 weight = 1;
+}
+
+message StormMoveNFieldsEffectDTO {
+  int32 weight = 1;
+  int32 move = 2;
+}
+
+message StormEffectComponentDTO {
+  repeated google.protobuf.Any effects = 1;
+}
+
+message BoardGameMilestoneDefinitionDTO {
+  string id = 1;
+  ActionComponentDTO collect = 2;
+  MilestoneGroup group = 3;
+}
+
+message FieldLevelRequirementDTO {
+  reserved 1;
+  int32 level = 2;
+  string event_name = 3;
+  int32 amount = 4;
+}
+
+message CycleRequirementDTO {
+  string event_name = 1;
+  int32 amount = 2;
+}

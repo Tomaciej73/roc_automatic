@@ -1,0 +1,13 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ExpansionUnlockingTypeProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum ExpansionUnlockingType {
+  ExpansionUnlockingType_REGULAR = 0;
+  ExpansionUnlockingType_PREMIUM = 1;
+  ExpansionUnlockingType_CONNECTOR = 2;
+  ExpansionUnlockingType_FREE = 3;
+}

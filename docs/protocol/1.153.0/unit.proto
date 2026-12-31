@@ -1,0 +1,117 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "building.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "UnitProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message UnitsDefinitionListDTO {
+  repeated UnitDefinitionDTO units = 1;
+}
+
+message UnitDefinitionDTO {
+  string id = 1;
+  int32 width = 2;
+  int32 height = 3;
+  string unit_type = 4;
+  repeated google.protobuf.Any components = 5;
+  string age = 6;
+  string asset_id = 7;
+}
+
+message RelatedWonderComponentDTO {
+  string definition_id = 1;
+}
+
+message DynamicStatChangesDefinitionListDTO {
+  repeated DynamicUnitStatChangeDefinitionDTO dynamic_unit_stat_changes = 1;
+}
+
+message DynamicUnitStatChangeDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any mapping = 2;
+}
+
+message DynamicStateChangeDTO {
+  float factor = 1;
+}
+
+message UnitStatsDefinitionListDTO {
+  repeated UnitStatDefinitionDTO unit_stats = 1;
+}
+
+message UnitStatDefinitionDTO {
+  string id = 1;
+  bool hidden = 2;
+  map<string, float> thresholds = 3;
+}
+
+message UnitStatComponentDTO {
+  string id = 1;
+  string stat_definition_id = 2;
+  float value = 3;
+  string dynamic_unit_stat_change_definition_id = 4;
+  string dynamic_value_definition_id = 5;
+}
+
+message ChargeSkillComponentDTO {
+  string id = 1;
+  float speedBonus = 2;
+  int32 damage = 3;
+  string dynamic_unit_stat_change_definition_id = 4;
+  string dynamic_value_definition_id = 5;
+}
+
+message HeavySkillComponentDTO {
+  string id = 1;
+}
+
+message UnitSquadDTO {
+  string unit_definition_id = 1;
+  int32 amount = 2;
+  UnitStationedBuildingDTO stationed_building = 3;
+  ReservedUnitDTO reserved_unit = 4;
+  int64 unit_id = 5;
+}
+
+message UnitSquadsSyncedDTO {
+  repeated UnitSquadDTO unit_squads = 1;
+}
+
+message GetUnitRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp get_at = 2;
+}
+
+message UnitStationedBuildingDTO {
+  int64 city_id = 1;
+  BuildingIdDTO building_id = 2;
+  int32 slot = 3;
+}
+
+message DynamicUnitCostDefinitionDTO {
+  string id = 1;
+  google.protobuf.Any mapping = 2;
+}
+
+message UnitCostDTO {
+  string unit_type = 1;
+  int64 amount = 2;
+  bool use_reserve = 3;
+  string unit_definition_id = 4;
+  string building_type = 5;
+}
+
+message ReservedUnitCostDTO {
+  string unit_definition_id = 1;
+  int64 amount = 2;
+}
+
+message ReservedUnitDTO {
+  string source_id = 1;
+  int32 reserved = 2;
+}

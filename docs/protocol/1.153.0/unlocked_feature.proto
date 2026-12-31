@@ -1,0 +1,47 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "player.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "UnlockableFeatureProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum UnlockableFeatureConstant {
+  UnlockableFeatureConstant_TRADING = 0;
+  UnlockableFeatureConstant_WONDERS = 1;
+  UnlockableFeatureConstant_ALLIANCE = 2;
+  UnlockableFeatureConstant_EVENTS = 3;
+  UnlockableFeatureConstant_TREASURE_HUNT = 4;
+  UnlockableFeatureConstant_SEASON_PASS = 5;
+  UnlockableFeatureConstant_ALLIANCE_CITY = 6;
+  UnlockableFeatureConstant_BAZAAR = 7;
+  UnlockableFeatureConstant_OFFERWALL = 8;
+  UnlockableFeatureConstant_DAILY_BONUS = 9;
+  UnlockableFeatureConstant_IN_APP_BROWSER_PAYMENT = 10;
+  UnlockableFeatureConstant_DAILY_OFFERS = 11;
+  UnlockableFeatureConstant_PLAYER_ENCOUNTERS = 12;
+  UnlockableFeatureConstant_MUSEUM = 13;
+  UnlockableFeatureConstant_HARBOR = 14;
+  UnlockableFeatureConstant_HERITAGE_VAULT = 15;
+}
+
+message UnlockFeatureRequest {
+  UnlockableFeatureConstant name = 1;
+}
+
+message UnlockedFeatureDTO {
+  UnlockableFeatureConstant feature = 1;
+  bool is_unlocked = 2;
+}
+
+message UnlockedFeaturesDTO {
+  PlayerInfoDTO player = 1;
+  repeated UnlockedFeatureDTO features = 2;
+}
+
+message UnlockFeatureRewardDTO {
+  UnlockableFeatureConstant feature = 1;
+  BaseRewardDTO base_data = 2;
+}

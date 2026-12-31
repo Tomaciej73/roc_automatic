@@ -1,0 +1,37 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "init.proto";
+import "player.proto";
+import "reward.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "FriendReferralProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum FriendReferralBonusFor {
+  FriendReferralBonusFor_REFERRAL_SENT = 0;
+  FriendReferralBonusFor_REFERRAL_RECEIVED = 1;
+}
+
+message FriendReferralDefinitionDTO {
+  string id = 1;
+  ActionComponentDTO referral_bonus = 2;
+  map<int32, ActionComponentDTO> milestones = 3;
+}
+
+message FriendReferralBonusReceivedDTO {
+  PlayerInfoDTO other_player = 1;
+  FriendReferralBonusFor bonus_for = 2;
+}
+
+message FriendReferralMilestoneProgressDTO {
+  int32 successful_invitations = 1;
+  int32 last_claimed_milestone = 2;
+}
+
+message ClaimFriendReferralMilestoneRequest {
+  google.protobuf.Timestamp action_at = 1;
+}

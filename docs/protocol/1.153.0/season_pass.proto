@@ -1,0 +1,90 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "SeasonPassProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum SeasonPassClaimType {
+  SeasonPassClaimType_ALL = 0;
+  SeasonPassClaimType_REGULAR = 1;
+  SeasonPassClaimType_PREMIUM = 2;
+}
+
+message SeasonPassEventDTO {
+  reserved 5;
+  int64 id = 7;
+  SeasonPassDefinitionDTO definition = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  SeasonPassPlayerStateDTO state = 4;
+  bool is_new = 6;
+  int32 event_day = 8;
+  google.protobuf.Timestamp next_season_start = 9;
+}
+
+message SeasonPassScheduledEventDTO {
+  reserved 3;
+  string definition_id = 1;
+  string event = 2;
+  google.protobuf.Timestamp season_start = 4;
+}
+
+message SeasonPassEventEndedDTO {
+  reserved 3;
+  int64 id = 7;
+  string definition_id = 1;
+  string event = 2;
+  int32 reached_checkpoint = 4;
+  repeated google.protobuf.Any received_rewards = 5;
+  bool premium_lane = 6;
+}
+
+message SeasonPassDefinitionDTO {
+  string id = 1;
+  string event = 2;
+  string resource_definition_id = 3;
+  repeated SeasonPassCheckpointDefinitionDTO checkpoints = 4;
+  string shop_offer_definition_id = 5;
+  repeated string pool_selector_ids = 6;
+  bool is_endless = 7;
+  int64 cost_increase = 8;
+}
+
+message SeasonPassCheckpointDefinitionDTO {
+  string id = 1;
+  int32 order = 2;
+  repeated google.protobuf.Any regular_rewards = 3;
+  repeated google.protobuf.Any premium_rewards = 4;
+  bool highlighted = 5;
+  int64 required_progress = 6;
+}
+
+message SeasonPassPlayerStateDTO {
+  string definition_id = 1;
+  string age = 2;
+  bool premium_lane = 3;
+  int32 regular_checkpoint = 4;
+  int32 premium_checkpoint = 5;
+  int64 progress = 6;
+}
+
+message ClaimProgressRequest {
+  string season_pass_definition_id = 1;
+  SeasonPassClaimType type = 2;
+  google.protobuf.Timestamp claim_at = 3;
+}
+
+message SeasonPassProgressRequirementCheckDTO {
+  string event = 1;
+}
+
+message BuyProgressRequest {
+  google.protobuf.Timestamp invest_at = 1;
+  int64 invested_premium = 2;
+  string season_pass_definition_id = 3;
+}

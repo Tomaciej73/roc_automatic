@@ -1,0 +1,14 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "boost.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "AuraProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message AuraComponentDTO {
+  string id = 1;
+  float radius = 2;
+  BoostUnitStatComponentDTO boost = 3;
+}

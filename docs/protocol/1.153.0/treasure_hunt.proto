@@ -1,0 +1,197 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "player.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "battle.proto";
+import "uuid.proto";
+import "negotiation_game.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TreasureHuntProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum TreasureHuntPhase {
+  TreasureHuntPhase_REST = 0;
+  TreasureHuntPhase_HUNT = 1;
+}
+
+enum TreasureHuntEncounterType {
+  TreasureHuntEncounterType_NONE = 0;
+  TreasureHuntEncounterType_NEGOTIATION = 1;
+  TreasureHuntEncounterType_BATTLE = 2;
+}
+
+message TreasureHuntDTO {
+  TreasureHuntPhase current_phase = 1;
+  string age = 2;
+  int32 position = 3;
+  int64 seed = 4;
+  google.protobuf.Timestamp next_hunt_phase_at = 5;
+  google.protobuf.Timestamp next_rest_phase_at = 6;
+  bool is_new_participation = 7;
+  int32 bought_attempts = 9;
+  int32 difficulty = 10;
+  int32 encounters_solved_by_alliance = 11;
+  int32 last_collected_checkpoint_chest = 12;
+  int32 current_group_ranking_rank = 13;
+  int32 last_group_ranking_rank = 14;
+  bool has_collected_group_ranking_chest = 15;
+  int64 group_ranking_seed = 16;
+  int32 solved_encounters = 17;
+}
+
+message TreasureHuntGroupRankingDTO {
+  int64 alliance_id = 1;
+  int32 rank = 2;
+  int32 solved_encounters = 3;
+  int32 total_solved_encounters = 8;
+  int32 max_solvable_encounters = 9;
+  int32 memberCount = 4;
+  string name = 5;
+  int32 icon_id = 6;
+  int32 crest_id = 7;
+}
+
+message TreasureHuntGroupRankingsDTO {
+  repeated TreasureHuntGroupRankingDTO ranks = 1;
+}
+
+message TreasureHuntMapEntityDefinitionDTO {
+  string id = 1;
+  int32 position = 2;
+  int32 section = 3;
+  int32 difficulty = 5;
+  google.protobuf.Any type = 4;
+}
+
+message TreasureHuntEncounterDTO {
+  repeated google.protobuf.Any components = 1;
+}
+
+message TreasureHuntBattleComponentDTO {
+  string id = 1;
+  string battlefield_definition_id = 2;
+  string battlefield_waves_definition_id = 3;
+}
+
+message TreasureHuntChestDTO {
+  MysteryChestRewardDTO reward = 1;
+  google.protobuf.Any chestReward = 2;
+}
+
+message TreasureHuntPlayerRankDTO {
+  int32 player_id = 1;
+  string name = 2;
+  int32 portrait_id = 3;
+  string age = 4;
+  int32 rank = 5;
+  int32 solved_encounters = 6;
+  int32 portrait_frame_id = 7;
+}
+
+message TreasureHuntRankingDTO {
+  repeated TreasureHuntPlayerRankDTO ranks = 1;
+}
+
+message SyncTreasureHuntRequest {
+  google.protobuf.Timestamp sync_at = 1;
+}
+
+message TreasureHuntBattleDTO {
+  UUID battle_id = 1;
+  string battlefield_definition_id = 2;
+  string battlefield_wave_definition_id = 4;
+  BattleDataDTO data = 3;
+}
+
+message TreasureHuntLocationDTO {
+  string encounterId = 1;
+}
+
+message BuyAttemptsWithPremiumRequest {
+  google.protobuf.Timestamp buy_at = 1;
+  int32 amount = 2;
+}
+
+message BuyAttemptsWithResourceRequest {
+  google.protobuf.Timestamp buy_at = 1;
+}
+
+message OpenTreasureHuntChestRequest {
+  google.protobuf.Timestamp open_at = 1;
+  string map_entity_definition_id = 2;
+  repeated string frontend_rewards = 3;
+}
+
+message OpenTreasureHuntCheckpointChestRequest {
+  google.protobuf.Timestamp open_at = 1;
+  int32 checkpoint = 2;
+  repeated string frontend_rewards = 3;
+}
+
+message OpenTreasureHuntGroupRankingChestRequest {
+  google.protobuf.Timestamp open_at = 1;
+  string group_ranking_definition_id = 2;
+  int64 group_ranking_seed = 3;
+  repeated string frontend_rewards = 4;
+}
+
+message IncreaseTreasureHuntDifficultyRequest {
+  google.protobuf.Timestamp requested_at = 1;
+}
+
+message TreasureHuntDonationDTO {
+  int64 player_id = 1;
+  string name = 2;
+  int32 portrait_id = 3;
+  string age = 4;
+  int32 donated_amount = 5;
+  int32 rank = 6;
+  int32 portrait_frame_id = 7;
+}
+
+message TreasureHuntDonationsDTO {
+  int64 alliance_id = 1;
+  repeated TreasureHuntDonationDTO donations = 2;
+}
+
+message DonateTreasureHuntAttemptsRequest {
+  google.protobuf.Timestamp donated_at = 1;
+  int32 donated_amount = 2;
+}
+
+message TreasureHuntCheckpointDefinitionDTO {
+  string id = 1;
+  int32 checkpoint = 2;
+  int32 required_encounters = 3;
+  repeated google.protobuf.Any rewards = 4;
+}
+
+message TreasureHuntGroupRankingDefinitionDTO {
+  string id = 1;
+  int32 rank = 2;
+  repeated google.protobuf.Any rewards = 3;
+}
+
+message FillDuringTreasureHuntRestPhaseTraitDTO {
+}
+
+message CompleteTreasureHuntEncounterTaskDTO {
+  string id = 1;
+  int64 amount = 2;
+  TreasureHuntEncounterType type = 3;
+  string fallback_task_id = 4;
+}
+
+message TreasureHuntParticipationRequirementDTO {
+}
+
+message TreasureHuntStartedChatNotificationDTO {
+}
+
+message ToggleAthOptOutRequest {
+  bool opt_out = 1;
+}

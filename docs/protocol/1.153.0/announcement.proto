@@ -1,0 +1,58 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "AnnouncementProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum AnnouncementType {
+  AnnouncementType_EVENT = 0;
+  AnnouncementType_INFO = 1;
+}
+
+message AnnouncementDTO {
+  int64 id = 1;
+  string header = 3 [deprecated = true];
+  string body = 4 [deprecated = true];
+  string asset_id = 5;
+  string button_text = 6 [deprecated = true];
+  string button_link = 7 [deprecated = true];
+  google.protobuf.Timestamp announced_at = 8;
+  AnnouncementType type = 9;
+  string locale = 10 [deprecated = true];
+  repeated string platforms = 11;
+  google.protobuf.Timestamp valid_from = 16;
+  google.protobuf.Timestamp valid_until = 17;
+  string gift_definition_id = 18;
+  bool priority = 19;
+  bool show_badge_notification = 20;
+  string banner_asset_id = 21;
+  string image_asset_id = 22;
+  bool image_above_text = 23;
+  repeated TargetFilterValueDTO filters = 24;
+  map<string, AnnouncementLocaleDTO> locales = 25;
+}
+
+message AnnouncementGiftCollectedDTO {
+  repeated int32 announcement_ids_collected = 1;
+}
+
+message AnnouncementLocaleDTO {
+  string header = 1;
+  string description = 2;
+  string body = 3;
+  string button_text = 4;
+  string button_link = 5;
+  string locale = 6;
+}
+
+message TargetFilterValueDTO {
+  string type = 1;
+  string value = 2;
+}
+
+message AnnouncementDeletionDTO {
+  int64 id = 1;
+}

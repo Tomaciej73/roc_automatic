@@ -1,0 +1,21 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "RequirementProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message OrRequirementDTO {
+  repeated google.protobuf.Any requirements = 1;
+}
+
+message FeatureFlagRequirementDTO {
+  repeated string featureFlags = 1;
+  repeated string inverseFeatureFlags = 2;
+}
+
+message AchievementRequirementDTO {
+  string achievement_id = 1;
+}

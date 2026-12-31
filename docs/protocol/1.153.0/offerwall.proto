@@ -1,0 +1,34 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "reward.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "OfferwallProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message OfferwallRewardDefinitionDTO {
+  string definition_id = 1;
+  ResourceRewardDTO resource_reward = 2;
+}
+
+message OfferwallSaleDTO {
+  google.protobuf.Timestamp start = 1;
+  google.protobuf.Timestamp end = 2;
+  float factor = 3;
+}
+
+message OfferWallSegmentDefinitionDTO {
+  string definition_id = 1;
+  string offerwall_segment_id = 2;
+  string playerdb_selection = 3;
+}
+
+message OfferWallSegmentDefinitionDTOS {
+  repeated OfferWallSegmentDefinitionDTO definitions = 1;
+}
+
+message OfferwallPlayerSegmentDTO {
+  string segment = 1;
+}

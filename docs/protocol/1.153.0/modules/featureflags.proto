@@ -1,0 +1,10 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "FeatureFlagsProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message FeatureFlagsResponse {
+  map<string, bool> features = 1;
+}

@@ -1,0 +1,336 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "production.proto";
+import "construction.proto";
+import "upgrade.proto";
+import "resource.proto";
+import "init.proto";
+import "uuid.proto";
+import "worker.proto";
+import "expansion_type.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "BuildingProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum TradingCulturePartResources {
+  TradingCulturePartResources_SOFT_CURRENCIES = 0;
+  TradingCulturePartResources_EXOTIC_GOODS = 1;
+}
+
+enum BuildingDisplayMode {
+  BuildingDisplayMode_BUILDING = 0;
+  BuildingDisplayMode_CUSTOMIZATION = 1;
+  BuildingDisplayMode_SKIN = 2;
+}
+
+enum CollectType {
+  CollectionType_ALL = 0;
+  CollectionType_BUILDING = 1;
+  CollectionType_CUSTOMIZATION = 2;
+}
+
+enum BuildingRotationType {
+  BuildingRotationType_ROTATION_0 = 0;
+  BuildingRotationType_ROTATION_90 = 1;
+}
+
+enum BuildingStoredDataType {
+  BuildingStoredDataType_LEVEL = 0;
+  BuildingStoredDataType_PREMIUM_PRODUCTION_SLOT = 1;
+  BuildingStoredDataType_PINNED_AGE = 2;
+}
+
+message BuildingDefinitionDTO {
+  reserved 6, 13;
+  string id = 1;
+  string type = 2;
+  string group = 10;
+  int32 width = 3;
+  int32 height = 4;
+  repeated google.protobuf.Any components = 5;
+  repeated string cities = 7;
+  int32 free_production_slots = 8;
+  string age = 9;
+  repeated HappinessEffectDTO happiness_effects = 11;
+  int32 level = 12;
+  ExpansionSubType expansion_sub_type = 14;
+  int32 level_per_age = 15;
+}
+
+message TradingCulturePartCapacityDTO {
+  TradingCulturePartResources part_resources = 1;
+  int32 capacity = 2;
+}
+
+message IncreaseResourceCapacityComponentDTO {
+  repeated string resource_ids = 1;
+  int32 capacity = 2;
+  repeated TradingCulturePartCapacityDTO trading_culture_part_capacities = 3;
+}
+
+message SellComponentDTO {
+  string id = 1;
+  ActionComponentDTO start = 2;
+  bool forInventory = 3;
+  bool keepLevel = 4;
+}
+
+message MoveComponentDTO {
+  string id = 1;
+}
+
+message BuildingDTO {
+  reserved 14, 22;
+  BuildingIdDTO id = 1;
+  string definition_id = 2;
+  int64 city_id = 13;
+  int32 x = 4;
+  int32 y = 5;
+  repeated ProductionDTO productions = 6;
+  ConstructionDTO construction = 7;
+  BuildingRotationType rotation = 9;
+  UpgradeDTO upgrade = 10;
+  int32 slots = 11;
+  int32 bought_slots = 12;
+  string customization_definition_id = 15;
+  google.protobuf.Timestamp customization_applied_at = 16;
+  string age = 17;
+  int32 level = 18;
+  int32 produced_happiness = 19;
+  bool isRebuild = 20;
+  repeated HappinessChangeDTO happiness_changes = 21;
+  string selected_skin_id = 23;
+  BuildingDisplayMode display_mode = 24;
+}
+
+message HappinessChangeDTO {
+  google.protobuf.Timestamp at = 1;
+  int32 change = 2;
+}
+
+message BuildingIdDTO {
+  UUID id = 1;
+}
+
+message BuildingHappinessUpdateDTO {
+  reserved 2;
+  BuildingIdDTO building_id = 1;
+  repeated ProductionDTO productions = 3;
+  repeated HappinessChangeDTO happinessChanges = 4;
+}
+
+message GetBuildingRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp get_at = 2;
+}
+
+message SyncBuildingRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp synced_at = 2;
+}
+
+message GetAffectedBuildingRequest {
+  BuildingIdDTO building_id = 1;
+}
+
+message StartConstructionRequest {
+  int64 city_id = 1;
+  string definition_id = 2;
+  int32 x = 3;
+  int32 y = 4;
+  BuildingRotationType rotation = 5;
+  google.protobuf.Timestamp started_at = 6;
+  BuildingIdDTO building_id = 7;
+  repeated UUID reserved_worker_ids = 8;
+  bool fromInventory = 9;
+  int32 level = 10;
+}
+
+message StartConstructionResponse {
+  BuildingDTO building = 1;
+}
+
+message FinishConstructionRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp finished_at = 2;
+}
+
+message SkipConstructionRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp skipped_at = 2;
+}
+
+message QueueMultipleProductionsRequest {
+  google.protobuf.Timestamp started_at = 1;
+  repeated QueueProductionRequest queued_productions = 2;
+}
+
+message QueueProductionRequest {
+  BuildingIdDTO building_id = 1;
+  string definition_id = 2;
+  google.protobuf.Timestamp started_at = 3;
+  repeated UUID reserved_worker_ids = 4;
+}
+
+message CancelProductionRequest {
+  BuildingIdDTO building_id = 1;
+  int32 slot = 2;
+  google.protobuf.Timestamp canceled_at = 3;
+}
+
+message SkipProductionRequest {
+  BuildingIdDTO building_id = 1;
+  int32 slot = 2;
+  bool cancel_queued = 3;
+  google.protobuf.Timestamp skipped_at = 4;
+}
+
+message CollectProductionsRequest {
+  repeated BuildingIdDTO buildings = 1;
+  google.protobuf.Timestamp collected_at = 2;
+  CollectType type = 3;
+}
+
+message CollectWorkerProductionRequest {
+  BuildingIdDTO building_id = 1;
+  int32 slot = 2;
+  google.protobuf.Timestamp collected_at = 3;
+}
+
+message MultiMoveBuildingRequest {
+  repeated MoveBuildingRequest move_requests = 1;
+  google.protobuf.Timestamp moved_at = 2;
+}
+
+message MoveBuildingRequest {
+  BuildingIdDTO building_id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  BuildingRotationType rotation = 6;
+  google.protobuf.Timestamp moved_at = 7;
+}
+
+message SellBuildingRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp sold_at = 2;
+  repeated UUID lose_worker_ids = 3;
+}
+
+message StartUpgradeRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+  repeated UUID reserved_worker_ids = 3;
+}
+
+message FinishUpgradeRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+}
+
+message SkipUpgradeRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp started_at = 2;
+}
+
+message UnlockNextProductionSlotRequest {
+  BuildingIdDTO building_id = 1;
+  google.protobuf.Timestamp unlocked_at = 2;
+}
+
+message UnlockableProductionSlotDTO {
+  repeated ResourceDTO resource_changes = 1;
+  int32 order = 2;
+}
+
+message CreatePartialPaymentRequest {
+  reserved 6;
+  string definition_id = 1;
+  int64 owner_id = 2;
+  bool is_upgrade = 3;
+  repeated ResourceDTO invested_resources = 4;
+  google.protobuf.Timestamp invested_at = 5;
+  map<string, int64> invested_premium = 7;
+  PartialPaymentType partial_payment_type = 8;
+}
+
+message BuildingPartialPaymentsDTO {
+  string definition_id = 1;
+  repeated ResourceDTO invested_resources = 2;
+}
+
+message AllPartialPaymentsDTO {
+  repeated BuildingPartialPaymentsDTO all_partial_payments = 1;
+}
+
+message CancellationPeriodRequirementDTO {
+  int32 cancellation_period = 1;
+}
+
+message HappinessEffectDTO {
+  int32 happiness = 1;
+  double effect = 2;
+  string lua_happiness_definition_id = 3;
+}
+
+message CultureComponentDTO {
+  string id = 1;
+  int32 range = 2;
+  int32 points = 3;
+  string dynamic_points_definition_id = 4;
+  string dynamic_range_definition_id = 5;
+  string lua_points_definition_id = 6;
+  string lua_range_definition_id = 7;
+}
+
+message PinnedAgeComponentDTO {
+  string id = 1;
+}
+
+message GrantWorkerComponentDTO {
+  string id = 1;
+  int32 amount = 2;
+  WorkerType type = 3;
+  string dynamic_amount_definition_id = 4;
+  string lua_amount_definition_id = 5;
+}
+
+message GrantCommanderSlotComponentDTO {
+  string id = 1;
+}
+
+message BuildingProductionLocationDTO {
+  BuildingIdDTO building_id = 1;
+}
+
+message BuildingStoredDataDTO {
+  string building_definition_id = 1;
+  string building_group = 2;
+  BuildingStoredDataType type = 3;
+  google.protobuf.Any data = 4;
+  int32 order = 5;
+}
+
+message BuildingStoredDataLevelDTO {
+  int32 level = 1;
+}
+
+message BuildingStoredDataAgeDTO {
+  string age_id = 1;
+}
+
+message BuildingStoredDataProductionSlotDTO {
+  int32 slots = 1;
+}
+
+message BuildingMaxLevelOverrideDTO {
+  string building_group = 1;
+  int32 max_level = 2;
+}
+
+message BuildingMaxLevelOverridesDTO {
+  repeated BuildingMaxLevelOverrideDTO overrides = 1;
+}

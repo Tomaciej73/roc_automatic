@@ -1,0 +1,26 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+import "player.proto";
+import "rank.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "PlayerProfileProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message GetPlayerProfileRequest {
+  int32 player_id = 1;
+}
+
+message PlayerProfileDTO {
+  PlayerDetailsDTO player = 1;
+  double total_rank = 2;
+  repeated PlayerProfileRankDTO ranks = 3;
+}
+
+message PlayerProfileRankDTO {
+  RankingType ranking = 1;
+  double score = 2;
+  int64 rank = 3;
+}

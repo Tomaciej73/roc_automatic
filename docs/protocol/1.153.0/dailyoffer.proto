@@ -1,0 +1,13 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "DailyOfferProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message NewDailyOfferPush {
+  string daily_offer_id = 1;
+  google.protobuf.Timestamp new_at = 2;
+}

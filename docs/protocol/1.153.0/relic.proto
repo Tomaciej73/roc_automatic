@@ -1,0 +1,33 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "building.proto";
+import "init.proto";
+import "rarity.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "RelicProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message RelicDefinitionDTO {
+  string id = 1;
+  int32 power = 2;
+  Rarity rarity = 3;
+}
+
+message RelicCollectionDefinitionDTO {
+  string id = 1;
+  repeated string relic_definition_ids = 2;
+}
+
+message RelicRewardDTO {
+  string definition = 1;
+  int32 amount = 2;
+  string id = 3;
+  BaseRewardDTO base_data = 4;
+}
+
+message RelicNotUnlockedRequirementDTO {
+  string relic_id = 1;
+}

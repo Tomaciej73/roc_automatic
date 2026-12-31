@@ -1,0 +1,95 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "resource.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ShopProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message GetShopRequest {
+  google.protobuf.Timestamp get_at = 1;
+}
+
+message ShopContentChangedDTO {
+}
+
+message ShopDTO {
+  repeated ShopPageDTO pages = 1;
+  repeated string product_ids = 2 [deprecated = true];
+  OneTimeBonusDTO one_time_bonus = 3;
+  repeated string browser_product_ids = 4;
+  repeated string mobile_product_ids = 5;
+  map<string, string> browser_product_id_to_mobile_product_id = 6;
+}
+
+message ShopPageDTO {
+  string id = 1;
+  repeated ShopOfferDTO offers = 2;
+}
+
+message ShopOfferDTO {
+  string offer_id = 1;
+  string type = 2;
+  string product_id = 3;
+  string payload = 4;
+  string feature_main_type = 5;
+  string feature_sub_type = 6;
+  repeated google.protobuf.Any rewards = 7;
+  string signature = 8;
+  google.protobuf.Timestamp expires_at = 9;
+  int32 purchases_left = 10;
+  bool popular = 11;
+  bool best_deal = 12;
+  int32 original_premium_amount = 13;
+  int32 bonus = 14;
+  string icon = 15;
+  int32 purchases_limit = 16;
+  string purchases_limit_group = 17;
+  repeated google.protobuf.Any requirements = 18;
+  string group_id = 19;
+  bool always_active = 20;
+  ShopOfferActiveBonusDTO active_bonus = 21;
+  string focusRewardId = 22;
+  string focusBackground = 23;
+  bool includeFocusRewardInList = 24;
+  bool isBrowserOffer = 25;
+  int32 revenue_used_percentage = 26;
+}
+
+message ShopOfferGroupDefinitionDTO {
+  string id = 1;
+  string questGiver = 2;
+  string background = 3;
+}
+
+message ShopPurchasedDTO {
+  string transaction_id = 1;
+  string product = 2;
+  string payload = 3;
+  string offer_id = 4;
+  repeated google.protobuf.Any receivedRewards = 5;
+  int64 premium_amount = 6;
+}
+
+message OneTimeBonusDTO {
+  int32 percent = 1;
+  google.protobuf.Timestamp expires_at = 2;
+}
+
+message ShopOfferActiveBonusDTO {
+  int32 bonus_percent = 1;
+  int32 bonus_amount = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  string expires_at_formatted = 4;
+}
+
+message BrowserShopUrlResponse {
+  string url = 1;
+}
+
+message ShopPurchaseDisplayedRequest {
+  string transaction_id = 1;
+}

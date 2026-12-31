@@ -1,0 +1,184 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "uuid.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+import "gamedesign-enums.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "BoostProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum RegenerationTraitBoostModifier {
+  RegenerationTraitBoostModifier_MAX_CAP = 0;
+  RegenerationTraitBoostModifier_DURATION = 1;
+  RegenerationTraitBoostModifier_MAX_CAP_PERCENTAGE = 2;
+}
+
+enum PlayerEncounterRole {
+  PlayerEncounterRole_ATTACKER = 0;
+  PlayerEncounterRole_DEFENDER = 1;
+  PlayerEncounterRole_ALL = 2;
+}
+
+message BoostsDTO {
+  google.protobuf.Timestamp synced_at = 1;
+  repeated BoostDTO boosts = 2;
+}
+
+message BoostDTO {
+  reserved 2;
+  int32 player_id = 1;
+  string boost_definition_id = 3;
+  float modifier = 4;
+  google.protobuf.Any source_data = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp ended_at = 7;
+}
+
+message BoostDefinitionDTO {
+  string id = 1;
+  google.protobuf.Any boost_type = 2;
+  google.protobuf.Any modifier = 3;
+}
+
+message BoostDefinitionModifierDTO {
+  float modifier = 1;
+}
+
+message BoostProductionTimeComponentDTO {
+  string id = 1;
+  string building_definition_id = 3;
+  string building_type = 4;
+  string building_group = 5;
+  string wonder_definition_id = 6;
+}
+
+message BoostResourceComponentDTO {
+  string id = 1;
+  double modifier = 2;
+  string building_definition_id = 3;
+  string building_type = 4;
+  string building_group = 5;
+  string resource_definition_id = 6;
+  string resource_type = 7;
+  repeated string cities = 8;
+  string dynamic_modified_float_definition_id = 9;
+  string lua_modifier_definition_id = 10;
+}
+
+message BoostUnitStatComponentDTO {
+  string id = 1;
+  string unit_type = 2;
+  string stat_definition_id = 3;
+  float modifier = 4;
+  string dynamic_unit_stat_change_definition_id = 5;
+  string unit_definition_id = 6;
+}
+
+message BoostChargeSkillComponentDTO {
+  string id = 1;
+  string unit_type = 2;
+  float modifier = 4;
+  string dynamic_unit_stat_change_definition_id = 5;
+}
+
+message BoostAmplifierComponentDTO {
+  string id = 1;
+  string lua_modifier_definition_id = 2;
+}
+
+message BuildingBoostComponentDTO {
+  string id = 1;
+  string boost_definition_id = 2;
+}
+
+message BuildingBoostSourceDataDTO {
+  UUID building_id = 1;
+  string component_id = 2;
+}
+
+message WonderBoostSourceDataDTO {
+  string wonder_definition_id = 1;
+  string component_id = 2;
+}
+
+message TradingCultureHubEnhancementBoostSourceDataDTO {
+  UUID trading_culture_hub_id = 1;
+  int32 slot = 2;
+}
+
+message DailyEconomyBoostComponentDTO {
+  string id = 1;
+  int32 level = 2;
+  double modifier = 3;
+  string dynamic_float_definition_id = 7;
+  google.protobuf.Duration duration = 4;
+  repeated string buildingTypes = 5;
+  repeated string cities = 6;
+}
+
+message AcceptTradeOfferBoostDTO {
+  string id = 1;
+  string resource_type = 2;
+  string resource_definition_id = 3;
+}
+
+message WonderContributionBoostDTO {
+  string id = 1;
+  string resource_type = 2;
+  string resource_definition_id = 3;
+}
+
+message TradeSlotCooldownBoostDTO {
+  string id = 1;
+}
+
+message RegenerationTraitBoostDTO {
+  string id = 1;
+  RegenerationTraitBoostModifier modifier = 2;
+  string resource_definition_id = 3;
+}
+
+message TradePostReplenishBoostDTO {
+  string id = 1;
+  RegenerationTraitBoostModifier modifier = 2;
+  TradingHubType hub_type = 3;
+}
+
+message PlayerEncounterGridSizeBoostDTO {
+  string id = 1;
+  PlayerEncounterRole role = 2;
+  int32 x = 3;
+  int32 y = 4;
+  int32 width = 5;
+  int32 height = 6;
+}
+
+message BazaarOfferBoostDTO {
+  string id = 1;
+}
+
+message TradePostTradeCostBoostDTO {
+  string id = 1;
+  string resourceDefinitionId = 2;
+}
+
+message TradePostTravelTimeBoostDTO {
+  string id = 1;
+}
+
+message TradePostWorkerBoostDTO {
+  string id = 1;
+}
+
+message TradePostVesselBoostDTO {
+  string id = 1;
+}
+
+message TradePostTradeAmountBoostDTO {
+  string id = 1;
+  string resourceDefinitionId = 2;
+}

@@ -1,0 +1,18 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "CrmProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message CrmPlaceholderDefinitionDTO {
+  string id = 1;
+  string external_product_id = 2;
+}
+
+message CrmTargetCreatedDTO {
+  string target_id = 1;
+  repeated string display_points = 2;
+  repeated string valid_platforms = 3;
+  repeated string valid_devices = 4;
+}

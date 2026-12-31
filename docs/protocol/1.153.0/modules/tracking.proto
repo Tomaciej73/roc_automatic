@@ -1,0 +1,34 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/struct.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TrackingProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum TrackingEventScope {
+  TrackingEventScope_USER = 0;
+  TrackingEventScope_SYSTEM = 1;
+}
+
+enum TrackingSnippetType {
+  TrackingSnippetType_REGISTER = 0;
+  TrackingSnippetType_INGAME = 1;
+}
+
+message TrackingEventDTO {
+  string event_type = 1;
+  string event_name = 2;
+  TrackingEventScope event_scope = 3;
+  google.protobuf.Struct payload = 4;
+  string schema_version = 5;
+}
+
+message TrackingSnippetRequest {
+  TrackingSnippetType type = 1;
+}
+
+message TrackingSnippetResponse {
+  string snippet = 1;
+}

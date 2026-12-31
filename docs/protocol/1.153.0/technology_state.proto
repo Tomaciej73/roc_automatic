@@ -1,0 +1,12 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TechnologyStateProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum TechnologyState {
+  TechnologyState_LOCKED = 0;
+  TechnologyState_UNLOCKING = 1;
+  TechnologyState_UNLOCKED = 2;
+}

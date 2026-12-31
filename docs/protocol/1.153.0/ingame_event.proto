@@ -1,0 +1,156 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+import "resource.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "InGameEventProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message GetEventRequest {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp get_at = 2;
+}
+
+message EventUpdatedDTO {
+  string event_definition_id = 1;
+}
+
+message ActiveEventsDTO {
+  repeated string active_events = 1;
+}
+
+message OpenChestEventChestRequest {
+  string event_definition_id = 1;
+  string group = 2;
+  google.protobuf.Timestamp open_at = 3;
+  int32 amount = 4;
+}
+
+message ChestEventDTO {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  repeated ChestEventChestDTO chests = 4;
+  google.protobuf.Any daily_special = 5;
+  EventDailyLoginDTO daily_login = 8;
+  int32 event_day = 7;
+  EventRankingDefinitionDTO EventRankingDefinition = 12;
+  bool has_seen_tutorial = 13;
+}
+
+message ChestEventChestDTO {
+  string group = 1;
+  repeated ResourceDTO resource_changes = 2;
+  MysteryChestRewardDTO chest = 3;
+  int64 seed = 4;
+}
+
+message EventShopDefinitionDTO {
+  string event_definition_id = 1;
+  repeated EventShopOfferDefinitionDTO offers = 2;
+  string premium_tracking_main_type = 3;
+}
+
+message EventShopOfferDefinitionDTO {
+  string id = 1;
+  repeated ResourceDTO costs = 2;
+  repeated google.protobuf.Any rewards = 3;
+}
+
+message BuyEventShopOfferRequest {
+  google.protobuf.Timestamp buy_at = 1;
+  string event_definition_id = 2;
+  string offer_id = 3;
+}
+
+message MarkEventTutorialAsSeenRequest {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp set_at = 2;
+}
+
+message EventDailyLoginDTO {
+  google.protobuf.Timestamp daily_end_at = 1;
+  bool daily_claimed = 2;
+  google.protobuf.Any reward = 3;
+}
+
+message ClaimDailyLoginRequest {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp claim_at = 2;
+}
+
+message QuestlineEventDTO {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  int32 event_day = 4;
+}
+
+message EventRankingBracketComponentDTO {
+  string id = 1;
+  float threshold = 2;
+  repeated google.protobuf.Any rewards = 3;
+}
+
+message EventRankingDefinitionDTO {
+  string id = 1;
+  string event = 2;
+  ResourceDefinitionDTO progress_resource = 3;
+  repeated EventRankingBracketComponentDTO brackets = 4;
+}
+
+message EventRankingThresholdsDTO {
+  string id = 1;
+  repeated int64 thresholds = 2;
+}
+
+message PlayerEventRankingDTO {
+  int32 player_id = 1;
+  string definition_id = 2;
+  int64 progress = 3;
+}
+
+message GetPlayerEventRankingRequest {
+  string event_definition_id = 1;
+}
+
+message PlayerEventRankingUpdatedDTO {
+  PlayerEventRankingDTO player_event_ranking = 1;
+  EventRankingThresholdsDTO thresholds = 2;
+}
+
+message EventStartedDTO {
+  int32 player_id = 1;
+  string event_definition_id = 2;
+}
+
+message EventEndedDTO {
+  reserved 2;
+  string definition_id = 1;
+  int64 reached_progress = 3;
+  float reached_threshold = 4;
+  repeated google.protobuf.Any received_rewards = 5;
+  int32 player_id = 6;
+  string grand_prize_progress_resource_id = 7;
+  int32 bracket_rank = 8;
+  bool is_startup = 9;
+  bool has_ranking = 10;
+}
+
+message PastEventsDTO {
+  repeated PastEventDTO past_events = 1;
+}
+
+message PastEventDTO {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp start_at = 2;
+}
+
+message EventHasRunRequirementDTO {
+  string eventId = 1;
+  int32 year = 2;
+}

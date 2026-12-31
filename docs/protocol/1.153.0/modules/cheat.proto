@@ -1,0 +1,33 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "CheatProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum CheatResourceKey {
+  CheatResourceKey_ALL = 0;
+  CheatResourceKey_BUILDING_PIECES = 1;
+  CheatResourceKey_EVOLUTION_TOKENS = 2;
+  CheatResourceKey_BLUEPRINTS = 3;
+}
+
+message CheatResponse {
+  repeated CheatDTO cheats = 1;
+}
+
+message CheatDTO {
+  string type = 1;
+  string description = 2;
+  repeated CheatParamDTO parameters = 3;
+}
+
+message CheatParamDTO {
+  string key = 1;
+  string value = 2;
+  repeated string valid_values = 3;
+}
+
+message StartupCheatRequest {
+  string preset = 1;
+}

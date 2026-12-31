@@ -1,0 +1,179 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "construction.proto";
+import "building.proto";
+import "expansion_unlocking_type.proto";
+import "expansion_type.proto";
+import "resource.proto";
+import "uuid.proto";
+import "worker.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "init.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "CityProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message CityDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any components = 2;
+  CityInitDefinitionDTO city_init_definition = 3;
+  repeated string build_menu_types = 4;
+  repeated ResourceDefinitionDTO soft_currency_resource_definitions = 5;
+  int32 order = 6;
+}
+
+message CityInitDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any components = 2;
+}
+
+message CityListDTO {
+  repeated CityDTO cities = 1;
+}
+
+message CityDTO {
+  int64 id = 1;
+  string definition_id = 2;
+  string name = 3;
+  repeated BuildingDTO buildings = 4;
+  repeated WorkerDTO workers = 5;
+  repeated GridAreaDTO grid = 6;
+  BuildingLimitsDTO building_limits = 7;
+  ExpansionInfoDTO expansion_info = 8;
+}
+
+message UnlockedCityDTO {
+  int64 id = 1;
+  string definition_id = 2;
+  BuildingLimitsDTO building_limits = 3;
+  map<string, int32> placed_building_amounts = 4;
+  repeated WorkerDTO workers = 5;
+}
+
+message GridAreaDTO {
+  int64 city_id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int32 width = 6;
+  int32 height = 7;
+  ExpansionUnlockingType unlocking_type = 4;
+  ConstructionDTO construction = 5;
+  UUID id = 8;
+  bool construction_completed = 9;
+  string expansion_definition_id = 10;
+  repeated ResourceDTO paid_resources = 11;
+}
+
+message InitialResourceComponentDTO {
+  repeated ResourceDTO resources = 1;
+}
+
+message InitialGridComponentDTO {
+  int32 expansion_size = 1;
+  repeated ExpansionDefinitionDTO initial_grid_areas = 2;
+}
+
+message GetCityRequest {
+  int64 city_id = 1;
+  google.protobuf.Timestamp get_at = 2;
+  string city_definition_id = 3;
+}
+
+message UnlockAreaRequest {
+  int64 city_id = 1;
+  string expansion_definition_id = 2;
+  ExpansionUnlockingType unlocking_type = 3;
+  google.protobuf.Timestamp unlocked_at = 4;
+  UUID grid_area_id = 5;
+  repeated UUID reserved_worker_ids = 6;
+}
+
+message FinishUnlockAreaRequest {
+  int64 city_id = 1;
+  UUID grid_area_id = 2;
+  google.protobuf.Timestamp finished_at = 3;
+}
+
+message SyncUnlockAreaRequest {
+  int64 city_id = 1;
+  UUID grid_area_id = 2;
+  google.protobuf.Timestamp synced_at = 3;
+}
+
+message SkipUnlockAreaRequest {
+  int64 city_id = 1;
+  UUID grid_area_id = 2;
+  google.protobuf.Timestamp skipped_at = 3;
+}
+
+message PartialPayAreaRequest {
+  int64 city_id = 1;
+  string expansion_definition_id = 2;
+  ExpansionUnlockingType unlocking_type = 3;
+  google.protobuf.Timestamp invested_at = 4;
+  UUID grid_area_id = 5;
+  repeated UUID reserved_worker_ids = 6;
+  repeated ResourceDTO invest_resources = 7;
+  map<string, int64> invested_premium = 9;
+  PartialPaymentType partial_payment_type = 10;
+}
+
+message StartCityRequest {
+  string definition_id = 1;
+}
+
+message BuildingLimitsDTO {
+  repeated LimitByTypeDTO limits_by_type = 1;
+  repeated LimitByGroupDTO limits_by_group = 2;
+}
+
+message LimitByTypeDTO {
+  string type = 1;
+  int32 amount = 2;
+}
+
+message LimitByGroupDTO {
+  string group = 1;
+  string resource = 2;
+  int32 amount = 3;
+}
+
+message ExpansionDefinitionDTO {
+  string id = 1;
+  string city = 2;
+  int32 x = 3;
+  int32 y = 4;
+  ExpansionType expansion_type = 5;
+  ExpansionSubType expansion_sub_type = 6;
+  repeated google.protobuf.Any components = 7;
+  ActionComponentDTO finish = 8;
+}
+
+message ExpansionInfoDTO {
+  int32 expansion_size = 1;
+  repeated ExpansionUnlockingInfoDTO unlocking_infos = 2;
+}
+
+message ExpansionUnlockingInfoDTO {
+  ExpansionUnlockingType unlocking_type = 1;
+  int32 available = 2;
+  int32 unlocked = 3;
+  ExpansionSubType expansion_sub_type = 4;
+}
+
+message CityCultureAreaComponentDTO {
+  string id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int32 width = 4;
+  int32 height = 5;
+  int32 range = 6;
+  int32 points = 7;
+}
+
+message LinkedExpansionComponentDTO {
+  string linkedExpansionDefinitionId = 1;
+}

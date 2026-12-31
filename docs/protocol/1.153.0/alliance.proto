@@ -1,0 +1,299 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "authorization.proto";
+import "resource.proto";
+import "player.proto";
+import "uuid.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "AllianceProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum AllianceAdmissionType {
+  AllianceAdmissionType_OPEN = 0;
+  AllianceAdmissionType_CLOSED = 1;
+  AllianceAdmissionType_REQUEST = 2;
+}
+
+enum AllianceApplicationType {
+  AllianceApplicationType_REQUEST = 0;
+  AllianceApplicationType_INVITE = 1;
+}
+
+enum AllianceApplicationState {
+  AllianceApplicationState_NONE = 0;
+  AllianceApplicationState_ACTIVE = 1;
+  AllianceApplicationState_ACCEPTED = 2;
+  AllianceApplicationState_REJECTED = 3;
+  AllianceApplicationState_CANCELED = 4;
+  AllianceApplicationState_DELETED = 5;
+}
+
+message AllianceConfigurationDefinitionDTO {
+  string definition_id = 1;
+  int32 max_members_count = 2;
+  repeated ResourceDTO cost = 6;
+  google.protobuf.Duration rejoin_timeout = 7;
+}
+
+message SearchAllianceRequest {
+  int32 page_size = 1;
+  int32 page_index = 2;
+  string search = 3;
+  string locale = 4;
+  bool can_join = 5;
+}
+
+message SearchAllianceResponse {
+  repeated AllianceWithLeaderDTO alliances = 1;
+}
+
+message AllianceDTO {
+  int64 alliance_id = 1;
+  int32 members_count = 2;
+  AllianceSettingsDTO settings = 4;
+  repeated AllianceApplicationDTO applications = 5;
+  int32 rank = 6;
+  int32 max_members = 7;
+  map<int32, google.protobuf.Timestamp> recent_members = 8;
+}
+
+message AllianceWithLeaderDTO {
+  AllianceDTO alliance = 1;
+  AllianceMemberDTO leader = 2;
+  bool has_applied = 3;
+}
+
+message AllianceSettingsDTO {
+  string name = 1;
+  string description = 2;
+  string locale = 4;
+  AllianceAdmissionType admission = 5;
+  int32 icon_id = 6;
+  int32 crest_id = 7;
+}
+
+message AllianceKickRequest {
+  int32 target_player_id = 1;
+}
+
+message AllianceChangeRoleRequest {
+  int32 target_player_id = 1;
+  string target_role_definition_id = 2;
+}
+
+message AllianceChangeSettingsRequest {
+  string description = 1;
+  AllianceAdmissionType admission = 2;
+  string locale = 3;
+  string name = 4;
+  int32 icon_id = 5;
+  int32 crest_id = 6;
+}
+
+message AllianceCreateRequest {
+  AllianceChangeSettingsRequest settings = 1;
+  google.protobuf.Timestamp created_at = 2;
+}
+
+message AllianceJoinRequest {
+  int64 alliance_id = 1;
+}
+
+message AllianceHopRequest {
+  int64 alliance_id = 1;
+}
+
+message AllianceMembersRequest {
+  int64 alliance_id = 1;
+}
+
+message AllianceMembersResponse {
+  int64 alliance_id = 1;
+  repeated AllianceMemberDTO members = 2;
+}
+
+message AllianceMemberDTO {
+  RoleDefinitionDTO role = 2;
+  int64 last_seen_online_in_seconds = 6;
+  PlayerInfoDTO player_profile = 7;
+  int64 points = 8;
+  repeated string trade_offer_resource_ids = 9;
+  google.protobuf.Timestamp joined_at = 10;
+}
+
+message AlliancePlayerDTO {
+  int32 player_id = 1;
+  string name = 2;
+}
+
+message AlliancePush {
+  UUID uuid = 1;
+  AllianceDTO alliance = 2;
+}
+
+message AlliancePlayerAddedPush {
+  int64 alliance_id = 1;
+  AllianceMemberDTO member = 2;
+}
+
+message AllianceMemberUpdatedPush {
+  AllianceMemberDTO member = 1;
+}
+
+message AlliancePlayerRemovedPush {
+  int64 alliance_id = 1;
+  int32 player_id = 2;
+}
+
+message AlliancePlayerNotInAlliancePush {
+}
+
+message AllianceAccountPush {
+  int64 alliance_id = 1;
+  int32 player_id = 2;
+  RoleDefinitionDTO role = 3;
+}
+
+message AllianceApplyApplicationRequest {
+  int64 alliance_id = 1;
+  string text = 2;
+}
+
+message AllianceAcceptApplicationRequest {
+  int32 target_player_id = 1;
+}
+
+message AllianceRejectApplicationRequest {
+  int32 target_player_id = 1;
+}
+
+message AllianceCancelApplicationRequest {
+  int64 alliance_id = 1;
+}
+
+message AllianceInviteRequest {
+  int64 alliance_id = 1;
+  int32 invited_player_id = 2;
+  string text = 3;
+}
+
+message AllianceAcceptInvitationRequest {
+  int64 alliance_id = 1;
+}
+
+message AllianceRejectInvitationRequest {
+  int32 invited_player_id = 1;
+  int64 alliance_id = 2;
+}
+
+message AllianceCancelInvitationRequest {
+  int32 invited_player_id = 1;
+  int64 alliance_id = 2;
+}
+
+message AllianceApplicationDTO {
+  PlayerInfoDTO applying_player = 1;
+  string text = 2;
+  int64 application_id = 3;
+}
+
+message AllianceApplicationPushDTO {
+  int64 alliance_id = 1;
+  PlayerInfoDTO applying_player = 2;
+  string text = 3;
+  AllianceApplicationState state = 4;
+  AllianceApplicationType type = 5;
+  AllianceWithLeaderDTO alliance_with_leader = 6;
+  PlayerInfoDTO inviting_player = 7;
+  google.protobuf.Timestamp created_at = 8;
+  int64 application_id = 9;
+}
+
+message InboxKickedDTO {
+  InboxAllianceDTO alliance = 1;
+  PlayerInfoDTO kicked_player = 2;
+}
+
+message InboxAllianceDTO {
+  int64 alliance_id = 1;
+  string name = 2;
+}
+
+message ChatStickerDefinitionDTO {
+  string id = 1;
+  string assetId = 2;
+  bool unlocked_by_default = 3;
+}
+
+message ChatStickerUnlockedPush {
+  repeated string unlocked_definition_ids = 1;
+}
+
+message ChatGlobalMessage {
+  string headline_loca_key = 1;
+  string text_loca_key = 2;
+}
+
+message ChatJoinedMessage {
+  PlayerInfoDTO player = 1;
+}
+
+message ChatLeftMessage {
+  PlayerInfoDTO player = 1;
+}
+
+message ChatKickedMessage {
+  PlayerInfoDTO kicking_player = 1;
+  PlayerInfoDTO kicked_player = 2;
+}
+
+message ChatRoleChangedMessage {
+  PlayerInfoDTO changing_player = 1;
+  PlayerInfoDTO changed_player = 2;
+  string new_role_definition_id = 3;
+  string old_role_definition_id = 4;
+}
+
+message ChatRoleChangedBySystemMessage {
+  PlayerInfoDTO changed_player = 1;
+  string new_role_definition_id = 2;
+  string old_role_definition_id = 3;
+}
+
+message ChatSettingsChangedMessage {
+  PlayerInfoDTO player = 1;
+  AllianceSettingsDTO old_settings = 2;
+  AllianceSettingsDTO new_settings = 3;
+}
+
+message ChatCreatedAllianceMessage {
+  PlayerInfoDTO player = 1;
+  InboxAllianceDTO new_alliance = 2;
+}
+
+message ChatJoinedAllianceMessage {
+  PlayerInfoDTO player = 1;
+  InboxAllianceDTO new_alliance = 2;
+}
+
+message ChatJoinAllianceMessage {
+}
+
+message AlliancePlayerJoinedChatNotificationDTO {
+  int32 player_id = 1;
+}
+
+message AlliancePlayerLeftChatNotificationDTO {
+  int32 player_id = 1;
+}
+
+message AlliancePlayerRoleChangedChatNotificationDTO {
+  int32 player_id = 1;
+  int32 target_player_id = 2;
+  string old_role_definition_id = 3;
+  string new_role_definition_id = 4;
+}

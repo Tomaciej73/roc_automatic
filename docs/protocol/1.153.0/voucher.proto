@@ -1,0 +1,19 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/duration.proto";
+import "init.proto";
+import "google/protobuf/timestamp.proto";
+import "resource.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "VoucherProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message RedeemVoucherRequest {
+  string voucher_id = 1;
+  google.protobuf.Timestamp redeem_at = 2;
+  string platform = 3;
+  string device_type = 4;
+  string locale = 5;
+}

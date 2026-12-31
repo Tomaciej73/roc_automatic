@@ -1,0 +1,16 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TestProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message SetExpansionRights {
+  int64 city_id = 1;
+  ExpansionRightsDTO expansion_rights = 2;
+}
+
+message ExpansionRightsDTO {
+  int32 premium = 1;
+  int32 regular = 2;
+}

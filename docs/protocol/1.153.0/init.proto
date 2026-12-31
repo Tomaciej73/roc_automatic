@@ -1,0 +1,133 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "resource.proto";
+import "google/protobuf/any.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "InitProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message ServerMessageResponse {
+  string message = 1;
+  bool show_to_player = 2;
+}
+
+message ClientReloadPush {
+  string message = 1;
+  int32 max_delay = 2;
+  bool clear_gd_cache = 3;
+  bool clear_loca_cache = 4;
+}
+
+message InitComponentDTO {
+  string id = 1;
+}
+
+message ActionComponentDTO {
+  repeated google.protobuf.Any requirements = 1;
+  repeated ResourceDTO resource_changes = 2;
+  repeated google.protobuf.Any rewards = 3;
+  string dynamic_change_definition_id = 4;
+  repeated google.protobuf.Any costs = 5;
+  repeated DynamicGoodDTO dynamic_goods = 6;
+}
+
+message DynamicActionChangeDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any mapping = 2;
+}
+
+message DynamicFloatValueDefinitionDTO {
+  string id = 1;
+  google.protobuf.Any mapping = 2;
+}
+
+message DynamicFloatValueDTO {
+  float value = 1;
+  string dynamic_value_definition_id = 2;
+}
+
+message ActionChangeDTO {
+  repeated ResourceDTO resource_changes = 1;
+  repeated google.protobuf.Any rewards = 2;
+  repeated string dynamic_change_definition_id = 3;
+  repeated google.protobuf.Any costs = 4;
+  repeated DynamicGoodDTO dynamic_goods = 5;
+}
+
+message DynamicChangeCaseDTO {
+  string when = 1;
+  google.protobuf.Any then = 2;
+}
+
+message PlayerAgeDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message TreasureHuntAgeDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message BuildingAgeDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message BoardGameFieldLevelDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message BuildingLevelDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+  google.protobuf.Any dynamic_formula_change_case = 2;
+}
+
+message RelicPowerDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+  google.protobuf.Any dynamic_formula_change_case = 2;
+}
+
+message RelicCompletedCollectionsDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+  google.protobuf.Any dynamic_formula_change_case = 2;
+}
+
+message WonderTagDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+  string tag = 2;
+}
+
+message SeasonPassAgeDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+  string event = 2;
+}
+
+message BazaarLevelDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message EventIdDynamicChangeDTO {
+  repeated DynamicChangeCaseDTO values = 1;
+}
+
+message DynamicFormulaActionChangeCaseDefinitionDTO {
+  repeated ResourceDTO resource_changes = 1;
+  repeated google.protobuf.Any rewards = 2;
+  repeated google.protobuf.Any costs = 3;
+  string formula = 4;
+  string variable_name = 5;
+  double value_limit = 6;
+  repeated DynamicGoodDTO dynamic_goods = 7;
+}
+
+message DynamicFormulaValueCaseDefinitionDTO {
+  string formula = 1;
+  string variable_name = 2;
+  double value_limit = 3;
+}
+
+message DynamicFormulaFloatCaseDefinitionDTO {
+  string formula = 1;
+  string variable_name = 2;
+  double value_limit = 3;
+}

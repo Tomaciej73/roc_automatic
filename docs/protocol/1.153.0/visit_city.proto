@@ -1,0 +1,30 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "building.proto";
+import "city.proto";
+import "player.proto";
+import "google/protobuf/timestamp.proto";
+import "uuid.proto";
+import "wonder.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "VisitCityProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message OtherCityDTO {
+  int64 id = 1;
+  PlayerInfoDTO player_profile = 2;
+  string definition_id = 3;
+  string name = 4;
+  repeated BuildingDTO buildings = 5;
+  repeated GridAreaDTO grid = 6;
+  ReworkedWondersDTO wonders = 7;
+  repeated string relic_definition_ids = 8;
+}
+
+message VisitCityRequest {
+  int64 player_id = 1;
+  google.protobuf.Timestamp get_at = 2;
+  string city_definition_id = 3;
+}

@@ -1,0 +1,26 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "SelectionKitProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message SelectionKitDefinitionDTO {
+  string id = 1;
+  repeated google.protobuf.Any rewards = 2;
+  int32 selectable_rewards_amount = 3;
+  string asset_id = 4;
+  repeated google.protobuf.Any components = 5;
+  repeated google.protobuf.Any traits = 6;
+}
+
+message SelectionKitOpenRequest {
+  reserved 2;
+  string definition_id = 1;
+  google.protobuf.Timestamp opened_at = 3;
+  repeated string reward_ids = 4;
+}

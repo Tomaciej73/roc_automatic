@@ -1,0 +1,13 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ProductionTypeProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum ProductionType {
+  ProductionType_BASE = 0;
+  ProductionType_WORKER = 1;
+  ProductionType_CULTURE = 2;
+  ProductionType_UNIT = 3;
+}

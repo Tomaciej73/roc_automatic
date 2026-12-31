@@ -1,0 +1,12 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "AuthorizationProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message RoleDefinitionDTO {
+  string definition_id = 1;
+  repeated string permission = 2;
+  RoleDefinitionDTO lower_rank = 3;
+}

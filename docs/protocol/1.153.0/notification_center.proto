@@ -1,0 +1,24 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "player.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "NotificationCenterProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message NotificationCenterPush {
+  repeated NotificationCenterMessageDTO notifications = 1;
+}
+
+message NotificationCenterMessageDTO {
+  int64 id = 1;
+  google.protobuf.Any data = 2;
+  google.protobuf.Timestamp timestamp = 3;
+}
+
+message NotificationCenterDeleteRequest {
+  int64 notification_id = 1;
+}

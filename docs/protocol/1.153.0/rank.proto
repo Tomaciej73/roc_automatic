@@ -1,0 +1,128 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "player.proto";
+import "alliance.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "RankProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum RankingType {
+  RankingType_RESEARCH_POINTS = 0;
+  RankingType_TOTAL = 1;
+  RankingType_BATTLES = 2;
+  RankingType_NEGOTIATIONS = 3;
+  RankingType_TRADING_GOODS_RECEIVED = 4;
+  RankingType_WONDER_ORBS_OPENED = 5;
+  RankingType_SEASON_PASS_PROGRESS = 6;
+  RankingType_EVENT_GRAND_PRIZE_PROGRESS = 7;
+  RankingType_KEEPER_REPUTATION = 8;
+}
+
+enum AllianceRankingType {
+  deprecated = 0 [deprecated = true];
+  AllianceRankingType_MEMBER_TOTAL = 1;
+  AllianceRankingType_TOTAL = 2;
+  AllianceRankingType_TREASURE_HUNT_TOTAL = 3;
+  AllianceRankingType_TREASURE_HUNT_1ST = 4;
+  AllianceRankingType_TREASURE_HUNT_2ND = 5;
+  AllianceRankingType_TREASURE_HUNT_3RD = 6;
+  AllianceRankingType_ALLIANCE_RESEARCH_POINTS_TOTAL = 7;
+  AllianceRankingType_ALLIANCE_RESEARCH_POINTS_COMMON = 8;
+  AllianceRankingType_ALLIANCE_RESEARCH_POINTS_RARE = 9;
+  AllianceRankingType_ALLIANCE_RESEARCH_POINTS_EPIC = 10;
+}
+
+message PlayerRankDTO {
+  int32 player_id = 1;
+  string name = 2;
+  int32 portrait_id = 3;
+  string age = 4;
+  string alliance_name = 5;
+  int32 rank = 6;
+  int64 score = 7;
+  int32 portrait_frame_id = 8;
+}
+
+message PlayerRanksDTO {
+  repeated PlayerRankDTO top_100 = 1;
+  repeated PlayerRankDTO player_position = 2;
+  google.protobuf.Timestamp next_calculation_at = 3;
+  repeated CombinedPlayerRankingDTO combined_ranking_data = 4;
+  RankingType ranking_type = 5;
+}
+
+message AllianceRankDTO {
+  int64 alliance_id = 1;
+  int32 rank = 2;
+  int64 score = 3;
+  int32 member_count = 4;
+  string name = 5;
+  int32 icon_id = 6;
+  int32 crest_id = 7;
+  int32 max_members = 8;
+  AllianceAdmissionType admission = 9;
+  string locale = 10;
+  AllianceMemberDTO leader = 11;
+  string description = 12;
+  map<int32, google.protobuf.Timestamp> recent_members = 13;
+}
+
+message AllianceRanksDTO {
+  repeated AllianceRankDTO top_100 = 1;
+  repeated AllianceRankDTO player_position = 2;
+  google.protobuf.Timestamp next_calculation_at = 3;
+  repeated CombinedAllianceRankingDTO combined_ranking_data = 4;
+  AllianceRankingType alliance_ranking_type = 5;
+}
+
+message PlayerEncountersRankingDTO {
+  repeated PlayerRankDTO top_100 = 1;
+}
+
+message GetRankingRequest {
+  RankingType ranking = 1;
+}
+
+message GetAllianceRankingRequest {
+  AllianceRankingType ranking = 1;
+  bool filter_admission = 2;
+  AllianceAdmissionType admission = 3;
+  int32 min_free_slots = 4;
+}
+
+message CombinedPlayerRankingDefinitionDTO {
+  string id = 1;
+  RankingType ranking = 2;
+  repeated CombinedPlayerRankingComponentDTO combined_rankings = 3;
+  bool display_sub_rankings = 4;
+}
+
+message CombinedPlayerRankingComponentDTO {
+  RankingType ranking = 1;
+  double factor = 2;
+}
+
+message CombinedPlayerRankingDTO {
+  RankingType ranking = 1;
+  map<int32, int64> player_score = 2;
+}
+
+message CombinedAllianceRankingDefinitionDTO {
+  string id = 1;
+  AllianceRankingType ranking = 2;
+  repeated CombinedAllianceRankingComponentDTO combined_rankings = 3;
+  bool display_sub_rankings = 4;
+}
+
+message CombinedAllianceRankingComponentDTO {
+  AllianceRankingType ranking = 1;
+  double factor = 2;
+}
+
+message CombinedAllianceRankingDTO {
+  AllianceRankingType ranking = 1;
+  map<int64, int64> alliance_score = 2;
+}

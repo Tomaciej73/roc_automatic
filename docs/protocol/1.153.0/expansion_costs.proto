@@ -1,0 +1,19 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "expansion_unlocking_type.proto";
+import "expansion_type.proto";
+import "google/protobuf/any.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "ExpansionCostsProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message ExpansionCostsDTO {
+  string id = 1;
+  string city = 2;
+  ExpansionUnlockingType unlocking_type = 3;
+  repeated google.protobuf.Any components = 4;
+  string expansion_definition_id = 5;
+  ExpansionSubType expansion_sub_type = 6;
+}

@@ -1,0 +1,286 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "building.proto";
+import "unit.proto";
+import "init.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "uuid.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "BattleProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum BattleState {
+  BattleState_STARTED = 0;
+  BattleState_WON = 1;
+  BattleState_LOST = 2;
+}
+
+enum BattleLostReason {
+  BattleLostReason_DEFEATED = 0;
+  BattleLostReason_TIME_IS_UP = 1;
+  BattleLostReason_RETREATED = 2;
+  BattleLostReason_FORFEIT = 3;
+}
+
+enum BattleLocationType {
+  BattleLocationType_CAMPAIGN = 0;
+  BattleLocationType_TREASURE_HUNT = 1;
+  BattleLocationType_QUEST = 2;
+  BattleLocationType_TASK_POOL = 3;
+  BattleLocationType_PLAYER_ENCOUNTERS = 4;
+}
+
+message BattlefieldBoostsDefinitionListDTO {
+  repeated BattlefieldBoostsDefinitionDTO battlefield_boosts = 1;
+}
+
+message BattlefieldBoostsDefinitionDTO {
+  string id = 1;
+  bool boost_player = 2;
+  repeated google.protobuf.Any components = 3;
+}
+
+message CommanderDefinitionDTO {
+  string id = 1;
+  string age = 2;
+  string name = 3;
+  repeated CommanderAbilityDTO abilities = 4;
+  repeated google.protobuf.Any components = 5;
+  bool mercenary = 6;
+}
+
+message CommanderAbilityDTO {
+  string id = 1;
+  string name = 2;
+  int32 initial_cooldown = 3;
+  int32 cooldown = 4;
+  int32 radius = 5;
+  int32 usages_per_battle = 6;
+  repeated google.protobuf.Any effects = 7;
+  bool friendly = 8;
+}
+
+message DirectDamageAbilityEffectDTO {
+  int32 maxValue = 2;
+  int32 minValue = 3;
+  string dynamic_float_value_id = 4;
+}
+
+message DirectHealAbilityEffectDTO {
+  int32 maxValue = 2;
+  int32 minValue = 3;
+  string dynamic_float_value_id = 4;
+}
+
+message SpawnUnitAbilityEffectDTO {
+  string unit_definition_id = 1;
+  int32 amount = 2;
+  int32 lifetime = 3;
+}
+
+message SpawnSquadAbilityEffectDTO {
+  string unit_definition_id = 1;
+  int32 amount = 2;
+  int32 lifetime = 3;
+}
+
+message CommanderRewardDTO {
+  string commander = 1;
+  bool hidden = 2;
+}
+
+message CommandersDTO {
+  repeated CommanderDTO unlocked = 1;
+  repeated CommanderInDeckDTO deck = 2;
+}
+
+message CommanderDTO {
+  string definition_id = 1;
+}
+
+message CommanderInDeckDTO {
+  string commander_name = 1;
+  google.protobuf.Timestamp added_at = 2;
+}
+
+message SaveCommanderDeckRequestDTO {
+  google.protobuf.Timestamp save_at = 2;
+  repeated string commander_names = 3;
+}
+
+message BattleDataDTO {
+  repeated BattleUnitSquadDataDTO squads = 1;
+  int32 wave = 2;
+  repeated string used_unit_types = 3;
+  repeated UnitSquadDTO killed_in_previous_waves = 4;
+  repeated BattleUnitSquadDataDTO enemy_squads = 5;
+}
+
+message BattleUnitSquadDataDTO {
+  UnitSquadDTO squad = 1;
+  int32 x = 2;
+  int32 y = 3;
+  int32 dead_amount = 4;
+  int64 frontend_id = 5;
+}
+
+message BattleUnitSquadBaseDataDTO {
+  reserved 1, 4;
+  int32 x = 2;
+  int32 y = 3;
+  UnitSquadDTO squad = 5;
+  int64 frontend_id = 6;
+}
+
+message UpgradeCommanderRequest {
+  google.protobuf.Timestamp upgraded_at = 1;
+  string commander_name = 2;
+}
+
+message UnitCasualtiesDTO {
+  BuildingIdDTO building_id = 1;
+  string unit_definition_id = 2;
+  int32 amount = 3;
+  int32 slot = 4;
+}
+
+message DamagedSquadDataDTO {
+  string unit_type = 1;
+  int32 amount = 2;
+  int32 initial_amount = 3;
+  string unit_definition_id = 4;
+}
+
+message HealUnitSquadDTO {
+  BuildingIdDTO building_id = 1;
+  int32 slot = 2;
+  string unit_definition_id = 3;
+  int32 amount = 4;
+  int64 invested_premium = 5;
+}
+
+message HealUnitsRequest {
+  google.protobuf.Timestamp heal_at = 1;
+  UUID battle_id = 2;
+  repeated HealUnitSquadDTO squads = 3;
+}
+
+message OneOffCommanderRewardDTO {
+  string definition = 1;
+  int32 amount = 2;
+  BaseRewardDTO base_data = 3;
+}
+
+message StartBattleRequest {
+  google.protobuf.Timestamp started_at = 1;
+  UUID battle_id = 2;
+  BattleDataDTO data = 3;
+  google.protobuf.Any location = 4;
+}
+
+message CampaignMapBattleLocationDTO {
+  string region_definition_id = 1;
+  string part_component_id = 2;
+}
+
+message TreasureHuntBattleLocationDTO {
+}
+
+message QuestBattleLocationDTO {
+  string quest_task_id = 1;
+}
+
+message TaskPoolBattleLocationDTO {
+  string task_id = 1;
+  string task_pool_entry_id = 2;
+  string selector_id = 3;
+}
+
+message CompleteBattleWaveRequest {
+  google.protobuf.Timestamp complete_at = 1;
+  UUID battle_id = 2;
+  BattleResult result = 3;
+  repeated UnitCasualtiesDTO casualties = 4;
+  repeated string commander_names_used = 5;
+  repeated DamagedSquadDataDTO enemy_casualties = 6;
+  repeated DamagedSquadDataDTO player_squads = 7;
+}
+
+message BattleResult {
+  BattleState state = 1;
+  BattleLostReason lost_reason = 2;
+}
+
+message StartNextBattleWaveRequest {
+  google.protobuf.Timestamp started_at = 1;
+  UUID battle_id = 2;
+  BattleDataDTO data = 3;
+}
+
+message FinishBattleRequest {
+  google.protobuf.Timestamp finished_at = 1;
+  UUID battle_id = 2;
+  string signature = 3;
+}
+
+message RunningBattleDTO {
+  UUID battle_id = 1;
+  BattleResult result = 2;
+  BattleDataDTO data = 3;
+  google.protobuf.Any location = 4;
+  string battlefield_definition_id = 5;
+  string battlefield_wave_definition_id = 6;
+}
+
+message HaveCommanderRequirementDTO {
+  string commander_definition_id = 1;
+}
+
+message ValidateBattleLogRequest {
+  UUID battle_id = 1;
+  BattleLog log = 2;
+  google.protobuf.Timestamp validate_at = 3;
+}
+
+message BattleLog {
+  repeated BattleLogEntry log_entry = 1;
+}
+
+message BattleLogEntry {
+  reserved 2;
+  int64 millis_since_wave_start = 1;
+  oneof entry {
+    BattleLogEntryUnitAttack unit_action = 3;
+    BattleLogEntryCommanderAction commander_action = 4;
+    BattleLogEntryUnitSpawn unit_initial_spawn = 5;
+    BattleLogChargeSkillAttack charge_skill_attack = 6;
+  }
+}
+
+message BattleLogEntryCommanderAction {
+  string commander_ability_id = 1;
+  float action_value = 2;
+  repeated int32 targets = 3;
+}
+
+message BattleLogEntryUnitAttack {
+  int32 attacker_id = 1;
+  float damage = 2;
+  repeated int32 targets = 3;
+}
+
+message BattleLogEntryUnitSpawn {
+  string unit_definition_id = 1;
+  repeated int32 units = 2;
+  bool is_enemy = 3;
+}
+
+message BattleLogChargeSkillAttack {
+  int32 attacker_id = 1;
+  int32 damage = 2;
+  int32 targets = 3;
+}

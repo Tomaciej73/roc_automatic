@@ -1,0 +1,34 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "StatusIndicatorProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message PlayerStatusIndicatorsDTO {
+  repeated PlayerIndicatorDTO indicators = 1;
+}
+
+message PlayerIndicatorDTO {
+  string indicatorId = 1;
+  PlayerStatusIndicatorDTO indicator = 2;
+}
+
+message PlayerStatusIndicatorDTO {
+  reserved 1, 3;
+  int32 updates = 2;
+  string key = 4;
+}
+
+message PlayerStatusIndicatorMarkAsSeenRequest {
+  reserved 1;
+  string key = 2;
+  bool removeIndicator = 3;
+}
+
+message PlayerStatusIndicatorMarkAsSeenBatchRequest {
+  repeated PlayerStatusIndicatorMarkAsSeenRequest requests = 2;
+  google.protobuf.Timestamp batch_at = 3;
+}

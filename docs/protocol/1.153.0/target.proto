@@ -1,0 +1,43 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "uuid.proto";
+import "battle.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "TargetProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message PossibleBuildingTargetDTO {
+  string buildingType = 1;
+  string buildingGroup = 2;
+}
+
+message SelectedBuildingTargetDTO {
+  UUID buildingId = 1;
+}
+
+message PossibleInBuildingTargetDTO {
+}
+
+message SelectedInBuildingTargetDTO {
+  UUID building_id = 1;
+  int32 slot = 2;
+  bool cancel_queued = 3;
+  bool is_construction = 4;
+}
+
+message PossibleNegotiationGameTargetDTO {
+}
+
+message SelectedNegotiationGameTargetDTO {
+  UUID gameId = 1;
+}
+
+message PossibleBattleGameTargetDTO {
+}
+
+message SelectedBattleGameTargetDTO {
+  UUID battle_id = 1;
+  repeated HealUnitSquadDTO heal_unit_squad = 2;
+}

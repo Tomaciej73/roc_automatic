@@ -1,0 +1,50 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/duration.proto";
+import "resource.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+import "reward.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "PiggyBankProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message PiggyBankDefinitionDTO {
+  string id = 1;
+  google.protobuf.Duration duration = 2;
+  repeated google.protobuf.Any tasks = 3;
+  map<int32, PiggyBankBoxComponentDTO> boxes = 4;
+  bool reset = 5;
+  int32 buy_limit = 6;
+}
+
+message PiggyBankBoxComponentDTO {
+  string id = 1;
+  string shop_offer_id = 2;
+  repeated int32 thresholds = 3;
+  ResourceDTO deposit_resource = 4;
+}
+
+message PiggyBankEventDTO {
+  string event_definition_id = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  PiggyBankStateDataDTO state = 4;
+}
+
+message PiggyBankStateDataDTO {
+  int32 bought_boxes = 1;
+  int64 deposit = 2;
+  map<string, int64> progress = 3;
+}
+
+message PiggyBankValidateBuyRequest {
+  string event_definition_id = 1;
+}
+
+message PiggyBankRewardDTO {
+  BaseRewardDTO base_data = 1;
+  string piggy_bank_definition_id = 2;
+}

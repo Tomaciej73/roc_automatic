@@ -1,0 +1,18 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "google/protobuf/any.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "LuaProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message DynamicLuaLongDefinitionDTO {
+  string id = 1;
+  string lua_script = 2;
+}
+
+message LuaDynamicChangeDTO {
+  string lua_script = 1;
+  double value_limit = 2;
+}

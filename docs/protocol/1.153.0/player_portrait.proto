@@ -1,0 +1,47 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "init.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "PlayerPortraitProtos";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message PlayerPortraitDTO {
+  string definition_id = 1;
+  bool is_unlocked = 2;
+  int32 id = 3;
+  ActionComponentDTO unlock = 4;
+}
+
+message BuyPortraitRequest {
+  string id = 1;
+  google.protobuf.Timestamp bought_at = 2;
+}
+
+message ChangePortraitRequest {
+  string portrait_definition_id = 1;
+  google.protobuf.Timestamp changed_at = 2;
+}
+
+message PlayerPortraitFrameDTO {
+  string definition_id = 1;
+  bool is_unlocked = 2;
+  int32 id = 3;
+  ActionComponentDTO unlock = 4;
+}
+
+message BuyFrameRequest {
+  string id = 1;
+  google.protobuf.Timestamp bought_at = 2;
+}
+
+message ChangeFrameRequest {
+  int32 frame_id = 1;
+  google.protobuf.Timestamp changed_at = 2;
+}
+
+message PortraitNotUnlockedRequirementDTO {
+  string player_portrait_definition_id = 1;
+}

@@ -1,0 +1,48 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+import "resource.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "DailyBonusProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+message DailyBonusCollectRequest {
+  int64 daily_bonus_entity_id = 1;
+  google.protobuf.Timestamp action_at = 2;
+}
+
+message DailyBonusPurchaseProgressRequest {
+  int64 daily_bonus_entity_id = 1;
+  PartialPaymentDTO buy_missing_resources = 2;
+  google.protobuf.Timestamp action_at = 3;
+}
+
+message DailyBonusDefinitionDTO {
+  string definition_id = 1;
+  repeated google.protobuf.Any rewards = 3;
+  repeated google.protobuf.Any purchase_progress_cost = 4;
+  int32 reset_time_in_seconds = 5;
+  repeated string shop_pages = 10;
+  int32 shop_order = 11;
+}
+
+message DailyBonusPush {
+  repeated DailyBonusDTO bonuses = 1;
+}
+
+message DailyBonusDTO {
+  int64 entity_id = 1;
+  DailyBonusDefinitionDTO definition = 2;
+  int32 collected = 3;
+  google.protobuf.Timestamp last_collect = 4;
+  int32 completed = 5;
+}
+
+message EventDailyBonusModuleDTO {
+  DailyBonusDefinitionDTO definition = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+}

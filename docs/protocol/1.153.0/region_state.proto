@@ -1,0 +1,15 @@
+// Odzyskano z klienta 1.153.0. Nie edytuj ręcznie.
+syntax = "proto3";
+
+option java_package = "com.innogames.mobilecity.protobuf";
+option java_outer_classname = "RegionStateProto";
+option csharp_namespace = "InnoGames.Generated.Protobuf";
+
+enum RegionState {
+  RegionState_LOCKED = 0;
+  RegionState_AVAILABLE = 1;
+  RegionState_SCOUTING = 2;
+  RegionState_SCOUTED = 3;
+  RegionState_DISCOVERED = 4;
+  RegionState_ACQUIRED = 5;
+}
