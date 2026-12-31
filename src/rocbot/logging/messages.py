@@ -159,7 +159,7 @@ def describe(payload, zone):
         index = d["daily_index"] if d["daily_index"] is not None else "?"
         if d.get("daily_next"):
             eta = datetime.fromtimestamp(d["daily_next"], zone).strftime("%d.%m %H:%M:%S")
-            status = "minęły 24 h" if d["due"] else "przewidywany termin"
+            status = "do odebrania od" if d["due"] else "następny"
             return f"Bonus dzienny · indeks {index}, {status} {eta}, tylko odczyt"
         return f"Bonus dzienny: indeks {index}, dostępność odbioru niepotwierdzona"
     if op == "incidents" or (module == "IncidentManager" and result == "observed"):
@@ -185,7 +185,14 @@ def describe(payload, zone):
         return outcome.capitalize()
     if op == "roster":
         if result == "decoded":
-            extra = f", przy cudzie świata {d['wonder_workers']}" if d.get("wonder_workers") else ""
+            extra = "".join(
+                f", {label} {d[key]}"
+                for key, label in (
+                    ("wonder_workers", "przy cudzie świata"),
+                    ("away_workers", "poza budynkami miasta"),
+                )
+                if d.get(key)
+            )
             return people(d["free"], d["assigned_count"]) + extra
         return f"Pracownicy: brak danych ({reason})"
     if op == "queue" and result == "decoded":

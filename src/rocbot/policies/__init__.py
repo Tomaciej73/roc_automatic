@@ -192,7 +192,7 @@ def refusal(a, s: Snapshot, o: Offer, now):
                     ready = any(
                         asset_for(building, p.recipe) == o.target
                         and (
-                            (p.ready and p.end and p.end <= now)
+                            p.ready
                             if o.target != "coins"
                             else (p.start and p.start + a.coin_interval <= now)
                         )

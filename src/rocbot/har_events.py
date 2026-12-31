@@ -289,10 +289,7 @@ class Observations:
             b = rows["BuildingDTO"]
             uid = building_id(b)
             before = sorted(production.jobs_by_building(state)[uid], key=lambda j: j.position)
-            after = sorted(
-                map(Fields, b.many(BuildingDTO.PRODUCTIONS)),
-                key=lambda j: j.number(ProductionDTO.SLOT),
-            )
+            after = sorted(wire.productions(b), key=lambda j: j.number(ProductionDTO.SLOT))
             if (
                 path == "production/cancel"
                 and before

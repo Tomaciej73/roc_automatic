@@ -34,7 +34,9 @@ TYPES = re.compile(r"(?:type.googleapis.com/)?([A-Z][A-Za-z0-9]{0,80}DTO)")
 
 def describe_value(wire, raw, depth, budget):
     if wire == 0:
-        return raw if raw <= 1000000 else "liczba"
+        # Ceny są liczbami ujemnymi. Bez znaku wyglądałyby jak ogromne wartości.
+        number = raw - 2**64 if raw >= 2**63 else raw
+        return number if abs(number) <= 1000000 else "liczba"
     if wire != 2 or not raw or len(raw) > 65536:
         return None
     if len(raw) < 140:

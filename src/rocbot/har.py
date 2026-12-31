@@ -22,7 +22,6 @@ from rocbot.protocol.names import (
     ProductionQueueRequest,
     UnitSquadDTO,
     UnitStationedBuildingDTO,
-    WorkersPush,
     WrappedResponse,
 )
 from rocbot.providers import production, wire
@@ -84,7 +83,7 @@ def describe_queue(request, response, results):
             entry.number(ProductionDTO.DURATION)
             for name, row in wire.messages(response)
             if name == "BuildingDTO"
-            for entry in map(wire.Fields, wire.Fields(row).many(BuildingDTO.PRODUCTIONS))
+            for entry in wire.productions(wire.Fields(row))
             if entry.text(ProductionDTO.DEFINITION_ID, b"") == recipe
             and entry.number(ProductionDTO.DURATION)
         }
@@ -127,11 +126,7 @@ def check(path):
             observations = Observations(results)
             data = read_content(entry)
             state, people = production.prepare(data, None, account, 0)
-            city = next(
-                wire.Fields(raw)
-                for name, raw in wire.messages(data)
-                if name == "CityDTO" and wire.Fields(raw).text(CityDTO.NAME, b"") == account.city
-            )
+            city = wire.find_city(data, account.city)
             buildings = {
                 bytes(wire.Fields(b).one(BuildingDTO.ID)): b for b in city.many(CityDTO.BUILDINGS)
             }
@@ -247,7 +242,7 @@ def check(path):
                 # sync-resources zwraca jedynie wybrane salda.
                 balances.update(wire.inventory(raw))
             elif name == "WorkersPush":
-                city.items[CityDTO.WORKERS] = wire.Fields(raw).items[WorkersPush.WORKERS]
+                wire.update_workers(city, raw)
         city.items[CityDTO.BUILDINGS] = [(2, b) for b in buildings.values()]
         people = wire.workers(city)
         updated = b"".join(

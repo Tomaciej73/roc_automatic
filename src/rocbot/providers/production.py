@@ -14,7 +14,6 @@ from rocbot.protocol.names import (
     BuildingDTO,
     BuildingIdDTO,
     BuildingProductionLocationDTO,
-    CityDTO,
     ProductionCollectRequest,
     ProductionCollectType,
     ProductionDTO,
@@ -24,11 +23,17 @@ from rocbot.protocol.names import (
     WorkersPush,
 )
 from rocbot.providers.wire import (
+    AWAY,
     FARM,
+    INCIDENT,
+    SIDE_MESSAGES,
+    WONDER,
     Fields,
     field,
+    find_city,
     inventory,
     messages,
+    productions,
     startup,
     timestamp,
     worker_rows,
@@ -175,6 +180,31 @@ def jobs_by_building(state):
     for job in state.production or ():
         jobs[job.uid].append(job)
     return jobs
+
+
+# Zapas na drogę żądania i różnicę zegarów.
+MARGIN = 5
+
+
+def closes(jobs):
+    """Do kiedy wysłać odbiór. Serwer oddaje wszystko, co skończy się przed jego dotarciem."""
+    return min((p.end - MARGIN for p in jobs if not p.ready and p.end), default=None)
+
+
+def same_crew(roster, people, releases):
+    """Czy operacja nie zmieniła załogi.
+
+    Wolne mogły się w tym czasie zrobić osoby spoza budynków miasta oraz załoga budynku,
+    którego kolejka właśnie się skończyła.
+    """
+    if not roster or not people or roster.keys() != people.keys():
+        return False
+    now = time.time() + MARGIN
+    done = {AWAY, INCIDENT, WONDER} | {uid for uid, end in (releases or {}).items() if end <= now}
+    return all(
+        roster[person] == place or (roster[person] is None and place in done)
+        for person, place in people.items()
+    )
 
 
 def request_key(operation, target, jobs):
@@ -433,7 +463,7 @@ def offers(state, account, now):
             if target == "coins":
                 if p.start and p.start + account.coin_interval <= now:
                     groups[target].append(p)
-            elif p.ready and p.end and p.end <= now:
+            elif p.ready:
                 groups[target].append(p)
         queues.extend(queue_offers(state, account, b, jobs, active, templates))
     result = []
@@ -446,6 +476,9 @@ def offers(state, account, now):
                 uid=batch[0],
                 batch=batch,
                 request_id=request_key("collect", target, jobs),
+                expires_at=None
+                if target == "coins"
+                else closes(p for uid in batch for p in by_building[uid]),
                 cost={},
                 workers=0,
                 premium=False,
@@ -459,14 +492,7 @@ def prepare(data, design, account, now):
     state = Snapshot.model_validate(startup(data, account.city, design))
     if state.city != "City_Capital":
         raise ProtocolError("version")
-    cities = [
-        Fields(v)
-        for n, v in messages(data)
-        if n == "CityDTO" and Fields(v).text(CityDTO.NAME, b"") == state.city
-    ]
-    if len(cities) != 1:
-        raise ProtocolError("city_identity")
-    people = workers(cities[0])
+    people = workers(find_city(data, state.city))
     planned = offers(state, account, now)
     deadlines = state.deadlines + list(
         p.start + account.coin_interval
@@ -495,22 +521,21 @@ def evidence(raw, offer, state, ts, *, people=None):
             pushes.append(payload)
         elif name == "VoidResponse":
             voids += 1
-        elif name not in ("PoolTaskDTO", "PlayerStatusIndicatorsDTO", "QuestlinesDTO"):
+        elif name not in SIDE_MESSAGES:
             raise ProtocolError("uncertain")
     expected = set(offer.batch or [offer.uid])
     if voids != 1 or set(changes) != expected:
         raise ProtocolError("uncertain")
     starting = offer.operation in ("produce", "train") and offer.workers > 0
-    if len(pushes) != int(starting):
-        raise ProtocolError("uncertain")
     if starting:
         if not state.total_workers or state.workers is None or state.workers < offer.workers:
             raise ProtocolError("workers")
+        if len(pushes) != 1:
+            raise ProtocolError("uncertain")
         targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
         roster, _ = worker_rows(Fields(pushes[0]).many(WorkersPush.WORKERS), targets)
-        expected_roster = dict(people or {})
-        expected_roster.update(dict.fromkeys(crew(offer, people), offer.uid))
-        if roster != expected_roster or len(roster) != state.total_workers:
+        started = dict.fromkeys(crew(offer, people), offer.uid)
+        if not same_crew(roster, people | started, state.worker_releases):
             raise ProtocolError("uncertain")
     before = jobs_by_building(state)
     proof = {}
@@ -518,7 +543,7 @@ def evidence(raw, offer, state, ts, *, people=None):
         building = next(b for b in state.buildings if b.uid == uid)
         if row.text(BuildingDTO.DEFINITION_ID) != building.name:
             raise ProtocolError("uncertain")
-        entries = list(map(Fields, row.many(BuildingDTO.PRODUCTIONS)))
+        entries = productions(row)
         after = {p.one(ProductionDTO.ID, 0): p for p in entries}
         if len(entries) != len(after):
             raise ProtocolError("duplicate")
@@ -656,7 +681,7 @@ def verify(offer, proof, state):
     previous = proof["previous"]
     cost = offer.cost if offer.operation == "train" else {}
     if state.resources.get("premium") != previous.get("premium") or any(
-        state.resources.get(k, -1) < v - cost.get(k, 0) for k, v in previous.items()
+        state.resources.get(k, 0) < v - cost.get(k, 0) for k, v in previous.items()
     ):
         return None
     if offer.operation == "collect":

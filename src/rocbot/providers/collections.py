@@ -34,12 +34,13 @@ from rocbot.protocol.names import (
 )
 from rocbot.providers import production
 from rocbot.providers.wire import (
+    SIDE_MESSAGES,
     STONEHENGE,
-    WONDER,
     Fields,
     field,
     inventory,
     messages,
+    productions,
     squad_mark,
     trade_slots,
     unpack,
@@ -110,7 +111,8 @@ def slots(raw):
         record = Fields(data)
         if (
             record.number(TradeOfferDTO.STATE) != TradeOfferState.ACCEPTED
-            or set(record.items)
+            # Oferta widoczna tylko dla sojuszu ma dodatkowy znacznik.
+            or set(record.items) - {TradeOfferDTO.IS_ALLIANCE_ONLY}
             != {
                 TradeOfferDTO.OFFER_ID,
                 TradeOfferDTO.RESOURCE,
@@ -223,16 +225,13 @@ def offers(state, account, book, now):
         recipe = jobs[0].recipe
         if recipe not in UNITS or recipe.partition("_")[2] != b.name:
             continue
-        done = [j for j in jobs if j.ready and j.end and j.end <= now]
+        # O gotowości mówi serwer. Niepełny oddział kończy się przed czasem z katalogu.
+        done = [j for j in jobs if j.ready]
         if (
             not done
             or done != jobs[: len(done)]
             or any(
-                j.recipe != recipe
-                or not j.serial
-                or j.position != i
-                or j.ready is None
-                or bool(j.ready) != bool(j.end and j.end <= now)
+                j.recipe != recipe or not j.serial or j.position != i or j.ready is None
                 for i, j in enumerate(jobs)
             )
         ):
@@ -249,6 +248,7 @@ def offers(state, account, book, now):
             uid=b.uid,
             recipe=recipe,
             level=b.level,
+            expires_at=production.closes(jobs),
             cost={},
             workers=0,
             premium=False,
@@ -430,9 +430,7 @@ def unit_reply_counts(raw):
         "VoidResponse",
         "InventoryUpdateDTO",
         "WorkersPush",
-        "PlayerStatusIndicatorsDTO",
-        "PoolTaskDTO",
-        "QuestlinesDTO",
+        *SIDE_MESSAGES,
     }
     result = {key: value for key, value in counts.items() if key in known}
     if len(result) != len(counts):
@@ -441,7 +439,7 @@ def unit_reply_counts(raw):
 
 
 def evidence(raw, offer, state, book, people=None, ts=None):
-    parts = messages(raw)
+    parts = [(name, payload) for name, payload in messages(raw) if name not in SIDE_MESSAGES]
     kinds = Counter(name for name, _ in parts)
     proof = {"previous": state.resources}
     if offer.operation == "collect_wonder":
@@ -476,19 +474,13 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
         roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(WorkersPush.WORKERS), targets)
         if (
-            people is None
-            or not roster
-            or roster.keys() != people.keys()
-            or any(
-                roster[k] != old and not (old == WONDER and roster[k] is None)
-                for k, old in people.items()
-            )
+            not production.same_crew(roster, people, state.worker_releases)
             or Fields(Fields(row.one(BuildingDTO.ID)).one(BuildingIdDTO.ID)).text(UUID.VALUE)
             != offer.uid
             or row.text(BuildingDTO.DEFINITION_ID) != offer.target
             or row.number(BuildingDTO.LEVEL) != offer.level
             or BuildingDTO.UPGRADE in row.items
-            or BuildingDTO.PRODUCTIONS in row.items
+            or productions(row)
             or row.number(BuildingDTO.X) != before.x
             or row.number(BuildingDTO.Y) != before.y
         ):
@@ -504,8 +496,7 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
         roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(WorkersPush.WORKERS), targets)
         if (
-            people is None
-            or roster != people
+            not production.same_crew(roster, people, state.worker_releases)
             or len(list(Fields(rows["InventoryUpdateDTO"]).many(InventoryUpdateDTO.ENTRIES))) != 1
         ):
             raise ProtocolError("uncertain")
@@ -523,8 +514,7 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         raise ProtocolError("NOT_SUPPORTED")
     jobs = production.jobs_by_building(state)[offer.uid]
     remaining = sorted(j.serial for j in jobs if not j.ready)
-    for metadata in ("PoolTaskDTO", "PlayerStatusIndicatorsDTO", "QuestlinesDTO"):
-        kinds.pop(metadata, None)
+    kinds.pop("WorkersPush", None)
     if (
         set(kinds) != {"VoidResponse", "BuildingDTO", "RewardsReceivedResponse", "UnitSquadDTO"}
         or kinds["VoidResponse"] != 1
@@ -533,7 +523,7 @@ def evidence(raw, offer, state, book, people=None, ts=None):
     ):
         raise ProtocolError("uncertain")
     row = Fields(dict(parts)["BuildingDTO"])
-    entries = list(map(Fields, row.many(BuildingDTO.PRODUCTIONS)))
+    entries = productions(row)
     gains, marks = unit_rewards(raw, offer.uid, state.squad_slots.get(offer.uid))
     if (
         Fields(Fields(row.one(BuildingDTO.ID)).one(BuildingIdDTO.ID)).text(UUID.VALUE) != offer.uid
@@ -557,7 +547,7 @@ def verify(offer, proof, state, book):
         state.stale
         or not state.resources
         or state.resources.get("premium") != previous["premium"]
-        or any(state.resources.get(k, -1) < v for k, v in previous.items())
+        or any(state.resources.get(k, 0) < v for k, v in previous.items())
     ):
         return None
     if offer.operation == "finish_upgrade":
@@ -576,7 +566,8 @@ def verify(offer, proof, state, book):
         if (
             not state.wonder
             or any(getattr(state.wonder, k) != v for k, v in proof["job"].items())
-            or state.resources.get("research_points") != proof["balance"]
+            # Punkty badań odnawiają się co godzinę, więc saldo może już być wyższe.
+            or state.resources.get("research_points", 0) < proof["balance"]
         ):
             return None
         gained = {"research_points": proof["balance"] - previous["research_points"]}

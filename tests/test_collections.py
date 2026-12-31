@@ -51,15 +51,16 @@ LOCATION = f(1, f(1, b"unit"))
 WORKER = f(1, f(1, b"person"))
 
 
-def slot_packet(*, empty=False, status=2):
+def slot_packet(*, empty=False, status=2, extra=b""):
     item = f(1, b"iron_pendant") + f(2, 20)
-    order = f(1, ORDER) + f(2, item) + f(3, f(1, 100)) + f(4, status) + f(5, f(1, b"buyer"))
+    order = f(1, ORDER) + f(2, item) + f(3, f(1, 100)) + f(4, status) + f(5, f(1, b"buyer")) + extra
     return wrap(b"TradeOfferSlotsDTO", f(1, f(2, b"" if empty else order)) + f(2, 1))
 
 
 def payment(tokens=310, order=ORDER):
     return (
         wrap(b"VoidResponse", b"")
+        + wrap(b"QuestlinesDTO", b"")
         + wrap(b"WorkersPush", f(2, WORKER))
         + wrap(b"TradeOfferCollectedDTO", f(1, order))
         + wrap(b"InventoryUpdateDTO", wallet(tokens, b"trade_tokens"))
@@ -167,8 +168,9 @@ def test_no_implicit_actions_or_estimated_price(enabled, account):
     book = collections.slots(slot_packet())
     state, people = production.prepare(packet(n=2), None, enabled, 5000)
     assert not list(collections.offers(state, account, book, 5000))
+    waiting, _ = production.prepare(packet(n=2, ready=False), None, enabled, 120)
     assert not list(
-        collections.offers(state, enabled, collections.slots(slot_packet(status=1)), 120)
+        collections.offers(waiting, enabled, collections.slots(slot_packet(status=1)), 120)
     )
     sale, units = collections.offers(state, enabled, book, 5000)
     assert sale.quantity == 20 and not sale.output
@@ -253,6 +255,7 @@ def test_finish_upgrade_only_after_end_and_release(enabled):
     (offer,) = collections.offers(state, a, None, 210)
     assert collections.body(offer, f(1, 210), None) == f(1, LOCATION) + f(2, f(1, 210))
     raw = wrap(b"BuildingDTO", upgraded()) + wrap(b"WorkersPush", f(2, WORKER))
+    raw += wrap(b"PoolTaskDTO", b"")
     proof = collections.evidence(raw, offer, state, None, people)
     assert not collections.verify(offer, proof, state, None)
     assert not collections.verify(offer, proof, occupied, None)
@@ -304,6 +307,7 @@ def test_catalog_is_bounded_and_excludes_unknown_values(tmp_path):
     row += f(
         5, f(1, b"type.googleapis.com/ProductionComponentDTO") + f(2, f(1, b"food") + f(2, 450))
     )
+    row += f(18, 2**64 - 2700)
     row += f(20, b"private@example.invalid") + f(21, 1798642481)
     entry = Fields(wrap(b"BuildingDefinitionDTO", row)).one(1)
     unused = Fields(wrap(b"PlayerDTO", f(1, b"PRIVATE"))).one(1)
@@ -325,6 +329,7 @@ def test_catalog_is_bounded_and_excludes_unknown_values(tmp_path):
     )
     text = json.dumps(latest(log))
     assert "ProductionComponentDTO" in text and "food" in text and "450" in text
+    assert "-2700" in text
     assert all(v not in text for v in ("PRIVATE", "private@example", "1798642481", "PlayerDTO"))
 
 
@@ -370,6 +375,14 @@ def test_training_har_does_not_require_a_resource_name(tmp_path):
     report = check(har)
     assert report["odbiory_wojska"] == 1 and report["odebrano_piechota_brąz"] == 24
     assert report["piechota_brąz_koszt_coins"] == 20 and report["piechota_brąz_zlecenia"] == 2
+
+
+def test_alliance_only_sale_is_collectable():
+    public, private = (collections.slots(slot_packet(extra=x)) for x in (b"", f(6, 1)))
+    assert private.sales == public.sales and len(private.sales) == 1
+    # Oferta bez kupującego i pole spoza schematu nie dają zlecenia odbioru.
+    for raw in (slot_packet(status=1, extra=f(6, 1)), slot_packet(extra=f(7, 1))):
+        assert not collections.slots(raw).sales
 
 
 def test_trade_har_requires_matching_listing_and_sale():

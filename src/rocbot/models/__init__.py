@@ -56,6 +56,7 @@ class Building(Model):
     thresholds: list[Amount] = Field(default_factory=list, max_length=3)
     bonus: Amount | None = None
     slots: Amount | None = None
+    # Czasowa dekoracja (customization), a nie skórka. Nazwa zostaje ze względu na zapisane stany.
     skin: ID | None = None
     upgrading: bool = False
     upgrade_start: Moment | None = None
@@ -145,6 +146,7 @@ class Snapshot(Model):
     separate_workers: Amount | None = None
     incident_workers: Amount = 0
     wonder_workers: Amount = 0
+    away_workers: Amount = 0
     worker_issue: ID | None = None
     worker_fields: list[Amount] = []
     push_rows: Amount | None = None
@@ -193,6 +195,7 @@ class Snapshot(Model):
             != self.workers
             + self.incident_workers
             + self.wonder_workers
+            + self.away_workers
             + sum(self.assignments.values())
         ):
             raise Issue("niespójne przydziały pracowników")

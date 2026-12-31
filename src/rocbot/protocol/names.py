@@ -153,6 +153,15 @@ class DailyBonusDTO:
     COMPLETED = 5
 
 
+class DailyBonusDefinitionDTO:
+    DEFINITION_ID = 1
+    REWARDS = 3
+    PURCHASE_PROGRESS_COST = 4
+    RESET_TIME_IN_SECONDS = 5
+    SHOP_PAGES = 10
+    SHOP_ORDER = 11
+
+
 class DailyBonusPush:
     BONUSES = 1
 
@@ -271,13 +280,6 @@ class PlayerDTO:
     ATH_OPTED_OUT = 17
 
 
-class PlayerEncountersSeasonDTO:
-    SEASON_ID = 1
-    COMMANDER_DEFINITION_ID = 2
-    START_AT = 3
-    END_AT = 4
-
-
 class PlayerIncidentsDTO:
     CITY_INCIDENTS = 1
 
@@ -353,6 +355,11 @@ class ProductionQueueRequest:
     STARTED_AT = 3
     RESERVED_WORKER_IDS = 4
     INVESTED_PREMIUM = 5
+
+
+class ProductionSourceConstant(IntEnum):
+    BUILDING = 0
+    CUSTOMIZATION = 1
 
 
 class ProductionType(IntEnum):

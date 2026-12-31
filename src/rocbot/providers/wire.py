@@ -5,10 +5,11 @@ Nie wykonuj wyrażeń ani nie odczytuj obiektów pickle pochodzących z serwera.
 """
 
 import hashlib
+import math
 import re
 import struct
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from rocbot.models import Recipe
@@ -26,6 +27,7 @@ from rocbot.protocol.names import (
     CommanderDTO,
     CommandersDTO,
     CultureComponentDTO,
+    DailyBonusDefinitionDTO,
     DailyBonusDTO,
     DailyBonusPush,
     Duration,
@@ -39,10 +41,10 @@ from rocbot.protocol.names import (
     InventoryEntryDTO,
     MapEntry,
     PlayerDTO,
-    PlayerEncountersSeasonDTO,
     PlayerIncidentsDTO,
     ProductionComponentDTO,
     ProductionDTO,
+    ProductionSourceConstant,
     ProductionType,
     QuestlineDTO,
     RequiredWorkerDTO,
@@ -102,12 +104,27 @@ class Definition:
     recipe_issue: bool = False
 
 
+LABEL = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.:|-]{0,127}")
+# Serwer dołącza je do odpowiedzi, gdy operacja przesunęła zadanie. Nie mówią o jej wyniku.
+SIDE_MESSAGES = frozenset({"PoolTaskDTO", "PlayerStatusIndicatorsDTO", "QuestlinesDTO"})
 FARM = re.compile(r"Building_[A-Za-z0-9]+_Farm_(?:Rural|Domestic)_[0-9]+")
 BARRACKS = re.compile(r"Building_[A-Za-z0-9]+_Barracks_(?:Infantry|Cavalry|Ranged)_[0-9]+")
 
 
+def other_costs(row):
+    """Koszt startu zapisany poza resource_changes_on_start. Jego kwoty nie odczytujemy."""
+    return not row.items.keys().isdisjoint(
+        {
+            ProductionComponentDTO.CHANGES_DYNAMIC_ACTION_CHANGE_DEFINITION_ID,
+            ProductionComponentDTO.COSTS,
+        }
+    )
+
+
 def training_cost(row):
     """Wartości ujemne zasobów w katalogu dla pełnego oddziału."""
+    if other_costs(row):
+        return None
     cost = {}
     for asset in map(Fields, row.many(ProductionComponentDTO.RESOURCE_CHANGES_ON_START)):
         name, amount = asset.text(ResourceDTO.DEFINITION_ID), asset.number(ResourceDTO.AMOUNT)
@@ -140,12 +157,14 @@ def recipe_for(name, raw):
         FARM.fullmatch(name)
         and row.number(ProductionComponentDTO.TYPE) == ProductionType.WORKER
         and ProductionComponentDTO.RESOURCE_CHANGES_ON_START not in row.items
+        and not other_costs(row)
     ):
         output = Fields(row.one(ProductionComponentDTO.FINISH))
         food = Fields(output.one(ActionComponentDTO.RESOURCE_CHANGES))
         if (
             food.text(ResourceDTO.DEFINITION_ID) != "food"
             or ActionComponentDTO.REWARDS in output.items
+            or ActionComponentDTO.COSTS in output.items
         ):
             raise ProtocolError("incomplete")
         target, quantity, cost = "food", food.number(ResourceDTO.AMOUNT), {}
@@ -204,19 +223,17 @@ def definitions(data):
         name = d.text(BuildingDefinitionDTO.ID)
         if name in result or len(result) >= 100000:
             raise ProtocolError("definition_count")
-        steps = [
-            Fields(t).number(HappinessEffectDTO.HAPPINESS)
-            for t in d.many(BuildingDefinitionDTO.HAPPINESS_EFFECTS)
-            if t
-        ]
+        effects = [Fields(t) for t in d.many(BuildingDefinitionDTO.HAPPINESS_EFFECTS) if t]
+        # Próg wyliczany skryptem Lua nie ma wartości w katalogu.
+        known = all(HappinessEffectDTO.LUA_HAPPINESS_DEFINITION_ID not in t.items for t in effects)
+        steps = [t.number(HappinessEffectDTO.HAPPINESS) for t in effects] if known else []
         levels = {}
-        for step in d.many(BuildingDefinitionDTO.HAPPINESS_EFFECTS):
-            t = Fields(step)
+        for t in effects:
             if HappinessEffectDTO.EFFECT in t.items:
                 boost = abs(struct.unpack("<d", t.one(HappinessEffectDTO.EFFECT, 1))[0])
-                if boost in (0.25, 0.5, 1.0):
-                    levels[boost] = t.number(HappinessEffectDTO.HAPPINESS)
-        thresholds = tuple(levels[k] for k in sorted(levels)) if len(levels) == 3 else ()
+                levels[boost] = t.number(HappinessEffectDTO.HAPPINESS)
+        complete = known and sorted(levels) == [0.25, 0.5, 1.0]
+        thresholds = tuple(levels[k] for k in sorted(levels)) if complete else ()
         components = list(map(unpack, d.many(BuildingDefinitionDTO.COMPONENTS)))
         emitters = [Fields(data) for kind, data in components if kind == "CultureComponentDTO"]
         radius = emission = None
@@ -225,6 +242,8 @@ def definitions(data):
             and not {
                 CultureComponentDTO.DYNAMIC_POINTS_DEFINITION_ID,
                 CultureComponentDTO.DYNAMIC_RANGE_DEFINITION_ID,
+                CultureComponentDTO.LUA_POINTS_DEFINITION_ID,
+                CultureComponentDTO.LUA_RANGE_DEFINITION_ID,
             }.intersection(emitters[0].items)
             and d.text(BuildingDefinitionDTO.TYPE, b"") != "cityHall"
         ):
@@ -251,21 +270,75 @@ def definitions(data):
     return result
 
 
-def city_state(data, expected, design=None, *, complete=False):
-    cities = [body for name, body in messages(data) if name == "CityDTO"]
-    if complete:
-        cities = [
-            raw
-            for raw in cities
-            if any(
-                bytes(v) == expected.encode()
-                for k in (CityDTO.NAME, CityDTO.DEFINITION_ID)
-                for v in Fields(raw).many(k)
-            )
-        ]
-    if len(cities) != 1:
+def update_workers(city, raw):
+    """WorkersPush ma pełną listę robotników jednego miasta i zastępuje poprzednią."""
+    push = Fields(raw)
+    if (
+        push.number(WorkersPush.CITY_ID) == city.number(CityDTO.ID)
+        and WorkersPush.WORKERS in push.items
+    ):
+        city.items[CityDTO.WORKERS] = push.items[WorkersPush.WORKERS]
+
+
+def find_city(data, expected):
+    """Jedyne CityDTO wskazanego miasta, z załogą z ostatniego WorkersPush tego miasta.
+
+    Serwer dopisuje WorkersPush, gdy podczas odczytu rozlicza zakończone ulepszenie, cud
+    lub incydent. Lista w CityDTO pokazuje wtedy załogę sprzed tej zmiany.
+    """
+    parts = messages(data)
+    found = [
+        (i, Fields(raw))
+        for i, (name, raw) in enumerate(parts)
+        if name == "CityDTO"
+        and any(
+            bytes(v) == expected.encode()
+            for k in (CityDTO.NAME, CityDTO.DEFINITION_ID)
+            for v in Fields(raw).many(k)
+        )
+    ]
+    if len(found) != 1:
         raise ProtocolError("expected_one_CityDTO")
-    city = Fields(cities[0])
+    position, city = found[0]
+    for name, raw in parts[position + 1 :]:
+        if name == "WorkersPush":
+            update_workers(city, raw)
+    return city
+
+
+def productions(building):
+    """Kolejka budynku bez produkcji dekoracji, która biegnie obok i nie ma obsady."""
+    return [
+        p
+        for p in map(Fields, building.many(BuildingDTO.PRODUCTIONS))
+        if p.number(ProductionDTO.SOURCE) != ProductionSourceConstant.CUSTOMIZATION
+    ]
+
+
+def works(building, name):
+    """Budowa albo ulepszenie. Nieczytelny stan też blokuje korzystanie z budynku."""
+    kinds = (BuildingDTO.UPGRADE, BuildingDTO.CONSTRUCTION)
+    kind = next((k for k in kinds if k in building.items), None)
+    if kind is None:
+        return {}
+    result = {"upgrading": True}
+    try:
+        # ConstructionDTO powtarza numery pól UpgradeDTO.
+        row = Fields(building.one(kind))
+        start = timestamp(row.one(UpgradeDTO.STARTED_AT), ceil=True)
+        end = timestamp(row.one(UpgradeDTO.COMPLETE_AT), ceil=True)
+        recipe, serial = row.text(UpgradeDTO.DEFINITION_ID), row.number(UpgradeDTO.ID)
+        if start and end and end > start and row.number(UpgradeDTO.STARTED) == 1:
+            result.update(upgrade_start=start, upgrade_end=end)
+            if kind == BuildingDTO.UPGRADE and recipe == "Upgrade_" + name and serial:
+                result.update(upgrade_recipe=recipe, upgrade_serial=serial)
+    except ProtocolError, UnicodeDecodeError:
+        pass
+    return result
+
+
+def city_state(data, expected, design=None, *, complete=False):
+    city = find_city(data, expected)
     ids = [
         bytes(x).decode()
         for k in (CityDTO.NAME, CityDTO.DEFINITION_ID)
@@ -297,29 +370,7 @@ def city_state(data, expected, design=None, *, complete=False):
             turned=bool(turn),
             culture=culture,
         )
-        if BuildingDTO.UPGRADE in b.items:
-            building["upgrading"] = True
-            try:
-                upgrade = Fields(b.one(BuildingDTO.UPGRADE))
-                start = timestamp(upgrade.one(UpgradeDTO.STARTED_AT), ceil=True)
-                end = timestamp(upgrade.one(UpgradeDTO.COMPLETE_AT), ceil=True)
-                if (
-                    start
-                    and end
-                    and end > start
-                    and upgrade.text(UpgradeDTO.DEFINITION_ID) == "Upgrade_" + name
-                    and upgrade.number(UpgradeDTO.ID)
-                    and upgrade.number(UpgradeDTO.STARTED) == 1
-                ):
-                    building.update(
-                        upgrade_start=start,
-                        upgrade_end=end,
-                        upgrade_recipe=upgrade.text(UpgradeDTO.DEFINITION_ID),
-                        upgrade_serial=upgrade.number(UpgradeDTO.ID),
-                    )
-            except ProtocolError, UnicodeDecodeError:
-                # Stan nieznanego ulepszenia blokuje korzystanie z budynku.
-                pass
+        building.update(works(b, name))
         if design is not None:
             if name not in design:
                 buildings.append(building)
@@ -363,26 +414,34 @@ def timestamp(raw, *, ceil=False):
 def inventory(raw):
     # InventoryDTO i InventoryUpdateDTO mają tę samą listę wpisów.
     balances = {}
-    seen = set()
     for entry in Fields(raw).many(InventoryDTO.ENTRIES):
         row = Fields(entry)
         kind, payload = unpack(row.one(InventoryEntryDTO.DEFINITION))
         if kind != "ResourceDefinitionDTO":
             continue
         name = Fields(payload).text(ResourceDefinitionDTO.ID)
-        if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.:|-]{0,127}", name):
+        if not LABEL.fullmatch(name):
             # Nie przyjmujemy nazw spoza formatu identyfikatorów.
             continue
-        if name in seen:
+        if name in balances:
             raise ProtocolError("duplicate")
-        seen.add(name)
-        if InventoryEntryDTO.AMOUNT in row.items:
-            balances[name] = row.one(InventoryEntryDTO.AMOUNT, 0)
+        # proto3 nie zapisuje zera, więc wpis bez liczby to saldo zerowe.
+        # Długu, czyli wartości ujemnej, też nie da się wydać.
+        amount = row.number(InventoryEntryDTO.AMOUNT)
+        balances[name] = amount if amount < 2**63 else 0
     return balances
 
 
 INCIDENT = "!incident"
 WONDER = "!wonder"
+AWAY = "!away"
+PLACES = {
+    WorkerLocationType.EXPANSION: AWAY,
+    WorkerLocationType.INCIDENT: INCIDENT,
+    WorkerLocationType.TRADING: AWAY,
+    WorkerLocationType.WONDER: WONDER,
+    WorkerLocationType.TRADINGHUB: AWAY,
+}
 
 
 def workers(city):
@@ -390,7 +449,6 @@ def workers(city):
 
 
 def worker_roster(city):
-    """Osobny typ 1 pojawia się przy handlu. Nie przydzielamy go do farm."""
     if CityDTO.WORKERS not in city.items:
         return None, {"worker_issue": "worker_list_missing"}
     ids = {
@@ -403,78 +461,71 @@ def worker_roster(city):
 
 
 def worker_rows(rows, ids):
+    """Miejsce pracy każdego robotnika miasta: budynek, znacznik z PLACES albo None.
+
+    Klient uznaje robotnika za wolnego, gdy nie ma on ani miejsca, ani terminu powrotu.
+    """
     rows = list(rows)
     info = {"worker_rows": len(rows), "separate_workers": 0}
-    seen = set()
-    result = {}
+    seen, result = set(), {}
     for w in rows:
         row = Fields(w)
         worker = Fields(row.one(WorkerDTO.ID)).text(UUID.VALUE)
         if not worker or worker in seen:
             raise ProtocolError("duplicate")
         seen.add(worker)
-        role = row.number(WorkerDTO.TYPE)
-        if role == WorkerType.TRADING:
+        role, issue = row.number(WorkerDTO.TYPE), None
+        if role != WorkerType.CITY and role in WorkerType:
+            # Handlarze i załogi sprzymierzonych kultur nie pracują na farmach.
             info["separate_workers"] += 1
             continue
         if role != WorkerType.CITY:
-            return None, {
-                **info,
-                "worker_issue": "worker_role_unknown",
-                "worker_fields": sorted(row.items),
-            }
-        if set(row.items) <= {WorkerDTO.ID, WorkerDTO.TYPE}:
-            result[worker] = None
-        elif WorkerDTO.LOCATION in row.items:
-            link = Fields(row.one(WorkerDTO.LOCATION))
-            if (
-                set(row.items) <= {WorkerDTO.ID, WorkerDTO.TYPE, WorkerDTO.LOCATION}
-                and set(link.items) == {WorkerLocationDTO.TYPE, WorkerLocationDTO.NUMERIC_ID}
-                and link.number(WorkerLocationDTO.TYPE) == WorkerLocationType.INCIDENT
-                and link.number(WorkerLocationDTO.NUMERIC_ID)
-            ):
-                result[worker] = INCIDENT
-                continue
-            if (
-                set(row.items) <= {WorkerDTO.ID, WorkerDTO.TYPE, WorkerDTO.LOCATION}
-                and set(link.items) == {WorkerLocationDTO.TYPE, WorkerLocationDTO.ID}
-                and link.number(WorkerLocationDTO.TYPE) == WorkerLocationType.WONDER
-                and bytes(link.one(WorkerLocationDTO.ID)) not in ids
-                and Fields(link.one(WorkerLocationDTO.ID)).text(UUID.VALUE)
-            ):
-                result[worker] = WONDER
-                continue
-            if (
-                WorkerLocationDTO.ID not in link.items
-                or bytes(link.one(WorkerLocationDTO.ID)) not in ids
-                or link.number(WorkerLocationDTO.TYPE) == WorkerLocationType.WONDER
-            ):
-                return None, {
-                    **info,
-                    "worker_issue": "worker_binding_unknown",
-                    "worker_fields": sorted(link.items),
-                }
-            result[worker] = ids[bytes(link.one(WorkerLocationDTO.ID))]
+            issue = "worker_role_unknown"
+        elif not set(row.items) <= {
+            WorkerDTO.ID,
+            WorkerDTO.TYPE,
+            WorkerDTO.LOCATION,
+            WorkerDTO.RELEASE_AT,
+        }:
+            issue = "worker_row_unknown"
+        elif WorkerDTO.LOCATION not in row.items:
+            result[worker] = AWAY if WorkerDTO.RELEASE_AT in row.items else None
         else:
-            return None, {
-                **info,
-                "worker_issue": "worker_row_unknown",
-                "worker_fields": sorted(row.items),
-            }
+            row = Fields(row.one(WorkerDTO.LOCATION))
+            place = row.number(WorkerLocationDTO.TYPE)
+            result[worker] = (
+                ids.get(bytes(row.one(WorkerLocationDTO.ID, default=b"")))
+                if place == WorkerLocationType.BUILDING
+                else PLACES.get(place)
+            )
+            if not result[worker]:
+                issue = "worker_binding_unknown"
+        if issue:
+            return None, {**info, "worker_issue": issue, "worker_fields": sorted(row.items)}
     return result, info
 
 
-def city_details(city, buildings):
-    from collections import Counter
+def batch_time(duration, amount, full):
+    """Prawdziwy czas szkolenia. Pole duration podaje zawsze czas pełnego oddziału.
 
+    Klient liczy Ceiling(czas × (float)liczba / (float)pełny oddział).
+    """
+    if not amount or not full or amount >= full:
+        return duration
+    share = struct.unpack("<f", struct.pack("<f", amount / full))[0]
+    return math.ceil(duration * share)
+
+
+def city_details(city, buildings):
     people, result = worker_roster(city)
     assigned = None
     if people is not None:
-        assigned = Counter(uid for uid in people.values() if uid and uid not in (INCIDENT, WONDER))
+        assigned = Counter(people.values())
         result.update(
-            workers=sum(uid is None for uid in people.values()),
-            incident_workers=sum(uid == INCIDENT for uid in people.values()),
-            wonder_workers=sum(uid == WONDER for uid in people.values()),
+            workers=assigned.pop(None, 0),
+            incident_workers=assigned.pop(INCIDENT, 0),
+            wonder_workers=assigned.pop(WONDER, 0),
+            away_workers=assigned.pop(AWAY, 0),
             total_workers=len(people),
             assignments=dict(assigned),
         )
@@ -494,16 +545,20 @@ def city_details(city, buildings):
     seen = set()
     for b, raw in zip(buildings, city.many(CityDTO.BUILDINGS), strict=True):
         uid = b["uid"]
+        full = {r.name: r.quantity for r in b.get("recipes", ()) if r.target == "units"}
         jobs = []
-        for p in map(Fields, Fields(raw).many(BuildingDTO.PRODUCTIONS)):
+        times = {}
+        for p in productions(Fields(raw)):
             serial = p.one(ProductionDTO.ID, 0)
             if serial in seen:
                 raise ProtocolError("duplicate")
             seen.add(serial)
             start = timestamp(p.one(ProductionDTO.STARTED_AT, default=b""), ceil=True)
             duration = p.number(ProductionDTO.DURATION) or None
-            end = start + duration if start and duration else None
             recipe = p.text(ProductionDTO.DEFINITION_ID)
+            amount = p.number(ProductionDTO.AMOUNT) or None
+            times[serial] = batch_time(duration, amount, full.get(recipe)) if duration else None
+            end = start + times[serial] if start and duration else None
             if p.number(ProductionDTO.IS_COMPLETE) not in (0, 1):
                 raise ProtocolError("decode_failed")
             jobs.append(
@@ -517,9 +572,7 @@ def city_details(city, buildings):
                     duration=duration,
                     position=p.number(ProductionDTO.SLOT),
                     ready=bool(p.number(ProductionDTO.IS_COMPLETE)),
-                    quantity=(p.number(ProductionDTO.AMOUNT) or None)
-                    if BARRACKS.fullmatch(b["name"])
-                    else None,
+                    quantity=amount if BARRACKS.fullmatch(b["name"]) else None,
                     workers=assigned[uid] if assigned is not None else None,
                 )
             )
@@ -529,8 +582,8 @@ def city_details(city, buildings):
             for j in sorted(jobs, key=lambda p: p["position"]):
                 if j["end"]:
                     expected = j["end"]
-                elif expected and j["duration"]:
-                    expected += j["duration"]
+                elif expected and times[j["serial"]]:
+                    expected += times[j["serial"]]
                 else:
                     expected = None
                     break
@@ -574,6 +627,44 @@ def squad_mark(row):
     ).hexdigest()
 
 
+def squads(rows, buildings):
+    """Liczebność oddziałów, razem i na stanowiskach koszar.
+
+    Klient rozpoznaje oddział po budynku i stanowisku, więc liczy się ostatni wiersz pary.
+    Oddział bez żołnierzy nie ma wiersza albo ma wiersz bez liczby. Takie stanowisko jest puste.
+    """
+    stationed, others, known = {}, [], True
+    for squad in map(Fields, rows):
+        try:
+            link = Fields(squad.one(UnitSquadDTO.STATIONED_BUILDING, default=b""))
+            if not link.items:
+                others.append(squad)
+                continue
+            uid = Fields(
+                Fields(link.one(UnitStationedBuildingDTO.BUILDING_ID)).one(BuildingIdDTO.ID)
+            ).text(UUID.VALUE)
+            stationed[uid, str(link.number(UnitStationedBuildingDTO.SLOT))] = squad
+        except ProtocolError, UnicodeDecodeError:
+            others.append(squad)
+            known = False
+    totals = Counter()
+    for squad in (*stationed.values(), *others):
+        totals[squad.text(UnitSquadDTO.UNIT_DEFINITION_ID)] += squad.number(UnitSquadDTO.AMOUNT)
+    sizes = {b["uid"]: {} for b in buildings if BARRACKS.fullmatch(b["name"])}
+    types = {uid: {} for uid in sizes}
+    marks = []
+    for (uid, position), squad in stationed.items():
+        if not (amount := squad.number(UnitSquadDTO.AMOUNT)):
+            continue
+        if squad.number(UnitSquadDTO.UNIT_ID):
+            marks.append(squad_mark(squad))
+        if uid in sizes:
+            sizes[uid][position] = amount
+            types[uid][position] = squad.text(UnitSquadDTO.UNIT_DEFINITION_ID)
+    result = {"squad_values": dict(+totals), "squad_marks": marks}
+    return result | {"squad_slots": sizes, "squad_types": types} if known else result
+
+
 STONEHENGE = "Wonder_Capital_Stonehenge"
 
 
@@ -611,44 +702,94 @@ def wonder_production(raw):
     )
 
 
+def daily_bonus(raw):
+    """Stan codziennego bonusu. Gdy bonusów jest kilka, liczy się tylko podstawowy."""
+    bonuses = [Fields(row) for row in Fields(raw).many(DailyBonusPush.BONUSES)]
+    if len(bonuses) > 1:
+        bonuses = [
+            row
+            for row in bonuses
+            if Fields(row.one(DailyBonusDTO.DEFINITION, default=b"")).text(
+                DailyBonusDefinitionDTO.DEFINITION_ID, b""
+            )
+            == "daily_bonus.DailyBonus"
+        ]
+    if not bonuses:
+        return {}
+    daily = bonuses[-1]
+    last = timestamp(daily.one(DailyBonusDTO.LAST_COLLECT, default=b""))
+    result = {"daily_index": daily.number(DailyBonusDTO.COLLECTED), "daily_time": last}
+    if last and last < 253402300800 - 86400 and DailyBonusDTO.DEFINITION in daily.items:
+        # Klient odblokowuje bonus o pierwszej godzinie resetu (UTC) po ostatnim odbiorze.
+        reset = Fields(daily.one(DailyBonusDTO.DEFINITION)).number(
+            DailyBonusDefinitionDTO.RESET_TIME_IN_SECONDS
+        )
+        result["daily_next"] = last + 86400 - (last - reset) % 86400
+    return result
+
+
+# Wydarzenia mają koniec w polu 3. Nazwa jest w polu 1: wprost albo w zagnieżdżonej definicji.
+EVENTS = {
+    "ChestEventDTO": False,
+    "PiggyBankEventDTO": False,
+    "PlayerEncountersEventDTO": False,
+    "QuestlineEventDTO": False,
+    "BoardGameEventDTO": True,
+    "MergeEventDTO": True,
+    "SeasonPassEventDTO": True,
+}
+
+
+def event_ends(by_name):
+    result = {}
+    for kind, nested in EVENTS.items():
+        for raw in by_name[kind]:
+            try:
+                row = Fields(raw)
+                if nested:
+                    definition = Fields(row.one(SeasonPassEventDTO.DEFINITION))
+                    label = definition.text(SeasonPassDefinitionDTO.ID)
+                else:
+                    label = row.text(ChestEventDTO.EVENT_DEFINITION_ID)
+                end = timestamp(row.one(ChestEventDTO.END_AT, default=b""), ceil=True)
+            except ProtocolError, UnicodeDecodeError:
+                # Termin wydarzenia tylko przyspiesza następny odczyt.
+                continue
+            if end and LABEL.fullmatch(label):
+                result[label] = end
+    return result
+
+
 def startup(data, expected, design=None, *, fallback_city=None):
-    """Pełna odpowiedź startowa. Nigdy nie zapisujemy surowych DTO ani danych sesji."""
+    """Pełna odpowiedź startowa. Nigdy nie zapisujemy surowych DTO ani danych sesji.
+
+    Serwer może dopisać nowszy komunikat tego samego typu, więc obowiązuje kolejność odpowiedzi.
+    """
+    parts = messages(data)
     by_name = defaultdict(list)
-    for name, payload in messages(data):
+    for name, payload in parts:
         by_name[name].append(payload)
     if fallback_city is None:
         result = city_state(data, expected, design, complete=True)
     else:
         result = city_state(fallback_city, expected, design)
-        raw = next(raw for name, raw in messages(fallback_city) if name == "CityDTO")
-        details = city_details(Fields(raw), result["buildings"])
+        details = city_details(find_city(fallback_city, expected), result["buildings"])
         # W częściowym mieście brak wpisów nie potwierdza pustej kolejki.
         if not details["production"]:
             details["production"] = None
         result.update(details)
     result["dto_counts"] = {name: len(rows) for name, rows in by_name.items() if len(name) <= 128}
-    for key in (
-        "InventoryDTO",
-        "PlayerDTO",
-        "ResearchStateDTO",
-        "CampaignStateDTO",
-        "QuestlinesDTO",
-        "CommandersDTO",
-        "DailyBonusPush",
-        "AllianceCityDTO",
-    ):
-        if len(by_name.get(key, ())) > 1:
-            raise ProtocolError("duplicate")
-    if len(by_name["WorkersPush"]) == 1:
+    if by_name["WorkersPush"]:
         result["push_rows"] = len(
-            Fields(by_name["WorkersPush"][0]).items.get(WorkersPush.WORKERS, ())
+            Fields(by_name["WorkersPush"][-1]).items.get(WorkersPush.WORKERS, ())
         )
-    if by_name["InventoryDTO"]:
-        result["resources"] = inventory(by_name["InventoryDTO"][0])
-        for raw in by_name["InventoryUpdateDTO"]:
-            result["resources"].update(inventory(raw))
+    for name, payload in parts:
+        if name == "InventoryDTO":
+            result["resources"] = inventory(payload)
+        elif name == "InventoryUpdateDTO" and "resources" in result:
+            result["resources"].update(inventory(payload))
     if by_name["PlayerDTO"]:
-        result["era"] = Fields(by_name["PlayerDTO"][0]).text(PlayerDTO.CURRENT_AGE, b"") or None
+        result["era"] = Fields(by_name["PlayerDTO"][-1]).text(PlayerDTO.CURRENT_AGE, b"") or None
     for name, target in (
         ("ResearchStateDTO", "technologies"),
         ("CampaignStateDTO", "campaign"),
@@ -657,76 +798,39 @@ def startup(data, expected, design=None, *, fallback_city=None):
         if not by_name[name]:
             continue
         # Badania, regiony i zadania mają tę samą budowę: lista w polu 1, nazwa w 2, stan w 3.
-        rows = [Fields(r) for r in Fields(by_name[name][0]).many(ResearchStateDTO.TECHNOLOGIES)]
-        result[target] = {
-            r.text(TechnologyDTO.DEFINITION_ID): r.one(TechnologyDTO.STATE, 0)
-            for r in rows
-            if TechnologyDTO.STATE in r.items
+        rows = {
+            row.text(TechnologyDTO.DEFINITION_ID): row
+            for payload in by_name[name]
+            for row in map(Fields, Fields(payload).many(ResearchStateDTO.TECHNOLOGIES))
         }
+        result[target] = {key: row.number(TechnologyDTO.STATE) for key, row in rows.items()}
         if target == "quests":
             result["quest_progress"] = {
                 task.text(MapEntry.KEY): task.one(MapEntry.VALUE, 0)
-                for row in rows
+                for row in rows.values()
                 for task in map(Fields, row.many(QuestlineDTO.PROGRESS))
                 if MapEntry.VALUE in task.items
             }
         if target == "technologies":
             result["investments"] = {
-                r.text(TechnologyDTO.DEFINITION_ID): {
+                key: {
                     cost.text(ResourceDTO.DEFINITION_ID): cost.one(ResourceDTO.AMOUNT, 0)
-                    for cost in map(Fields, r.many(TechnologyDTO.RESOURCES))
+                    for cost in map(Fields, row.many(TechnologyDTO.RESOURCES))
                     if ResourceDTO.AMOUNT in cost.items
                 }
-                for r in rows
-                if TechnologyDTO.RESOURCES in r.items
+                for key, row in rows.items()
+                if TechnologyDTO.RESOURCES in row.items
             }
-    if by_name["UnitSquadDTO"]:
-        totals = defaultdict(int)
-        marks = []
-        positions = defaultdict(dict)
-        squad_types = defaultdict(dict)
-        unknown = False
-        barracks = {b["uid"] for b in result["buildings"] if BARRACKS.fullmatch(b["name"])}
-        for squad in map(Fields, by_name["UnitSquadDTO"]):
-            if UnitSquadDTO.AMOUNT not in squad.items:
-                unknown = True
-                continue
-            totals[squad.text(UnitSquadDTO.UNIT_DEFINITION_ID)] += squad.number(UnitSquadDTO.AMOUNT)
-            if (
-                squad.number(UnitSquadDTO.UNIT_ID)
-                and UnitSquadDTO.STATIONED_BUILDING in squad.items
-            ):
-                marks.append(squad_mark(squad))
-                try:
-                    link = Fields(squad.one(UnitSquadDTO.STATIONED_BUILDING))
-                    uid = Fields(
-                        Fields(link.one(UnitStationedBuildingDTO.BUILDING_ID)).one(BuildingIdDTO.ID)
-                    ).text(UUID.VALUE)
-                    pos = str(link.number(UnitStationedBuildingDTO.SLOT))
-                    if uid in barracks:
-                        if pos in positions[uid]:
-                            unknown = True
-                        positions[uid][pos] = squad.number(UnitSquadDTO.AMOUNT)
-                        squad_types[uid][pos] = squad.text(UnitSquadDTO.UNIT_DEFINITION_ID)
-                except ProtocolError, UnicodeDecodeError:
-                    unknown = True
-            else:
-                unknown = True
-        if not unknown:
-            result["squad_slots"] = {k: positions[k] for k in barracks}
-            result["squad_types"] = {k: squad_types[k] for k in barracks}
-        if len(marks) != len(set(marks)):
-            raise ProtocolError("duplicate")
-        result["squad_values"] = dict(totals)
-        result["squad_marks"] = marks
+    if fallback_city is None or by_name["UnitSquadDTO"]:
+        result.update(squads(by_name["UnitSquadDTO"], result["buildings"]))
     if by_name["CommandersDTO"]:
         result["commanders"] = [
             Fields(r).text(CommanderDTO.DEFINITION_ID)
-            for r in Fields(by_name["CommandersDTO"][0]).many(CommandersDTO.UNLOCKED)
+            for r in Fields(by_name["CommandersDTO"][-1]).many(CommandersDTO.UNLOCKED)
         ]
     if by_name["AllianceCityDTO"]:
         result["alliance_city"] = (
-            Fields(by_name["AllianceCityDTO"][0]).text(AllianceCityDTO.DEFINITION_ID, b"") or None
+            Fields(by_name["AllianceCityDTO"][-1]).text(AllianceCityDTO.DEFINITION_ID, b"") or None
         )
     if by_name["AllianceProductionDTO"]:
         result["alliance"] = [
@@ -734,15 +838,7 @@ def startup(data, expected, design=None, *, fallback_city=None):
             for r in by_name["AllianceProductionDTO"]
         ]
     if by_name["DailyBonusPush"]:
-        daily = Fields(Fields(by_name["DailyBonusPush"][0]).one(DailyBonusPush.BONUSES))
-        result.update(
-            daily_index=daily.number(DailyBonusDTO.COLLECTED)
-            if DailyBonusDTO.COLLECTED in daily.items
-            else None,
-            daily_time=timestamp(daily.one(DailyBonusDTO.LAST_COLLECT, default=b"")),
-        )
-        if result["daily_time"] and result["daily_time"] < 253402300800 - 86400:
-            result["daily_next"] = result["daily_time"] + 86400
+        result.update(daily_bonus(by_name["DailyBonusPush"][-1]))
     try:
         rows = by_name["CityIncidentsDTO"] or [
             row
@@ -752,17 +848,7 @@ def startup(data, expected, design=None, *, fallback_city=None):
         result["incidents"] = city_incidents(rows, expected)
     except ProtocolError, UnicodeDecodeError:
         result["incidents"] = None
-    events = {}
-    for kind in ("ChestEventDTO", "SeasonPassEventDTO"):
-        for r in map(Fields, by_name[kind]):
-            label = (
-                r.text(ChestEventDTO.EVENT_DEFINITION_ID)
-                if kind == "ChestEventDTO"
-                else Fields(r.one(SeasonPassEventDTO.DEFINITION)).text(SeasonPassDefinitionDTO.ID)
-            )
-            # W SeasonPassEventDTO koniec ma ten sam numer pola.
-            if end := timestamp(r.one(ChestEventDTO.END_AT, default=b""), ceil=True):
-                events[label] = end
+    events = event_ends(by_name)
     if events:
         result["events"] = events
     result["deadlines"] = list(events.values()) + [
@@ -781,20 +867,10 @@ def startup(data, expected, design=None, *, fallback_city=None):
                     result["deadlines"].append(wonders[0]["end"])
         except ProtocolError, UnicodeDecodeError:
             pass
-    for name, fields in (
-        (
-            "PlayerEncountersSeasonDTO",
-            (PlayerEncountersSeasonDTO.START_AT, PlayerEncountersSeasonDTO.END_AT),
-        ),
-        (
-            "TreasureHuntDTO",
-            (TreasureHuntDTO.NEXT_HUNT_PHASE_AT, TreasureHuntDTO.NEXT_REST_PHASE_AT),
-        ),
-    ):
-        for r in map(Fields, by_name[name]):
-            for tag in fields:
-                if stamp := timestamp(r.one(tag, default=b""), ceil=True):
-                    result["deadlines"].append(stamp)
+    for hunt in map(Fields, by_name["TreasureHuntDTO"]):
+        for tag in (TreasureHuntDTO.NEXT_HUNT_PHASE_AT, TreasureHuntDTO.NEXT_REST_PHASE_AT):
+            if stamp := timestamp(hunt.one(tag, default=b""), ceil=True):
+                result["deadlines"].append(stamp)
     return result
 
 

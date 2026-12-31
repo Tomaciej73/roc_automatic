@@ -160,12 +160,38 @@ def test_trade_workers_do_not_hide_farm_workers_or_inflate_free(account, journal
     assert "worker0" not in journal.read_text()
 
 
+def test_workers_away_do_not_block_planning(account, journal, store):
+    """Rozbudowa, port handlowy i odpoczynek zajmują robotnika, ale przydział pozostaje znany."""
+    place = f(2, f(1, b"inny-budynek"))
+    away = [
+        f(3, f(1, 1) + place) + f(4, f(1, 100)),
+        f(3, f(1, 3) + f(3, 7)),
+        f(3, f(1, 5) + place),
+        f(4, f(1, 100)),
+    ]
+    crews = [f(2, role) + f(3, f(1, 5) + place) for role in (2, 3, 4, 5)]
+    rows = [f(1, f(1, f"extra{n}".encode())) + row for n, row in enumerate(away + crews)]
+    state = Snapshot.model_validate(startup(with_workers(*rows), account.city))
+    assert (state.workers, state.total_workers, state.away_workers) == (1, 8, 4)
+    assert state.assignments == {"unit": 3} and state.separate_workers == 4
+    snapshot_events(account.model_copy(update={"debug": True}), state)
+    messages = [json.loads(row)["message"] for row in journal.read_text().splitlines()]
+    assert "Pracownicy: 1 wolny - 7 zajętych, poza budynkami miasta 4" in messages
+    key = store.key_for(account)
+    store.save(key, state)
+    unknown = dict(workers=None, total_workers=None, assignments=None, away_workers=0)
+    store.save(key, state.model_copy(update=unknown))
+    assert (store.stored(key).away_workers, store.stored(key).total_workers) == (4, 8)
+
+
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
         (f(2, 99), "worker_role_unknown"),
-        (f(4, 1), "worker_row_unknown"),
-        (f(3, f(1, 2)), "worker_binding_unknown"),
+        (f(5, 1), "worker_row_unknown"),
+        (f(3, f(1, 6)), "worker_binding_unknown"),
+        (f(3, f(2, f(1, b"nieznany"))), "worker_binding_unknown"),
+        (f(3, b""), "worker_binding_unknown"),
     ],
 )
 def test_unrecognized_worker_diagnostic(account, journal, extra, reason):

@@ -217,13 +217,28 @@ def test_no_guessing_from_invalid_components(error, enabled):
     assert s.buildings[0].recipe_issue and not s.offers
 
 
-def test_wonder_workers_and_daily_clock(enabled, store):
+@pytest.mark.parametrize(
+    "last, ready", [(100, 43200), (43199, 43200), (43200, 129600), (47000, 129600)]
+)
+def test_daily_bonus_returns_at_reset_hour(enabled, last, ready):
+    """Bonus wraca o stałej godzinie UTC, a nie 24 godziny po odbiorze."""
+    row = f(2, f(5, 43200)) + f(3, 8) + f(4, f(1, last))
+    raw = packet() + wrap(b"DailyBonusPush", f(1, row))
+    state, _ = production.prepare(raw, None, enabled, ready - 5000)
+    assert state.daily_next == next_sync(enabled, state, ready - 100) == ready
+    assert next_sync(enabled, state, ready + 1) == ready + 1 + enabled.sync_interval
+
+
+def test_daily_bonus_without_definition_has_no_date(enabled):
+    raw = packet() + wrap(b"DailyBonusPush", f(1, f(3, 8) + f(4, f(1, 100))))
+    state, _ = production.prepare(raw, None, enabled, 86000)
+    assert (state.daily_time, state.daily_next) == (100, None)
+
+
+def test_wonder_workers(enabled, store):
     busy = WORKER + f(3, f(1, 4) + f(2, f(1, b"wonder")))
-    daily = wrap(b"DailyBonusPush", f(1, f(3, 8) + f(4, f(1, 100))))
-    s, _ = production.prepare(packet(worker=busy) + daily, None, enabled, 86000)
+    s, _ = production.prepare(packet(worker=busy), None, enabled, 86000)
     assert (s.workers, s.total_workers, s.wonder_workers) == (0, 1, 1)
-    assert s.daily_next == 86500 and next_sync(enabled, s, 86000) == 86500
-    assert next_sync(enabled, s, 86501) == 86501 + enabled.sync_interval
     key = store.key_for(enabled)
     store.save(key, s)
     assert store.stored(key).wonder_workers == 1
@@ -261,12 +276,15 @@ def test_wonder_collect_must_match_reset_and_inventory(account, enabled):
         wrap(b"VoidResponse", b"")
         + wrap(b"InventoryUpdateDTO", wallet(4, b"research_points"))
         + wrap(b"ReworkedWonderDTO", wonder(5000, False))
+        + wrap(b"PlayerStatusIndicatorsDTO", b"")
     )
     proof = collections.evidence(reply, offer, before, None, ts=TS)
     assert not collections.verify(offer, proof, before, None)
-    assert collections.verify(offer, proof, wonder_snapshot(5000, False, 4), None).gained == {
-        "research_points": 1
-    }
+    # Punkty odnawiają się co godzinę, więc późniejszy odczyt może pokazać więcej.
+    for points in (4, 5):
+        fresh = wonder_snapshot(5000, False, points)
+        assert collections.verify(offer, proof, fresh, None).gained == {"research_points": 1}
+    assert not collections.verify(offer, proof, wonder_snapshot(5000, False, 3), None)
     with pytest.raises(ProtocolError):
         collections.evidence(reply, offer, before, None, ts=f(1, 4999))
 
@@ -297,9 +315,6 @@ def test_partial_training_estimate_and_budget(enabled):
     assert o.cost == {"coins": 3484, "food": 2017}
     assert refusal(a, s, o, 5000) is None
     assert refusal(a.model_copy(update={"spending": {}}), s, o, 5000) == "budget"
-    assert not production.prepare(city(workplace(ARMY, 3, 2)), training_catalog(), enabled, 5000)[
-        0
-    ].offers
 
 
 def test_full_training_verifies_crew_quantity_and_price(enabled):

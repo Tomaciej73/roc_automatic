@@ -155,7 +155,7 @@ async def test_unknown_version_and_empty_queue(live):
     await p.close()
     state = Snapshot.model_validate(startup(packet(5000, ()), live.city))
     assert state.production == [] and state.assignments == {"unit": 3}
-    assert inventory(wallet(0)) == {}
+    assert inventory(wallet(0)) == {"food": 0}
     assert inventory(
         f(1, f(1, f(1, b"ResourceDefinitionDTO") + f(2, f(1, b"coins"))) + b"\x10\x00")
     ) == {"coins": 0}

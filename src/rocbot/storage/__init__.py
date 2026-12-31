@@ -271,15 +271,12 @@ class Store:
         if "production" in retained:
             retained["production"] = [p for p in retained["production"] if p.uid in ids]
         if "assignments" in retained:
-            retained["incident_workers"] = old.incident_workers
-            retained["wonder_workers"] = old.wonder_workers
-        if "assignments" in retained and (
-            not retained["assignments"].keys() <= ids or state.workers is not None
-        ):
-            retained.pop("assignments")
-            retained.pop("total_workers", None)
-            retained.pop("incident_workers", None)
-            retained.pop("wonder_workers", None)
+            if retained["assignments"].keys() <= ids and state.workers is None:
+                for field in ("incident_workers", "wonder_workers", "away_workers"):
+                    retained[field] = getattr(old, field)
+            else:
+                retained.pop("assignments")
+                retained.pop("total_workers", None)
         if state.production is not None:
             retained.pop("worker_available_at", None)
         saved = state.model_copy(update={**retained, "stale": stale, "offers": []})

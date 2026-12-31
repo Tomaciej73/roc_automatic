@@ -129,6 +129,7 @@ def snapshot_events(account, state, previous=None):
             assigned_count=assigned,
             wonder_workers=state.wonder_workers,
             incident_workers=state.incident_workers,
+            away_workers=state.away_workers,
             total=state.total_workers,
         )
     event(
