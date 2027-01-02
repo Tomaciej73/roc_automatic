@@ -171,7 +171,8 @@ def read_content(entry):
         raise ProtocolError("decode_failed")
     if content.get("encoding") == "base64":
         return base64.b64decode(content["text"], validate=True)
-    return content["text"].encode("latin1")
+    # Bez base64 przeglądarka zapisuje treść, która jest poprawnym UTF-8.
+    return content["text"].encode("utf-8")
 
 
 def envelope(raw, book):
@@ -197,7 +198,14 @@ def received(entry, path, book):
         # Przeglądarka usuwa treść wcześniejszych odpowiedzi po odświeżeniu strony.
         return {"error": "no_content"}
     if "protobuf" in (content.get("mimeType") or ""):
-        return envelope(read_content(entry), book)
+        raw = read_content(entry)
+        try:
+            return envelope(raw, book)
+        except BROKEN:
+            # Znak U+FFFD zastąpił bajty, których przeglądarka nie umiała zapisać jako tekst.
+            if "\ufffd".encode() not in raw:
+                raise
+            return {"error": "damaged"}
     return {"response": body(content.get("text"), book.hide)}
 
 
@@ -264,6 +272,9 @@ def describe(entry, book):
     """Wiersze jednego wpisu nagrania. Ruch spoza serwerów gry nie daje żadnego."""
     url = urlsplit(entry["request"]["url"])
     if not (url.hostname or "").endswith(".riseofcultures.com"):
+        return
+    # Zapytanie wstępne CORS przeglądarki, bez treści gry.
+    if entry["request"]["method"] == "OPTIONS":
         return
     place = dict(host=url.hostname, path=scrub(url.path))
     messages = entry.get("_webSocketMessages")
@@ -357,8 +368,13 @@ def main():
             if row["path"] != STATIC:
                 print(line(row))
     if lost := sum(row.get("error") == "no_content" for row in found):
-        print(f"Bez treści odpowiedzi: {lost}. Przeglądarka usuwa ją po odświeżeniu strony.")
-        print("Wyeksportuj nagranie przed odświeżeniem, opis jest w docs/protocol.md.")
+        print(f"Bez treści odpowiedzi: {lost}. Przeglądarka jej nie zachowała.")
+        print(
+            "Dzieje się tak po odświeżeniu strony i przy zbyt dużym nagraniu. Opis jest w docs/protocol.md."
+        )
+    if damaged := sum(row.get("error") == "damaged" for row in found):
+        print(f"Uszkodzone odpowiedzi: {damaged}. Przeglądarka zapisała dane binarne jako tekst.")
+        print("Nagraj w Chrome, opis jest w docs/protocol.md.")
     if book.unknown:
         print(f"Poza schematem {book.client}: " + ", ".join(sorted(book.unknown)))
         print("Gra ma nowszą wersję albo nową wiadomość. Odtwórz schemat z tego nagrania:")

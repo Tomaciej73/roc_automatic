@@ -86,7 +86,7 @@ Połączenie używa STOMP. Adres i token podaje `SocketLoginResponse`, w nagrani
 | `chat/rpc` | Zapytania z `X-Correlation: 1`, na przykład `get-history` |
 | `chat/markasread` | Znacznik przeczytania |
 
-Temat czatu sojuszu ma postać `alliance-<numer>`. Poza adresem ten rozdział opiera się wyłącznie na kodzie klienta. Dotychczasowe nagrania nie zawierają ramek gniazda. Bot się z nim nie łączy.
+Temat czatu sojuszu ma postać `alliance-<numer>`. Opis pochodzi z kodu klienta, a `pelne1.har` potwierdził kolejność CONNECT, SUBSCRIBE, zdarzenia `events` i `get-history`. Bot się z nim nie łączy.
 
 ## Odczyt nagrania
 
@@ -100,7 +100,7 @@ PYTHONPATH=src python -m rocbot.protocol.har nagranie.har -o wynik.json
 
 Pierwsze polecenie wypisuje listę wymian, drugie pełną treść jednej z nich, trzecie zapisuje całość. Opcje `--wpis` i `-o` można połączyć. `--nazwy` pokazuje nicki, nazwy sojuszy, komunikaty serwera i pozostałe napisy z portalu. Wynik nadal opisuje konto, więc nie dodawaj go do repozytorium.
 
-Wpis, którego nie da się odczytać, ma oznaczenie `decode_failed`. Oznaczenie `no_content` mówi, że przeglądarka nie zapisała treści odpowiedzi. Liczbę takich wpisów dekoder podaje na końcu.
+Wpis, którego nie da się odczytać, ma oznaczenie `decode_failed`. Oznaczenie `no_content` mówi, że przeglądarka nie zapisała treści odpowiedzi. Oznaczenie `damaged` mówi, że przeglądarka zapisała dane binarne jako tekst i zgubiła część bajtów. Liczbę wpisów `no_content` i `damaged` dekoder podaje na końcu.
 
 Dekoder wybiera schemat według wersji klienta zapisanej w nagraniu. Jeśli go nie ma, używa ostatniego znanego. Pole, wartość listy albo adres poza schematem trafia do zestawienia na końcu, co zwykle oznacza nową wersję gry. Takie pole ma w wyniku klucz `?numer`.
 
@@ -119,18 +119,20 @@ Odczyt opiera się na metadanych Unity w wersji 31. Jeżeli wydawca zmieni forma
 
 Zwykłe odświeżenie strony pomija katalog i gniazdo. Pełne nagranie wymaga wyczyszczenia pamięci gry przed startem.
 
+Użyj **Chrome**. Nagranie z Edge 149 miało uszkodzone prawie wszystkie odpowiedzi binarne.
+
 1. Zatrzymaj bota poleceniem `/etc/init.d/roc stop`. Dwie sesje jednego konta przerywają się nawzajem.
-2. Zaloguj się do gry z zamkniętymi narzędziami deweloperskimi, żeby hasło nie trafiło do nagrania.
+2. Zaloguj się do gry z zamkniętymi narzędziami deweloperskimi. Logowanie przy otwartej karcie Network zapisuje hasło w pliku jawnym tekstem, także w wersji sanitized.
 3. W tej samej karcie otwórz `https://eu0.riseofcultures.com/robots.txt`. Gra przestanie działać, ale zostaniesz w jej domenie.
 4. Otwórz narzędzia deweloperskie (F12). Na karcie Application, w sekcji Storage, zostaw zaznaczone tylko IndexedDB. Odznacz Cookies i kliknij Clear site data.
-5. Na karcie Network włącz Preserve log, wybierz filtr All i wyłącz Disable cache.
-6. Wejdź na `https://eu0.riseofcultures.com/` i poczekaj na miasto. Na liście powinien być wpis `stomp`. Kliknij wiersz `gamedesign` i kartę Response. Powinna się pojawić treść, a nie „Failed to load response data”.
+5. Na karcie Network **wyłącz** Preserve log i Disable cache. Wybierz filtr All.
+6. Wejdź na `https://eu0.riseofcultures.com/` i poczekaj na miasto. Na liście powinien być wpis `stomp`. Od razu kliknij wiersz `gamedesign` (POST) i kartę Response, zanim grafika gry wyprze go z pamięci przeglądarki. Powinna się pojawić treść, a nie „Failed to load response data”.
 7. Wykonaj badane czynności w odstępach około 10 s.
 8. **Bez odświeżania strony** wybierz Export HAR (sanitized) i zapisz `pelne.har`.
 9. Żeby zapisać stan po zmianach, wyczyść listę Network, odśwież stronę, poczekaj na miasto i wyeksportuj drugi plik, na przykład `pelne2.har`.
 10. Zamknij kartę z grą i uruchom bota poleceniem `/etc/init.d/roc start`.
 
-Jeśli w kroku 6 pojawi się ekran logowania, zaloguj się, wyczyść listę Network i zacznij od kroku 3.
+Jeśli w kroku 6 pojawi się ekran logowania, **zamknij narzędzia deweloperskie**, zaloguj się i zacznij od kroku 3.
 
 Odświeżenie strony usuwa w Chrome treść wszystkich wcześniejszych odpowiedzi. W pliku zostają wtedy same adresy, także przy włączonym Preserve log. Pojedyncza odpowiedź może mieć do 20 MB, a katalog ma już 18,5 MB, dlatego warto go sprawdzić w kroku 6.
 

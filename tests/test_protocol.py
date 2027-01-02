@@ -227,6 +227,22 @@ def test_malformed_entry_does_not_hide_the_rest(tmp_path):
     assert [har.line(row).split()[1] for row in broken[:5:4]] == ["?", "gniazdo"]
 
 
+def test_damaged_and_preflight_entries(tmp_path, monkeypatch, capsys):
+    raw = wrap("HappinessChangeDTO", field(2, 2**64 - 20))
+    polish = wrap("PlayerDTO", field(2, "Zażółć".encode()))
+    entries = [call("/game/startup", b"", data) for data in (raw, raw, polish)]
+    protobuf = "application/x-protobuf"
+    entries[1]["response"]["content"] = dict(mimeType=protobuf, text=raw.decode(errors="replace"))
+    entries[2]["response"]["content"] = dict(mimeType=protobuf, text=polish.decode())
+    entries.append(call("/game/startup", b"", b""))
+    entries[3]["request"]["method"] = "OPTIONS"
+    path = recording(tmp_path, *entries)
+    found, _ = har.rows(path)
+    assert [row.get("error") for row in found] == [None, "damaged", None]
+    monkeypatch.setattr("sys.argv", ["har", str(path)])
+    assert har.main() == 0 and "Uszkodzone odpowiedzi: 1." in capsys.readouterr().out
+
+
 def test_unknown_address_is_reported_without_request_body(tmp_path):
     known = ("/game/startup", "/game/loading-process", "/core/api/x")
     entries = [call(path, b"", wrap("UUID", b"")) for path in (*known, "/game/nowosc")]
