@@ -1,4 +1,4 @@
-# RoCBot 0.14.1
+# RoCBot 0.15.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -33,16 +33,16 @@ Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne sa
 | Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po utracie sesji, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
 | statystyki | Salda, liczba budynków, wielkość kolejki i statystyki zweryfikowanych przyrostów za 1 h, 24 h i łącznie | Wyniki walk z potwierdzeń syntetycznych |
 | pracownicy | Liczba wolnych i zajętych, przydziały i prognozy zwolnienia | Rezerwa i rozdzielenie dostępnych pracowników na oferty |
-| zbieranie zasobów | Wybrane domy, farmy, iron_pendant, bronze_bracelet i opcjonalnie punkty badań ze Stonehenge | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
-| produkcja | Start pustych farm wiejskich i domowych, uzupełnianie czynnej kolejki z zachowaniem receptury. Poziom, czasy, plon bazowy i obsada z gry | Ranking według preferencji i wydajności na pracownika |
-| incydenty | Zdarzenia własnego miasta, przydzieleni pracownicy i wolna załoga po rezerwie | Brak przydziału i rozwiązywania |
-| budowa i ulepszenia | Odczyt budynków, ekspansji i terminów oraz opcjonalny odbiór ukończonego ulepszenia koszar piechoty i farmy wiejskiej | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
-| badania | Kody stanów i wkłady | Wybór propozycji i rezerwy |
+| zbieranie zasobów | Monety, żywność i towary ze wszystkich domów, farm i warsztatów z katalogu oraz opcjonalnie punkty badań ze Stonehenge | Weryfikacja odpowiedzi oraz rozliczenie po restarcie |
+| produkcja | Farmy i warsztaty: start, uzupełnianie i wybór czasu. Poziom, czasy, koszt, plon i obsada z gry | Ranking według braków i wydajności na pracownika |
+| incydenty | Sprawdzanie nowych, wysłanie ludzi i odbiór nagrody w stolicy | Obsada po rezerwie, bez klejnotów |
+| budowa i ulepszenia | Rozpoczynanie i odbiór ulepszeń. Nowych budynków i ekspansji bot nie stawia | Sprawdzenie wymagań, rezerw i kolejności |
+| badania | Wpłata punktów, odblokowanie badania i wpłaty we własny cud | Kolejka `punkty_badań`, priorytety i rezerwy |
 | szkolenie wojska | Kolejki, obsada, liczebność i opcjonalny odbiór oddziałów. Opcjonalne szkolenie od zera i uzupełnianie wszystkich rodzajów wojsk | Jednostki, ceny i czasy z katalogu gry |
 | bitwy | Regiony kampanii, dowódcy i wybrane terminy | Sprawdzanie prób, dowódcy i limitu strat dla czterech rodzajów walk |
 | sojusz | Typ miasta i lista produkcji | Limity wkładu oraz wybór oferty |
 | handel | Wolne miejsca, zakończone sprzedaże i opcjonalny odbiór zapłaty | Wycena nadwyżek i deficytów, limity ofert |
-| nagrody | Stan zadań i codziennego bonusu | Filtr darmowych propozycji i termin ważności |
+| nagrody | Bonus dzienny i zadania dzienne. Zadania fabularne tylko do odczytu | Filtr darmowych propozycji i termin ważności |
 | kody bonusowe | Brak zapisu EU | Lista użytkownika, historia, odrzucanie powtórzeń i kodów wygasłych |
 | optymalizacja miasta | Lokalne wskazówki po polsku, jeśli są dostępne definicje | Ruch, obrót, zamiana, zasięg statyczny, progi premii i ochrona wybranych pól. Bez zmian w grze |
 
@@ -60,6 +60,18 @@ docker compose logs --tail 100 roc
 ```
 
 Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy każdym `up`. Warstwy mogą pochodzić z pamięci podręcznej. Nazwa `rocbot:${ROC_VERSION}` to lokalny tag. Budowanie może wymagać pobrania obrazu bazowego Pythona i zależności. Samo `docker compose build` buduje obraz bez uruchamiania usługi.
+
+### Nowa wersja gry
+
+Przy logowaniu bot porównuje wersję gry z tą, na której go sprawdzono. Gdy jest inna, pobiera dwa publiczne pliki klienta (około 150 MB, tylko do pamięci), odtwarza z nich format wiadomości i porównuje te, których używa. Adresy plików podaje strona gry. Na czas sprawdzania potrzeba około 400 MB wolnej pamięci.
+
+| Wynik | Działanie |
+|---|---|
+| Bez istotnych zmian | Praca trwa, w logu jest „Nowa wersja gry …, zgodna” |
+| Zmieniony format | Zlecenia wstrzymane, miasto nadal czytane, w logu lista zmian |
+| Nie udało się sprawdzić | Zlecenia wstrzymane, ponowna próba najwcześniej po godzinie |
+
+Wynik jest zapisany w `client-check.json` w katalogu danych i wspólny dla wszystkich kont. Porównanie dotyczy formatu. Zmiany zasad gry przy tym samym formacie nie wykryje, wtedy chronią potwierdzenia zleceń i limit odmów. `numer_wznowienia` nie jest potrzebny.
 
 ### Aktualizacja w istniejącym klonie z init.d
 

@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.15.0 – 2027-01-02
+
+- Nowa wersja gry nie zatrzymuje już konta. Bot pobiera publiczne pliki klienta, odtwarza format i porównuje wiadomości, których używa. Bez zmian pracuje dalej.
+- Przy istotnych zmianach albo nieudanym sprawdzeniu wstrzymuje zlecenia, dalej czyta miasto i podaje w logu, co się zmieniło.
+- Tabela możliwości w README odpowiada obecnemu kodowi.
+
 ## 0.14.1 – 2027-01-02
 
 - `ROC_VERSION=latest` w .env. Aktualizacja to `git pull` i restart, bez zmiany numeru. Numer wydania jest w komentarzu w .env.example, w pliku VERSION i w logu startu.

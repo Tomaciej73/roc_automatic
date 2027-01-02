@@ -544,9 +544,11 @@ def test_shortage_and_nothing_to_do_are_explained():
     assert "wool 5 na Technology_New," in line
     assert "deben 250 na Technology_New (miasto tego nie produkuje)" in line
     assert "ic do zrobienia" in text(operation="task", result="nothing")
-    versions = dict(client_version="9.9.9", supported="1.153.0")
-    stop = text(operation="account", result="new_game_version", details=versions)
-    assert "9.9.9" in stop and "ponowne sprawdzenie" in stop
+    version = dict(client_version="9.9.9", supported="1.153.0", changes=["A: b"], count=3)
+    stop = text(operation="game_version", result="version_changed", details=version)
+    assert "9.9.9 zmienia format (A: b i 2 innych). Wstrzymuję zlecenia" in stop
+    good = text(operation="game_version", result="version_compatible", details=version)
+    assert "zgodna" in good and "Wstrzymuję" not in good
 
 
 def farms(state, recipes, queues, bonus=None, workers=0):

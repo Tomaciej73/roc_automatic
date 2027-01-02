@@ -37,7 +37,7 @@ Klient rozpoznaje odmowę gry po niezerowym `errorType`, a statusu HTTP przy tym
 | Kod | Nazwa | Klient | RoCBot |
 |---:|---|---|---|
 | 555876709 | REQUEST_SESSION_EXPIRED | Okno wygasłej sesji | Nowe logowanie po `wznowienie_sesji_po`. Zapis nie został wykonany, po świeżym odczycie bot może zaplanować go od nowa, najwyżej dwa razy z rzędu |
-| 1619735240 | REQUEST_CLIENT_OUT_OF_DATE | Przeładowanie do nowej wersji | Nowe logowanie z numerem nowej wersji. `eu_potwierdzone` zatrzymuje potem konto do czasu aktualizacji bota |
+| 1619735240 | REQUEST_CLIENT_OUT_OF_DATE | Przeładowanie do nowej wersji | Nowe logowanie z numerem nowej wersji. Zlecenia ruszają, gdy porównanie formatu nie wykaże istotnych zmian |
 | 1890651362 | REQUEST_CONCURRENCY_TIMEOUT | Tekst serwera albo ogólny komunikat | Odroczenie. Zapis nie został wykonany, bot może zaplanować go od nowa |
 | 1344618096 | PRODUCTION_NO_FREE_PRODUCTION_SLOT | Tekst serwera albo ogólny komunikat | Zlecenie odrzucone, konto pracuje dalej |
 | 52884052 | GENERAL_UNKNOWN | Tekst serwera albo ogólny komunikat | Odroczenie. Zapis rozliczany jak po [utracie odpowiedzi](contract.md#utrata-odpowiedzi) |
@@ -109,7 +109,7 @@ Dekoder wybiera schemat według wersji klienta zapisanej w nagraniu. Jeśli go n
 1. Nagraj ładowanie gry według instrukcji poniżej.
 2. Uruchom `PYTHONPATH=src python -m rocbot.protocol.extract nagranie.har`. Skrypt pobierze z publicznego CDN dwa pliki klienta (około 150 MB) do `var/client`, zapisze nowe pliki .proto, schemat i `names.py` oraz wypisze różnice względem poprzedniej wersji.
 3. Sprawdź różnice w wiadomościach używanych przez bota. Zmień `VERSION` w [schema.py](../src/rocbot/protocol/schema.py) i uruchom testy.
-4. `VERSION` w [production.py](../src/rocbot/providers/production.py) zmień osobno, dopiero po potwierdzeniu zapisów. Do tego czasu bot na nowej wersji zatrzymuje konto, podaje w logu obie wersje i nie wysyła zmian. Po aktualizacji bota i restarcie usługi konto rusza samo, bez zmiany `numer_wznowienia`.
+4. `VERSION` w [production.py](../src/rocbot/providers/production.py) zmień osobno, dopiero po potwierdzeniu zapisów. Do tego czasu bot sam porównuje format przez `rocbot.protocol.check`. Zgodna wersja pracuje dalej. Przy istotnych zmianach zlecenia są wstrzymane, a log podaje zmienione typy i operacje.
 
 Po dopisaniu w kodzie bota importu nowej wiadomości uruchom `python -m rocbot.protocol.extract` bez argumentów. Odświeży to `names.py` z zapisanego schematu. Zgodność pilnuje test.
 

@@ -107,11 +107,21 @@ def describe(payload, zone):
             for r in d["needs"]
         ]
         return "Najbliższe braki: " + ", ".join(rows)
-    if result == "new_game_version":
-        return (
-            f"Wyszła nowa wersja gry {d['client_version']}, bot jest sprawdzony na {d['supported']}. "
-            "Zatrzymuję konto, potrzebne ponowne sprawdzenie i test"
-        )
+    if op == "game_version":
+        seen = d["client_version"]
+        if result == "version_check":
+            return f"Nowa wersja gry {seen}. Sprawdzam zgodność, pobieram około 150 MB"
+        if result == "version_compatible":
+            return f"Nowa wersja gry {seen}, zgodna. Pracuję dalej"
+        if result == "orders_held":
+            return f"Wersja gry {seen}: zlecenia wstrzymane, tylko czytam miasto"
+        if result == "version_changed":
+            rest = d["count"] - len(d["changes"])
+            more = f" i {rest} innych" if rest > 0 else ""
+            what = f"zmienia format ({'; '.join(d['changes'])}{more})"
+        else:
+            what = "nie daje się sprawdzić, ponowię za godzinę"
+        return f"Nowa wersja gry {seen} {what}. Wstrzymuję zlecenia, miasto czytam dalej"
     if op == "collect_units" and result == "unconfirmed":
         text = "Odbiór wojska niepotwierdzony. Zapisy zablokowane, ponowię tylko odczyt."
         if d.get("expected") is not None:

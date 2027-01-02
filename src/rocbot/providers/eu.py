@@ -12,6 +12,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt,
 
 from rocbot.logging import event, mask
 from rocbot.policies import refusal
+from rocbot.protocol.check import client_files
 from rocbot.protocol.names import (
     CityDTO,
     GameDesignRequest,
@@ -19,7 +20,7 @@ from rocbot.protocol.names import (
     SoftErrorType,
     WrappedResponse,
 )
-from rocbot.providers import Pending, collections, production, wire
+from rocbot.providers import Pending, collections, compat, production, wire
 from rocbot.validation import Declined, Pause, ProtocolError, SessionExpired, Temporary
 
 PORTAL = "https://eu-play.riseofcultures.com"
@@ -94,6 +95,11 @@ class ReadOnly:
             trust_env=False,
         )
         self.session = None
+        self.version = None
+        self.files = None
+        # Lista zmian w formacie nowej wersji gry. None oznacza brak wyniku.
+        self.changes = None
+        self.told = None
         self.ready = False
         self.design = None
         self.current = None
@@ -239,6 +245,7 @@ class ReadOnly:
         if not match:
             raise ProtocolError("client_version")
         self.version = match[1]
+        self.files = client_files(page.text)
         meta = dict(
             clientVersion=self.version,
             deviceHardware="Browser",
@@ -283,6 +290,44 @@ class ReadOnly:
             raise ProtocolError("invalid_session")
         mask(token)
         self.session = token
+
+    @property
+    def compatible(self):
+        """Wersja sprawdzona przy wydaniu bota albo nowsza bez zmian w używanym formacie."""
+        return self.version == production.VERSION or self.changes == []
+
+    async def _check_version(self):
+        """Nową wersję porównaj z używanym formatem. Wynik trafia do dziennika raz na logowanie."""
+        if self.version == production.VERSION:
+            return
+
+        def started():
+            event(self.account, "accounts", "game_version", "version_check", client_version=seen)
+
+        seen = self.version
+        self.changes = await compat.changes(seen, self.files, started)
+        result = (
+            "version_unknown"
+            if self.changes is None
+            else "version_changed"
+            if self.changes
+            else "version_compatible"
+        )
+        if self.told != (self.session, result):
+            self.told = (self.session, result)
+            event(
+                self.account,
+                "accounts",
+                "game_version",
+                result,
+                level="INFO" if self.compatible else "ERROR",
+                client_version=seen,
+                supported=production.VERSION,
+                changes=(self.changes or [])[:12],
+                count=len(self.changes or []),
+            )
+        elif not self.compatible:
+            event(self.account, "accounts", "game_version", "orders_held", client_version=seen)
 
     async def _read(self, operation):
         if operation not in READS or not self.session:
@@ -474,6 +519,8 @@ class ReadOnly:
                     client_version=self.version,
                     server=urlsplit(self.server).hostname,
                 )
+            if isinstance(self, Verified):
+                await self._check_version()
             # Pełny odczyt przy każdym cyklu, również po wcześniejszym braku miasta.
             data = await self._read("startup")
             parts = wire.messages(data)
@@ -502,9 +549,7 @@ class ReadOnly:
             if not self.ready:
                 await self._catalog()
             slots = None
-            if self.version == production.VERSION and (
-                not self.ready or "TradeManager" in self.account.modules
-            ):
+            if self.compatible and (not self.ready or "TradeManager" in self.account.modules):
                 slots = await self._trade_slots()
             if has_city:
                 result = self.parse(data)
@@ -522,7 +567,7 @@ class ReadOnly:
                     result.update(summary)
                 else:
                     result = result.model_copy(update=summary)
-            if isinstance(self, Verified):
+            if isinstance(self, Verified) and self.compatible:
                 extra = list(collections.offers(result, self.account, self.book, time.time()))
                 result = result.model_copy(update={"offers": result.offers + extra})
                 self.current = result
@@ -558,20 +603,13 @@ class Verified(ReadOnly):
     def parse(self, data):
         self.current = None
         self.people = None
-        if self.version != production.VERSION:
-            event(
-                self.account,
-                "accounts",
-                "account",
-                "new_game_version",
-                level="ERROR",
-                client_version=self.version,
-                supported=production.VERSION,
-            )
-            raise Pause("game_version")
         if self.account.city != "City_Capital":
             raise Pause("version")
-        state, self.people = production.prepare(data, self.design, self.account, time.time())
+        state, people = production.prepare(data, self.design, self.account, time.time())
+        if not self.compatible:
+            # Miasto czytamy dalej, ale bez ofert nie powstanie żadne zlecenie.
+            return state.model_copy(update={"offers": []})
+        self.people = people
         self.current = state
         return state
 
@@ -583,7 +621,7 @@ class Verified(ReadOnly):
             or not self.session
             or not state
             or offer not in state.offers
-            or self.version != production.VERSION
+            or not self.compatible
             or offer.operation not in self.capabilities
             or OPERATIONS[offer.operation][0] not in self.account.modules
         ):

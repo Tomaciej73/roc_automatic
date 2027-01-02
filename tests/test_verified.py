@@ -14,6 +14,7 @@ from rocbot.accounts import Runner
 from rocbot.logging.messages import describe
 from rocbot.models import Offer, Receipt, Snapshot
 from rocbot.protocol.names import SoftErrorType
+from rocbot.providers import compat
 from rocbot.providers.eu import GAME, ReadOnly, Verified, create_provider
 from rocbot.providers.production import VERSION, body, evidence, overspent, prepare, verify
 from rocbot.providers.wire import Fields, inventory, startup
@@ -152,8 +153,11 @@ async def test_no_write_in_passive_mode(mode, live, store):
 async def test_unknown_version_and_empty_queue(live):
     p = create_provider(live, SecretStr("local"))
     p.version = "changed"
-    with pytest.raises(Pause, match="version"):
-        p.parse(packet(5000))
+    # Bez wyniku sprawdzenia nowej wersji miasto jest tylko czytane.
+    state = p.parse(packet(5000))
+    assert state.production and not state.offers
+    with pytest.raises(Pause):
+        await p.execute(prepare(packet(5000), None, live, 5000)[0].offers[0])
     await p.close()
     state = Snapshot.model_validate(startup(packet(5000, ()), live.city))
     assert state.production == [] and state.assignments == {"unit": 3}
@@ -653,35 +657,41 @@ async def test_refused_catalog_and_market_do_not_stop_account(live, store, code)
     await provider.close()
 
 
-async def test_new_game_version_requires_update_before_writes(live, store):
-    versions = [VERSION, "9.9.9"]
-    paths = []
+@pytest.mark.parametrize("found", [[], ["BuildingDTO: level"], None])
+async def test_new_game_version_is_checked_before_writes(live, store, monkeypatch, found):
+    """Zgodna wersja pracuje dalej, a zmieniona lub niesprawdzona tylko czyta miasto."""
+    now = int(time.time())
+    asked, writes = [], []
+    names = {"data": "a" * 32, "wasm": "b" * 32}
 
-    def handler(req):
-        paths.append(req.url.path)
+    async def changes(version, files, notify):
+        asked.append((version, files))
+        return found
+
+    monkeypatch.setattr(compat, "changes", changes)
+
+    def dispatch(req):
+        if str(req.url) == GAME + "/":
+            page = f'clientVersion = "9.9.9"; "/{"a" * 32}.data" "/{"b" * 32}.wasm"'
+            return httpx.Response(200, text=page)
         if req.url.path == "/game/startup":
-            if paths.count("/game/startup") == 2:
-                code = SoftErrorType.REQUEST_CLIENT_OUT_OF_DATE
-                return httpx.Response(202, content=f(5, code))
-            return httpx.Response(200, content=packet(5000, ()))
-        raise AssertionError(req.url.path)
+            return httpx.Response(200, content=packet(now))
+        if req.url.path == "/game/gamedesign":
+            return httpx.Response(200, content=design())
+        if req.url.path.startswith("/game/trading"):
+            return httpx.Response(200, content=wrap(b"TradeOfferSlotsDTO", b"\x10\x00"))
+        if req.url.path.startswith("/game/"):
+            writes.append(req.url.path)
+            return httpx.Response(202, content=f(5, 123))
+        return portal(req)
 
-    provider = client(live, handler)
-    login = provider._login
-
-    async def updated():
-        await login()
-        provider.version = versions.pop(0)
-
-    provider._login = updated
+    provider = Verified(live, SecretStr("local"), httpx.MockTransport(dispatch))
     runner = Runner(live, provider, store)
     assert await runner.cycle() and await runner.cycle()
-    assert provider.needs_login
-    assert await runner.cycle() is None
-    row = store.db.execute("SELECT state, reason FROM accounts").fetchone()
-    assert tuple(row) == ("paused", "game_version") and not versions
-    # Ponowny start usługi sprawdza wersję od nowa, więc po aktualizacji bota konto rusza samo.
-    assert store.restore(live)[1] is None
+    assert asked == [("9.9.9", names)] * 2
+    assert bool(writes) is (found == [])
+    row = store.db.execute("SELECT state FROM accounts").fetchone()
+    assert row[0] == "scheduled" and store.stored(runner.key).buildings
     await provider.close()
 
 

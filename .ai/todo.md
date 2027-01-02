@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2027-01-02** · Lokalnie **0.14.1** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.15.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — wdrożyć 0.14.1 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
+**Następny krok** — wdrożyć 0.15.0 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -134,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.15.0 | Automatyczne porównanie formatu nowej wersji gry. Adresy plików klienta podaje strona gry, bez nagrania. Na plikach 1.153.0 wynik to brak zmian, zmiany sprawdzono na zmodyfikowanym schemacie. Prawdziwej aktualizacji gry jeszcze nie było. Dalej: odbiór zadań fabularnych, wymaga nagrania. |
 | 2027-01-02 | 0.14.1 | Stały tag `latest` z numerem wydania w komentarzu .env.example. Kod bota bez zmian. Sprawdzono budowę, wykrycie zmiany kodu i test Compose z init.d. |
 | 2027-01-02 | 0.14.0 | Osobny plik ustawień i hasła dla każdego konta w katalogach `konta` i `secrets`. Starszy układ z ACC.ini nadal działa. Sprawdzono testami w Dockerze oraz testem Compose i init.d. Do potwierdzenia na VPS: uprawnienia nowych plików i dwa konta naraz. |
 | 2027-01-02 | 0.13.1 | Zrzut z VPS pokazał farmy z kolejką 3×60 min, które bot uzupełniałby bez końca, choć 10 min daje więcej na godzinę. Kolejki przechodzą teraz na najlepszy czas i najlepszą farmę. Sprawdzono testami i symulacją, bez próby na żywo. |
