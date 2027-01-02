@@ -1,4 +1,4 @@
-# RoCBot 0.12.0
+# RoCBot 0.12.1
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -76,7 +76,7 @@ sed -i "s/^ROC_VERSION=.*/ROC_VERSION=$(cat VERSION)/" .env
 docker compose logs --no-log-prefix --tail 100 -f roc
 ```
 
-W instalacji wskazującej ten klon skrypt w /etc/init.d korzysta z aktualnego scripts/roc. Polecenia start i restart używają VERSION. Przy różnicy w .env wyświetlają ostrzeżenie i stosują wersję projektu dla tego wywołania. Ręczne polecenia Compose nadal korzystają z lokalnego .env. Gdy brakuje obrazu, init.d buduje go lokalnie. Jeśli kod zmienił się pod tym samym tagiem, wykonaj `docker compose build roc` przed restartem.
+W instalacji wskazującej ten klon skrypt w /etc/init.d korzysta z aktualnego scripts/roc. Polecenia start i restart używają VERSION. Przy różnicy w .env wyświetlają ostrzeżenie i stosują wersję projektu dla tego wywołania. Ręczne polecenia Compose nadal korzystają z lokalnego .env. Gdy brakuje obrazu albo powstał z innego kodu niż obecny, init.d buduje go od nowa. Budowa przerywa się, jeśli `ROC_VERSION` nie zgadza się z plikiem VERSION.
 
 Przed wymianą kontenera init.d sprawdza pliki, Compose i konfigurację kont. Błąd budowy lub brak jakiegokolwiek poprawnego konta przy błędnej konfiguracji przerywa start przed wymianą. Przy częściowym błędzie pozostałe poprawne konta mogą działać. Konfiguracja ze wszystkimi kontami celowo wyłączonymi jest poprawna. Po rozpoczęciu wymiany kontenera nie ma automatycznego powrotu do wcześniejszego obrazu.
 
@@ -95,8 +95,8 @@ cd /opt/rocbot
 Ścieżka docelowa jest argumentem. Bez niego instalator używa bieżącego projektu. Skrypt tworzy brakujące pliki, sprawdza konfigurację, uruchamia testy wydania, buduje obraz i rejestruje usługę. Nie uruchamia kont. Katalog instalacji i skrypty powinny być zapisywalne tylko przez administratora. Instalacja do osobnego katalogu zachowuje istniejące pliki docelowe. Sekrety uzupełnij w katalogu docelowym.
 
 1. W ACC.ini zmień `użytkownik` i `świat` na wartości konta. Świat to identyfikator worldId. Host jest odczytywany z odpowiedzi. Niezgodność zatrzyma konto.
-2. Ustaw `klucz_hasła` i w odpowiadającym mu polu lokalnego JSON wprowadź hasło. Domyślna ścieżka to `secrets/passwords.json`. Przykładowy kształt pliku to `{"pierwsze":"","drugie":""}`. Puste hasła są odrzucane. Compose montuje plik jako Docker Secret tylko do odczytu. Instalator nadaje mu uprawnienia 0640 oraz grupę usługi. Jeśli edytor podmienił plik, przywróć prawa i zrestartuj usługę.
-3. Zacznij od `tryb = obserwacja` i `włączone = tak` w wybranej sekcji. Po sprawdzeniu świata, wersji i logów możesz przejść do symulacji. Każde konto musi mieć odrębny login i alias bez danych prywatnych.
+2. Nazwij sekcję konta, np. `[konto:tomek]`, i pod tą samą nazwą wpisz hasło w `secrets/passwords.json`: `{"tomek": "HASŁO"}`. Ta nazwa pojawia się też w logach. Dla kolejnych kont dodaj następne sekcje i wpisy, np. `{"tomek": "HASŁO1", "ola": "HASŁO2"}`. Puste hasła są odrzucane. Compose montuje plik jako Docker Secret tylko do odczytu. Instalator nadaje mu uprawnienia 0640 oraz grupę usługi. Jeśli edytor podmienił plik, przywróć prawa i zrestartuj usługę.
+3. Zacznij od `tryb = obserwacja` i `włączone = tak` w wybranej sekcji. Po sprawdzeniu świata, wersji i logów możesz przejść do symulacji. Każde konto musi mieć odrębny login i nazwę bez danych prywatnych.
 
 ```bash
 /etc/init.d/roc start
@@ -196,7 +196,6 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 |---|---|
 | dostawca, tryb | eu_tylko_odczyt obsługuje odczyt. eu_potwierdzone wymaga stolicy i wersji 1.153.0. Obserwacja raportuje, symulacja sprawdza propozycje bez zapisu zamiaru, wykonanie zezwala wyłącznie na obsługiwane zmiany. Wymaga eu_potwierdzone |
 | diagnostyka | tak włącza DEBUG dla danego konta. Wielkość liter nie ma znaczenia. Ustawienie konta ma pierwszeństwo przed ogólnym |
-| alias_logów | Opcjonalna publiczna nazwa wyświetlana w obu dziennikach, konsoli i statusie. Domyślna nazwa pochodzi z nagłówka sekcji. Każde włączone konto musi mieć odrębną nazwę |
 | minimalny_odstęp, odstęp_synchronizacji, limit_czasu, maksymalne_opóźnienie | W sekundach. Odpowiednio 10, 1800, 30 i 21600. Zdarzenie lub potrzeba potwierdzenia może przyspieszyć odczyt. Retry-After może wydłużyć przerwę |
 | limit_logowań, wznowienie_sesji_po | Domyślnie 3 logowania na godzinę. Po utracie lub konflikcie sesji domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. Ponowne logowanie może wylogować telefon |
 | numer_wznowienia | Po usunięciu przyczyny trwałej pauzy zwiększ liczbę i zrestartuj usługę. Nie usuwa nierozliczonych operacji |
@@ -243,8 +242,8 @@ Od wersji 0.3.1 bot szuka profilu po skrócie loginu (`użytkownik` bez rozróż
 
 | Zmiana | Skutek |
 |---|---|
-| `[konto:pierwsze]` na `[konto:tomek]` lub zmiana `alias_logów` | Historia, terminy, limity, pauzy i nierozliczone operacje zostają przy koncie |
-| Zmiana hasła lub nazwy `klucz_hasła` | Historia zostaje. Nazwa klucza musi odpowiadać wpisowi w pliku z hasłami. Bez prawidłowej wartości konto czeka na poprawę konfiguracji |
+| `[konto:pierwsze]` na `[konto:tomek]` | Historia, terminy, limity, pauzy i nierozliczone operacje zostają przy koncie |
+| Zmiana hasła | Historia zostaje. Nazwa z nagłówka musi odpowiadać wpisowi w pliku z hasłami. Bez prawidłowej wartości konto czeka na poprawę konfiguracji |
 | Inny login, świat lub miasto | Osobny profil. Poprzedni pozostaje w bazie |
 | Nowy VPS | Zatrzymaj poprzednią usługę i przenieś cały katalog ROC_DATA_DIR wraz z plikami SQLite, własny .env, ACC.ini i plik z hasłami. Sam klon Git nie zawiera historii. Sprawdź prawa dostępu do plików i uruchom tylko jedną instancję |
 
@@ -252,14 +251,9 @@ Gdy starsza wersja zapisała kilka historii dla tego samego profilu, bot wstrzym
 
 ### Które konto jest widoczne w logach
 
-Nazwa wyświetlana pochodzi z pola `alias_logów` albo z nagłówka sekcji. W istniejącej sekcji, np. `[konto:pierwsze]`, możesz ustawić poniższe wartości.
+Nazwa w logach pochodzi z nagłówka sekcji, np. `[konto:tomek]`. Starsze pliki z polami `alias_logów` i `klucz_hasła` nadal działają, ale nie są już potrzebne.
 
-```ini
-alias_logów = tomek
-diagnostyka = TAK
-```
-
-W ACC.ini pozostaw `świat = 2`. W konsoli i statusie zobaczysz `tomek@EU2`. Plik JSONL zachowuje oddzielne pola `account` i `world` oraz pełny czas z datą. Pole `message` zawiera krótki komunikat, a `details` zawiera wartości do filtrowania. Wpis `klucz_hasła` służy wyłącznie do odczytu hasła.
+W ACC.ini pozostaw `świat = 2`. W konsoli i statusie zobaczysz `tomek@EU2`. Plik JSONL zachowuje oddzielne pola `account` i `world` oraz pełny czas z datą. Pole `message` zawiera krótki komunikat, a `details` zawiera wartości do filtrowania.
 
 Przykładowy fragment konsoli dla jednego wolnego pracownika i szesnastu zajętych
 

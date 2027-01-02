@@ -484,6 +484,9 @@ def read_config(file: Path):
             values = options(ini[section])
             if "id" in values:
                 raise Issue("identyfikator konta podaj w nagłówku sekcji")
+            # Nazwa z nagłówka jest też kluczem hasła i etykietą w logach. Starsze pliki mogą
+            # nadal podawać osobny klucz_hasła lub alias_logów.
+            values.setdefault("password_secret", label)
             account = Account.model_validate({**base.model_dump(), **values, "id": label})
             if account.enabled:
                 key = account.username.casefold()

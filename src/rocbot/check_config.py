@@ -21,7 +21,11 @@ def check(paths, *, allow_partial=False):
         try:
             password(paths.secrets, a)
         except (OSError, ValueError) as exc:
-            print(f"[{label}] klucz_hasła — {validation_details(exc)}", file=sys.stderr)
+            print(
+                f"[{label}] hasło — {validation_details(exc)}. Wpis w pliku z hasłami musi "
+                "mieć nazwę z nagłówka [konto:nazwa]",
+                file=sys.stderr,
+            )
             continue
         valid += 1
         modules = ", ".join(pl.MODULES[m] for m in a.modules) or "tylko synchronizacja"

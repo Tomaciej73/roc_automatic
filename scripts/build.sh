@@ -22,7 +22,7 @@ docker build --quiet "${args[@]}" --target verify . >/dev/null || { echo "Weryfi
 candidate="rocbot:candidate-$$"
 trap 'docker image rm "$candidate" >/dev/null 2>&1 || :' EXIT
 echo "Buduję obraz do testów wersji $version."
-docker build --quiet "${args[@]}" --build-arg "VERSION=$version" -t "$candidate" . >/dev/null || { echo "Budowanie obrazu nie powiodło się." >&2; exit 1; }
+docker build --quiet "${args[@]}" --build-arg "VERSION=$version" --build-arg "SOURCE=$(bash scripts/digest.sh)" -t "$candidate" . >/dev/null || { echo "Budowanie obrazu nie powiodło się." >&2; exit 1; }
 echo "Sprawdzam obsługę usługi, ponowne uruchamianie i trwałość danych."
 scripts/smoke.sh "$candidate"
 docker tag "$candidate" "rocbot:$version"

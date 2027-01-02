@@ -35,7 +35,9 @@ def test_unicode_config(tmp_path):
     assert not errors and len(accounts) == 1
     a = accounts[0]
     assert settings.debug and a.debug and a.modules == tuple(pl.MODULES)
-    assert a.id == a.password_secret == "Łódź" and a.username == "Żaneta"
+    # Jedna nazwa z nagłówka wystarcza za klucz hasła i nazwę w logach.
+    assert "klucz_hasła" not in text and "alias_logów" not in text
+    assert a.id == a.password_secret == a.display_name == "Łódź" and a.username == "Żaneta"
     assert a.city == "City_Mayas" and a.worker_reserve == 2
 
 

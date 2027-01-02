@@ -75,9 +75,16 @@ start_service() {
     [[ -f $ROC_SECRETS ]] || { report BŁĄD "brak pliku haseł wskazanego przez ROC_SECRETS"; return 6; }
     [[ -d $ROC_DATA_DIR && -d $ROC_LOG_DIR ]] || { report BŁĄD "sprawdź katalogi ROC_DATA_DIR i ROC_LOG_DIR"; return 6; }
     compose config -q || { report BŁĄD "błędna konfiguracja Docker Compose"; return 6; }
-    if ! docker image inspect "$image" >/dev/null 2>&1; then
-        report INFORMACJA "brak lokalnego obrazu $image, buduję go z Dockerfile"
-        compose build roc || { report BŁĄD "budowa $image nie powiodła się, przerwano przed wymianą kontenera"; return 1; }
+    local built source=
+    if [[ -d src && -f scripts/digest.sh ]]; then source=$(bash scripts/digest.sh); fi
+    built=$(docker image inspect -f '{{index .Config.Labels "rocbot.source"}}' "$image" 2>/dev/null) || built=brak
+    if [[ $built == brak || ( -n $source && $built != "$source" ) ]]; then
+        if [[ $built == brak ]]; then
+            report INFORMACJA "brak lokalnego obrazu $image, buduję go z Dockerfile"
+        else
+            report INFORMACJA "obraz $image powstał z innego kodu, buduję go od nowa"
+        fi
+        compose build --build-arg "SOURCE=$source" roc || { report BŁĄD "budowa $image nie powiodła się, przerwano przed wymianą kontenera"; return 1; }
         docker image inspect "$image" >/dev/null || { report BŁĄD "po budowie brakuje obrazu $image"; return 1; }
     fi
     # Walidator działa bez logowania do gry i bez otwierania bazy.

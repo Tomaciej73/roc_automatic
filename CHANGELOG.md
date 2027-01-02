@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.12.1 – 2027-01-02
+
+- Nazwa z `[konto:tomek]` jest od razu kluczem hasła w `secrets/passwords.json` i nazwą w logach. Pola `klucz_hasła` i `alias_logów` zniknęły z przykładu. Starsze pliki z tymi polami nadal działają.
+- init.d przebudowuje obraz, gdy kod się zmienił, nawet przy tym samym numerze wersji. Obraz ze starym kodem nie może już dostać numeru nowej wersji.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.12.1.
+
 ## 0.12.0 – 2027-01-02
 
 - `punkty_badań` ustala kolejność wydawania punktów badań: badania, cud świata, jedno z nich albo nazwa konkretnej technologii lub cudu. Domyślnie tylko badania, puste pole wstrzymuje wydawanie.

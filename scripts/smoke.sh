@@ -14,7 +14,7 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$work"/{var/data,var/dziennik-Łódź,scripts,secrets}
-cp scripts/{roc,env.sh} "$work/scripts/"
+cp scripts/{roc,env.sh,digest.sh} "$work/scripts/"
 cp compose.yaml .dockerignore "$work/"
 printf '%s\n' "${image#*:}" > "$work/VERSION"
 cp ACC.example.ini "$work/ACC.ini"
@@ -92,6 +92,20 @@ sed -i "s/^ROC_VERSION=.*/ROC_VERSION=$version/" .env
 [[ $(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q roc)") == "$rebuilt" ]]
 [[ $inode == "$(stat -c %i "$db")" ]]
 [[ $(docker compose ps -q roc) != "$cid" ]]
+# Ten sam numer wersji i zmieniony kod też wymagają nowego obrazu, a bez zmian nie.
+first=$(docker image inspect -f '{{.Id}}' "$rebuilt")
+"$service" restart > restart.log
+[[ $(docker image inspect -f '{{.Id}}' "$rebuilt") == "$first" ]]
+echo '# zmiana kodu' >> src/rocbot/__init__.py
+"$service" restart > restart.log
+grep -q 'powstał z innego kodu' restart.log
+[[ $(docker image inspect -f '{{.Id}}' "$rebuilt") != "$first" ]]
+# Numer, który nie pasuje do kodu, przerywa budowę.
+cp .env good.env
+sed -i 's/^ROC_VERSION=.*/ROC_VERSION=9.9.9/' .env
+if docker compose build roc > build.log 2>&1; then exit 1; fi
+grep -q 'a kod ma wersję' build.log
+cat good.env > .env
 rc=0
 timeout 2 "$service" logs > dump || rc=$?
 [[ $rc == 124 ]]

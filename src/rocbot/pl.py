@@ -345,7 +345,7 @@ RESULTS = {
 }
 
 REASONS = {
-    "missing_password": "brak prawidłowego hasła. Sprawdź klucz_hasła i odpowiadający mu wpis w pliku JSON",
+    "missing_password": "brak prawidłowego hasła. Plik z hasłami musi mieć wpis o nazwie z nagłówka [konto:nazwa]",
     "missing_or_invalid_credentials_or_provider": "sprawdź plik z hasłami, klucz konta i ustawienia dostawcy",
     "ambiguous_account": "w bazie jest kilka historii tego konta, sprawdź kopie bazy przed wznowieniem",
     "configuration": "błąd konfiguracji",

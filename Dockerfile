@@ -16,8 +16,13 @@ FROM base AS runtime
 COPY src src
 COPY VERSION .
 ARG VERSION
+# Numer z .env nie może opisywać innego kodu. Dopuszczamy tylko dopisek wydania wstępnego.
+RUN if [ -n "$VERSION" ] && [ "${VERSION%%-pre.*}" != "$(cat VERSION)" ]; then echo "ROC_VERSION=$VERSION, a kod ma wersję $(cat VERSION). Wykonaj git pull i popraw .env." >&2; exit 1; fi
 RUN if [ -n "$VERSION" ]; then printf '%s\n' "$VERSION" > VERSION; fi
 RUN chmod -R a+rX src VERSION
 USER 10001:10001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 CMD ["python","-m","rocbot.health"]
 CMD ["python","-m","rocbot"]
+# Odcisk kodu źródłowego. Po nim init.d poznaje, że obraz trzeba zbudować od nowa.
+ARG SOURCE
+LABEL rocbot.source="$SOURCE"

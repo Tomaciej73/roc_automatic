@@ -1,4 +1,4 @@
-# Kontrakt EU w RoCBot 0.12.0
+# Kontrakt EU w RoCBot 0.12.1
 
 ## Co zostało sprawdzone
 
