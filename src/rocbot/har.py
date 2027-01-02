@@ -112,7 +112,11 @@ def check(path):
     with path.open(encoding="utf-8-sig") as src:
         entries = json.load(src)["log"]["entries"]
     account = SimpleNamespace(
-        city="City_Capital", coin_interval=600, empty_farms=True, empty_barracks=False
+        city="City_Capital",
+        coin_interval=600,
+        empty_farms=True,
+        empty_barracks=False,
+        workshops=False,
     )
     results = Counter()
     state = None

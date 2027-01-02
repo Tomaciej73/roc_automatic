@@ -1,5 +1,13 @@
 # Historia zmian
 
+## 0.10.0 – 2027-01-02
+
+- Automatyczny podział pracowników: wojsko, potem ulepszenia, potem produkcja. Gdy brakuje ludzi, bot przestaje uzupełniać tylko tyle kolejek, ile trzeba, zaczynając od kończących się najwcześniej. Nie czeka na zadanie, na które go nie stać.
+- `priorytety_produkcji = AUTO` wybiera towar, którego według katalogu najbardziej brakuje na ulepszenia i wojsko.
+- Praca warsztatów (`praca_warsztatów`), rozpoczynanie ulepszeń (`rozpoczynaj_ulepszenia`) i odbiór zadań dziennych (`odbieraj_zadania`). Domyślnie wyłączone.
+- Towary epoki w kosztach mają nazwy podane przez grę dla danego gracza, bez listy w kodzie.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.10.0.
+
 ## 0.9.0 – 2027-01-02
 
 - Domy, warsztaty, koszary, jednostki, ceny i cele ulepszeń stolicy pochodzą z katalogu gry. Awans epoki nie wymaga już zmian w kodzie. Wcześniej bot po cichu pomijał budynki o nowych nazwach, na przykład `Home_Small_2` i minojskich łuczników.

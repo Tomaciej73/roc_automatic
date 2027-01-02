@@ -100,6 +100,7 @@ def refusal(a, s: Snapshot, o: Offer, now):
         "collect",
         "collect_wonder",
         "reward",
+        "collect_task",
         "collect_units",
         "collect_sale",
         "finish_upgrade",
@@ -109,7 +110,9 @@ def refusal(a, s: Snapshot, o: Offer, now):
         return "workers"
     if a.spending != "AUTO" and any(v > a.spending.get(k, 0) for k, v in o.cost.items()):
         return "budget"
-    locked = a.reserves if o.operation in ("research", "build", "upgrade") else protected(a, s)
+    # Szkolenie i produkcja z katalogu nie czekają, aż uzbiera się na ulepszenie.
+    own = o.operation in ("research", "build", "upgrade", "train") or o.output
+    locked = a.reserves if own else protected(a, s)
     if any(v and v + locked.get(k, 0) > (s.resources or {}).get(k, 0) for k, v in o.cost.items()):
         return "resources"
     if o.technology and (s.technologies or {}).get(o.technology) != 2:
@@ -209,6 +212,68 @@ def refusal(a, s: Snapshot, o: Offer, now):
                 if not ready:
                     return "not_finished"
     return None
+
+
+def staffing(a, state, now):
+    """Zadanie czekające na ludzi i budynki, których kolejek nie warto teraz uzupełniać.
+
+    Kolejność: wojsko, ulepszenia, produkcja. Kolejki produkcji kończą się najpóźniej jak trzeba:
+    wystarczy zwolnić tyle osób, ilu brakuje, zaczynając od budynków kończących najwcześniej.
+    """
+    waiting = None
+    # Sprawdź wszystko poza ludźmi. Zadanie, na które nas nie stać, nie może wstrzymywać produkcji.
+    staffed = state.model_copy(update={"workers": 10**6})
+    for module, operation in (("ArmyManager", "train"), ("ConstructionManager", "upgrade")):
+        if module not in a.modules:
+            continue
+        offers = [
+            o
+            for o in state.offers
+            if o.operation == operation
+            and priority_rank(
+                a.army_priority if operation == "train" else a.construction_priority, o.target
+            )
+            is not None
+        ]
+        ready = [o for o in offers if refusal(a, staffed, o, now) is None]
+        if ready:
+            first = min(ready, key=lambda o: (o.workers, sum(o.cost.values())))
+            missing = first.workers + reserve_workers(a, operation) - state.workers
+            if missing <= 0:
+                return first, set()
+            held, freed = set(), 0
+            releases = state.worker_releases or {}
+            for uid in sorted(releases, key=lambda uid: (releases[uid], uid)):
+                held.add(uid)
+                freed += (state.assignments or {}).get(uid, 0)
+                if freed >= missing:
+                    return first, held
+            continue
+        later = [
+            o
+            for o in offers
+            if o.available_at
+            and o.available_at > now
+            and refusal(a, staffed, o.model_copy(update={"available_at": None}), now) is None
+        ]
+        if later and waiting is None:
+            waiting = min(later, key=lambda o: (sum(o.cost.values()), o.available_at))
+    return (waiting, {waiting.uid}) if waiting else (None, set())
+
+
+def demand(state):
+    """Ile czego trzeba na najbliższe ulepszenia i pełne oddziały, według katalogu."""
+    need = {}
+    known = state.technologies or {}
+    for b in state.buildings:
+        plans = []
+        if b.upgrade and b.upgrade.cost and all(known.get(t) == 2 for t in b.upgrade.research):
+            plans.append((b.upgrade.cost, 1))
+        plans += [(r.cost, b.slots or 1) for r in b.recipes if r.unit and r.cost]
+        for cost, times in plans:
+            for name, amount in cost.items():
+                need[name] = need.get(name, 0) + amount * times
+    return need
 
 
 # Zapas na różnicę zegarów. Zbyt wczesny odbiór bonusu skończyłby się odmową.

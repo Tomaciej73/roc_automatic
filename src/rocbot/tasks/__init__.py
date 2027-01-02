@@ -6,7 +6,15 @@ from itertools import combinations
 from time import monotonic, time
 
 from rocbot.logging import event
-from rocbot.policies import expected_yield, priority_rank, protected, refusal, reserve_workers
+from rocbot.policies import (
+    demand,
+    expected_yield,
+    priority_rank,
+    protected,
+    refusal,
+    reserve_workers,
+    staffing,
+)
 from rocbot.providers import Pending
 from rocbot.tasks.layout import footprint, improvement
 from rocbot.validation import Declined, SessionExpired, Temporary, receipt
@@ -53,6 +61,12 @@ class ProductionManager(Manager):
         deficit = max(0, target - supply) / max(1, target)
         cost = sum(v / max(1, stock.get(k, 0)) for k, v in o.cost.items())
         output = o.output.get(o.target)
+        if a.production_priority == ("AUTO",) and output:
+            # Najpierw to, czego najbardziej brakuje na ulepszenia i wojsko.
+            hourly = expected_yield(b, output) * 3600 / o.duration
+            people = o.workers or (state.assignments or {}).get(o.uid, 0)
+            shortage = demand(state).get(o.target, 0) / (supply + 1)
+            return (shortage, hourly / max(1, people), 0, b.bonus or 0, b.level or 0)
         urgency = a.weights.get(category, 0) * (1 + deficit) / (1 + cost)
         if not output:
             return (urgency, 0, not passive, b.bonus or 0, b.level or 0)
@@ -68,6 +82,26 @@ class ProductionManager(Manager):
 
     def select(self, a, state):
         candidates = super().select(a, state)
+        task, held = staffing(a, state, time())
+        if task:
+            # Nowe zlecenia zabrałyby ludzi, na których czeka ważniejsze zadanie.
+            waits = not task.available_at
+            candidates = [
+                o
+                for o in candidates
+                if o.uid not in held and not (waits and o.workers and o.operation == "produce")
+            ]
+        if a.production_priority == ("AUTO",):
+            # Kolejka ma wystarczyć do następnego odczytu, jeśli jest taka receptura.
+            slots = {b.uid: b.slots or 0 for b in state.buildings}
+            long = {o.uid for o in candidates if o.duration * slots[o.uid] >= a.sync_interval}
+            candidates = [
+                o
+                for o in candidates
+                if o.uid not in long
+                or not o.workers
+                or o.duration * slots[o.uid] >= a.sync_interval
+            ]
         durations = [m * 60 for m in a.production_minutes]
         return sorted(
             (
@@ -90,8 +124,15 @@ class ConstructionManager(Manager):
 
     def select(self, a, state):
         done = [o for o in state.offers if o.operation == "finish_upgrade" and a.finish_upgrades]
+        planned = [o for o in super().select(a, state) if o.operation != "finish_upgrade"]
+        # Gdy na nic nie stać, w dzienniku wystarczy najbliższy cel.
+        now = time()
+        planned = [o for o in planned if not refusal(a, state, o, now)] or planned
+        army = staffing(a, state, now)[0]
+        if army and army.operation == "train":
+            planned = [o for o in planned if o.operation != "upgrade"]
         return done + sorted(
-            (o for o in super().select(a, state) if o.operation != "finish_upgrade"),
+            planned,
             key=lambda o: (
                 priority_rank(a.construction_priority, o.target),
                 -sum(o.output.values()) / o.duration,
@@ -120,13 +161,19 @@ class CombatManager(Manager):
 
 
 class RewardManager(Manager):
-    operations = ("reward",)
+    operations = ("reward", "collect_task")
 
     def select(self, a, state):
         return [
             o
             for o in super().select(a, state)
-            if (a.collect_daily if o.target == "daily_bonus" else a.rewards)
+            if (
+                a.collect_tasks
+                if o.operation == "collect_task"
+                else a.collect_daily
+                if o.target == "daily_bonus"
+                else a.rewards
+            )
         ]
 
 

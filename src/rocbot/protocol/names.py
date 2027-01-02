@@ -131,6 +131,12 @@ class CollectAcceptedTradeOfferRequest:
     OFFER_ID = 2
 
 
+class CollectTaskRequest:
+    ID = 1
+    COMPLETED_AT = 2
+    EXPECTED_PROGRESS = 3
+
+
 class CommanderDTO:
     DEFINITION_ID = 1
 
@@ -195,6 +201,10 @@ class DailyBonusPush:
 class Duration:
     SECONDS = 1
     NANOS = 2
+
+
+class ExpectedTaskProgressionDTO:
+    PROGRESS = 1
 
 
 class FinishUpgradeRequest:
@@ -310,10 +320,26 @@ class PlayerIncidentsDTO:
     CITY_INCIDENTS = 1
 
 
+class PlayerSpecificDTO:
+    GOODS = 1
+    UNLOCKED_GOODS = 2
+
+
 class PlayerTradeOfferDTO:
     TRADE_PARTNER = 1
     OFFER = 2
     IS_NPC = 3
+
+
+class PoolTaskDTO:
+    PLAYER_ID = 1
+    PROGRESS = 2
+    SELECTOR = 3
+    TASK_POOL_ENTRY_ID = 4
+
+
+class PoolTaskListDTO:
+    POOL_TASKS = 1
 
 
 class ProductionCancelRequest:
@@ -424,6 +450,10 @@ class RequiredWorkersDTO:
     DYNAMIC_VALUE_DEFINITION_ID = 3
     REQUIRED_WORKERS = 4
     DYNAMIC_LUA_SCRIPT = 5
+
+
+class ResearchRequirementDTO:
+    ID = 1
 
 
 class ResearchStateDTO:
@@ -584,6 +614,12 @@ class StartBattleRequest:
     BATTLE_ID = 2
     DATA = 3
     LOCATION = 4
+
+
+class StartUpgradeRequest:
+    BUILDING_ID = 1
+    STARTED_AT = 2
+    RESERVED_WORKER_IDS = 3
 
 
 class TechnologyDTO:

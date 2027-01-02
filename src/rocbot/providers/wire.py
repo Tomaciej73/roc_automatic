@@ -12,7 +12,7 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
-from rocbot.models import Recipe
+from rocbot.models import Recipe, Upgrade
 from rocbot.protocol.names import (
     UUID,
     ActionComponentDTO,
@@ -42,6 +42,9 @@ from rocbot.protocol.names import (
     MapEntry,
     PlayerDTO,
     PlayerIncidentsDTO,
+    PlayerSpecificDTO,
+    PoolTaskDTO,
+    PoolTaskListDTO,
     ProductionComponentDTO,
     ProductionDTO,
     ProductionSourceConstant,
@@ -49,6 +52,7 @@ from rocbot.protocol.names import (
     QuestlineDTO,
     RequiredWorkerDTO,
     RequiredWorkersDTO,
+    ResearchRequirementDTO,
     ResearchStateDTO,
     ResourceDefinitionDTO,
     ResourceDTO,
@@ -73,6 +77,7 @@ from rocbot.protocol.names import (
     WrappedResponse,
 )
 from rocbot.protocol.protobuf import Fields, decode, field, unpack
+from rocbot.protocol.schema import Schema, load
 from rocbot.validation import ProtocolError
 
 
@@ -103,7 +108,7 @@ class Definition:
     level: int | None = None
     recipes: tuple[Recipe, ...] = ()
     recipe_issue: bool = False
-    upgrade_to: str | None = None
+    upgrade: Upgrade | None = None
 
 
 LABEL = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.:|-]{0,127}")
@@ -126,14 +131,18 @@ def other_costs(row):
 
 
 def training_cost(row):
-    """Wartości ujemne zasobów w katalogu dla pełnego oddziału."""
+    """Wartości ujemne zasobów w katalogu dla pełnego oddziału lub jednego zlecenia."""
     if other_costs(row):
         return None
+    return price(row.many(ProductionComponentDTO.RESOURCE_CHANGES_ON_START))
+
+
+def price(changes):
     cost = {}
-    for asset in map(Fields, row.many(ProductionComponentDTO.RESOURCE_CHANGES_ON_START)):
+    for asset in map(Fields, changes):
         name, amount = asset.text(ResourceDTO.DEFINITION_ID), asset.number(ResourceDTO.AMOUNT)
-        # Klejnotów nie wydajemy. Nazwa z „|” to towar zależny od epoki, którego saldo ma inną nazwę.
-        if name in cost or name == "premium" or "|" in name or not 2**64 - 2**31 < amount < 2**64:
+        # Klejnotów nie wydajemy.
+        if name in cost or name == "premium" or not 2**64 - 2**31 < amount < 2**64:
             return None
         cost[name] = 2**64 - amount
     return cost or None
@@ -201,12 +210,11 @@ def recipe_for(name, raw):
         WORKSHOP.fullmatch(name)
         and row.number(ProductionComponentDTO.TYPE) == ProductionType.WORKER
     ):
-        # Receptura służy do odbioru gotowych towarów. Bot nie zleca pracy warsztatom.
         goods = Fields(
             Fields(row.one(ProductionComponentDTO.FINISH)).one(ActionComponentDTO.RESOURCE_CHANGES)
         )
         target, quantity = goods.text(ResourceDTO.DEFINITION_ID), goods.number(ResourceDTO.AMOUNT)
-        cost = None
+        cost = training_cost(row)
     elif (
         BARRACKS.fullmatch(name) and row.number(ProductionComponentDTO.TYPE) == ProductionType.UNIT
     ):
@@ -247,20 +255,84 @@ def building_recipes(name, definition, components):
         return None, (), True
 
 
-def upgrade_target(components):
+def upgrade_for(components):
+    """Cel, czas, załoga, koszt i wymagania ulepszenia. Nieznane wymaganie blokuje start."""
     rows = [Fields(data) for kind, data in components if kind == "UpgradeComponentDTO"]
-    return rows[0].text(UpgradeComponentDTO.TARGET, b"") or None if len(rows) == 1 else None
+    if len(rows) != 1 or not (target := rows[0].text(UpgradeComponentDTO.TARGET, b"")):
+        return None
+    plain = Upgrade(to=target)
+    try:
+        row = rows[0]
+        start = Fields(row.one(UpgradeComponentDTO.START))
+        count = Fields(row.one(UpgradeComponentDTO.WORKERS_REQUIRED))
+        needs = defaultdict(list)
+        for kind, data in map(unpack, start.many(ActionComponentDTO.REQUIREMENTS)):
+            needs[kind].append(Fields(data).text(ResearchRequirementDTO.ID))
+        if (
+            needs.keys() - {"ResearchRequirementDTO", "GoodRequirementDTO"}
+            or start.items.keys()
+            - {ActionComponentDTO.REQUIREMENTS, ActionComponentDTO.RESOURCE_CHANGES}
+            or Fields(row.one(UpgradeComponentDTO.DURATION)).items.keys() - {Duration.SECONDS}
+        ):
+            return plain
+        return Upgrade(
+            to=target,
+            duration=Fields(row.one(UpgradeComponentDTO.DURATION)).number(Duration.SECONDS),
+            workers=count.number(RequiredWorkersDTO.AMOUNT),
+            cost=price(start.many(ActionComponentDTO.RESOURCE_CHANGES)),
+            research=needs["ResearchRequirementDTO"],
+            goods=needs["GoodRequirementDTO"],
+        )
+    except ProtocolError, ValueError:
+        return plain
+
+
+class Catalog(dict):
+    """Definicje budynków oraz cele zadań z puli, w postaci zadanie -> cząstka -> ilość."""
+
+    tasks = {}
+
+
+def task_goals(raw):
+    book = Schema(load())
+    return {
+        entry["id"]: {part["id"]: part["amount"] for part in entry["tasks"]}
+        for entry in book.decode("TaskPoolDefinitionDTO", raw).get("task_entries", [])
+        if entry.get("id")
+        and entry.get("tasks")
+        and not entry.get("or_condition")
+        and all(isinstance(part.get("amount"), int) for part in entry["tasks"])
+    }
+
+
+def own_goods(buildings, goods):
+    """Towary epoki mają w katalogu nazwę wspólną, a gra podaje ich odpowiedniki dla gracza."""
+
+    def own(cost):
+        return cost and {goods.get(name, name): amount for name, amount in cost.items()}
+
+    for b in buildings:
+        if b.get("recipes"):
+            b["recipes"] = [r.model_copy(update={"cost": own(r.cost)}) for r in b["recipes"]]
+        if b.get("upgrade"):
+            b["upgrade"] = b["upgrade"].model_copy(update={"cost": own(b["upgrade"].cost)})
 
 
 def definitions(data):
     _, inner = messages(data)[0]
-    result = {}
+    result = Catalog()
+    result.tasks = {}
     for key, wire, value in decode(inner):
         if key != GameDesignResponse.CONTENT:
             continue
         if wire != 2:
             raise ProtocolError("definition_wire")
         kind, body = unpack(value)
+        if kind == "TaskPoolDefinitionDTO":
+            try:
+                result.tasks |= task_goals(body)
+            except ProtocolError, ValueError, KeyError:
+                pass
         if kind != "BuildingDefinitionDTO":
             continue
         d = Fields(body)
@@ -308,7 +380,7 @@ def definitions(data):
             radius,
             emission,
             *building_recipes(name, d, components),
-            upgrade_target(components),
+            upgrade_for(components),
         )
     if not result:
         raise ProtocolError("missing_building_definitions")
@@ -431,7 +503,7 @@ def city_state(data, expected, design=None, *, complete=False):
                 width=w,
                 height=h,
                 full_at=d.full_at,
-                upgrade_to=d.upgrade_to,
+                upgrade=d.upgrade,
                 swappable=d.swappable and not building["skin"],
                 thresholds=list(d.thresholds),
                 radius=d.radius,
@@ -812,6 +884,21 @@ def event_ends(by_name):
     return result
 
 
+def finished_tasks(raw, goals):
+    """Zadania, w których każda cząstka osiągnęła cel z katalogu."""
+    result = {}
+    for task in map(Fields, Fields(raw).many(PoolTaskListDTO.POOL_TASKS)):
+        name = task.text(PoolTaskDTO.TASK_POOL_ENTRY_ID)
+        progress = {
+            row.text(MapEntry.KEY): row.number(MapEntry.VALUE)
+            for row in map(Fields, task.many(PoolTaskDTO.PROGRESS))
+        }
+        goal = goals.get(name)
+        if goal and all(progress.get(part, 0) >= amount for part, amount in goal.items()):
+            result[name] = goal
+    return result
+
+
 def startup(data, expected, design=None, *, fallback_city=None):
     """Pełna odpowiedź startowa. Nigdy nie zapisujemy surowych DTO ani danych sesji.
 
@@ -841,7 +928,24 @@ def startup(data, expected, design=None, *, fallback_city=None):
         elif name == "InventoryUpdateDTO" and "resources" in result:
             result["resources"].update(inventory(payload))
     if by_name["PlayerDTO"]:
-        result["era"] = Fields(by_name["PlayerDTO"][-1]).text(PlayerDTO.CURRENT_AGE, b"") or None
+        player = Fields(by_name["PlayerDTO"][-1])
+        result["era"] = player.text(PlayerDTO.CURRENT_AGE, b"") or None
+        try:
+            own = Fields(player.one(PlayerDTO.PLAYER_SPECIFIC, default=b""))
+            goods = {
+                row.text(MapEntry.KEY): row.text(MapEntry.VALUE)
+                for row in map(Fields, own.many(PlayerSpecificDTO.GOODS))
+            }
+            result["unlocked_goods"] = [
+                goods[name]
+                for raw in own.many(PlayerSpecificDTO.UNLOCKED_GOODS)
+                if (name := bytes(raw).decode()) in goods
+            ]
+            own_goods(result["buildings"], goods)
+        except ProtocolError, UnicodeDecodeError:
+            pass
+    if by_name["PoolTaskListDTO"] and getattr(design, "tasks", None):
+        result["tasks_ready"] = finished_tasks(by_name["PoolTaskListDTO"][-1], design.tasks)
     for name, target in (
         ("ResearchStateDTO", "technologies"),
         ("CampaignStateDTO", "campaign"),

@@ -21,6 +21,7 @@ type Action = Literal[
     "train",
     "battle",
     "reward",
+    "collect_task",
     "bonus",
     "trade",
     "alliance",
@@ -39,6 +40,17 @@ class Recipe(Model):
     quantity: int = Field(gt=0, le=2**31 - 1)
     cost: Goods | None = None
     unit: ID | None = None
+
+
+class Upgrade(Model):
+    """Ulepszenie z katalogu. Brak kosztu oznacza, że bot nie może go rozpocząć."""
+
+    to: ID
+    duration: Annotated[int, Field(gt=0, le=31536000)] | None = None
+    workers: Amount = 0
+    cost: Goods | None = None
+    research: list[ID] = []
+    goods: list[ID] = []
 
 
 class Building(Model):
@@ -63,7 +75,7 @@ class Building(Model):
     upgrade_start: Moment | None = None
     upgrade_end: Moment | None = None
     upgrade_recipe: ID | None = None
-    upgrade_to: ID | None = None
+    upgrade: Upgrade | None = None
     upgrade_serial: Amount | None = None
     emission: Amount | None = None
     radius: Amount | None = None
@@ -169,6 +181,9 @@ class Snapshot(Model):
     trade_accepted: Amount | None = None
     worker_releases: dict[ID, Moment] | None = None
     era: ID | None = None
+    unlocked_goods: list[ID] = []
+    # Zadania dzienne z osiągniętym celem. None oznacza brak listy lub katalogu.
+    tasks_ready: dict[ID, Goods] | None = None
     daily_id: Amount | None = None
     daily_index: Amount | None = None
     daily_time: Moment | None = None
@@ -239,6 +254,7 @@ class Receipt(Model):
                     "collect_units",
                     "collect_wonder",
                     "reward",
+                    "collect_task",
                     "battle",
                     "bonus",
                 )

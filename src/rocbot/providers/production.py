@@ -29,6 +29,7 @@ from rocbot.providers.wire import (
     INCIDENT,
     SIDE_MESSAGES,
     WONDER,
+    WORKSHOP,
     Fields,
     field,
     find_city,
@@ -80,6 +81,23 @@ def food_variants(building):
     ]
 
 
+def work_variants(building):
+    """Zlecenia, które bot umie wysłać: farmy i warsztaty, z kosztem z katalogu."""
+    if (
+        not WORKSHOP.fullmatch(building.name)
+        or building.upgrading
+        or not building.level
+        or not building.slots
+        or building.recipe_issue
+    ):
+        return food_variants(building)
+    return [
+        r
+        for r in building.recipes
+        if r.cost and r.workers and r.name.partition("_")[2] == building.name
+    ]
+
+
 def asset_for(building, recipe):
     """Zasób z receptury według katalogu bieżącego poziomu budynku."""
     known = next((r for r in building.recipes if r.name == recipe), None)
@@ -99,14 +117,14 @@ def trains(recipe):
 
 def catalog_order(offer):
     return bool(
-        offer.target == "food"
-        and not offer.cost
+        "premium" not in offer.cost
         and offer.level
         and offer.duration
-        and offer.output.get("food")
+        and offer.output.get(offer.target)
         and offer.recipe
         and re.fullmatch(r"Production[1-9][0-9]*", offer.recipe.partition("_")[0])
-        and FARM.fullmatch(offer.recipe.partition("_")[2])
+        and (FARM if offer.target == "food" else WORKSHOP).fullmatch(offer.recipe.partition("_")[2])
+        and bool(offer.cost) == (offer.target != "food")
     )
 
 
@@ -123,6 +141,14 @@ def location(uid):
             field(BuildingIdDTO.ID, field(UUID.VALUE, uid.encode())),
         ),
     )
+
+
+def idle(offer, people):
+    """Wolni pracownicy do nowego zadania, zawsze w tej samej kolejności."""
+    free = [person for person, building in (people or {}).items() if building is None]
+    if not offer.workers or len(free) < offer.workers:
+        raise ProtocolError("workers")
+    return free[: offer.workers]
 
 
 def crew(offer, people):
@@ -244,7 +270,10 @@ def active_farm(building, jobs, assigned, now):
     jobs = sorted(jobs, key=lambda p: p.position)
     first = jobs[0]
     if (
-        (first.recipe not in FARMS and asset_for(building, first.recipe) != "food")
+        (
+            first.recipe not in FARMS
+            and not any(r.name == first.recipe for r in work_variants(building))
+        )
         or first.recipe.partition("_")[2] != building.name
         or not first.duration
         or first.duration > 31536000
@@ -294,37 +323,47 @@ def farm_profiles(state, by_building, now):
 
 def catalog_offers(state, account, building, jobs, active):
     uid = building.uid
+    workshop = bool(WORKSHOP.fullmatch(building.name))
+    if workshop and not account.workshops:
+        return
     if jobs:
         profile = active.get(uid)
         if not profile:
             return
         expires = profile[3]
     else:
-        if not account.empty_farms or state.assignments.get(uid) or state.workers is None:
+        if (
+            not (workshop or account.empty_farms)
+            or state.assignments.get(uid)
+            or state.workers is None
+        ):
             return
         expires = None
-    for recipe in food_variants(building):
+    for recipe in work_variants(building):
         if jobs and (recipe.name, recipe.duration, recipe.workers) != profile[:3]:
             continue
         if (not jobs and recipe.workers > state.workers) or expected_yield(
             building, recipe.quantity
         ) >= 2**31:
             continue
-        target = "food" if jobs else (uid, recipe.name, state.resources["food"])
+        cost = recipe.cost or {}
+        if not cost.keys() <= state.resources.keys():
+            continue
+        target = recipe.target if jobs else (uid, recipe.name, state.resources["food"])
         yield Offer(
             operation="produce",
-            target="food",
+            target=recipe.target,
             uid=uid,
             recipe=recipe.name,
             request_id=request_key("produce", target, jobs),
-            cost={},
+            cost=cost,
             workers=0 if jobs else recipe.workers,
             duration=recipe.duration,
             level=building.level,
             expires_at=expires,
             premium=False,
             purchase=False,
-            output={"food": recipe.quantity},
+            output={recipe.target: recipe.quantity},
             quantity=expected_yield(building, recipe.quantity),
         )
 
@@ -662,7 +701,7 @@ def evidence(raw, offer, state, ts, *, people=None):
             or updates[0][offer.target] <= state.resources[offer.target]
         ):
             raise ProtocolError("uncertain")
-    elif offer.operation == "train":
+    elif offer.cost:
         if updates != [{k: state.resources[k] - v for k, v in offer.cost.items()}]:
             raise ProtocolError("uncertain")
     elif updates:
@@ -701,7 +740,7 @@ def verify(offer, proof, state):
         ):
             return None
     previous = proof["previous"]
-    cost = offer.cost if offer.operation == "train" else {}
+    cost = offer.cost
     if state.resources.get("premium") != previous.get("premium") or any(
         state.resources.get(k, 0) < v - cost.get(k, 0) for k, v in previous.items()
     ):
@@ -724,6 +763,8 @@ def verify(offer, proof, state):
         return None
     if (state.assignments or {}).get(offer.uid) != proof["assigned"]:
         return None
+    if cost and any(state.resources.get(k) != v for k, v in proof["balances"].items()):
+        return None
     if proof.get("starting"):
         ordered = sorted(jobs[offer.uid], key=lambda j: j.position)
         if (
@@ -733,10 +774,7 @@ def verify(offer, proof, state):
             or ordered[0].start != proof["end"]
         ):
             return None
-        if offer.operation == "train" and (
-            [j.quantity for j in ordered] != offer.training_sizes
-            or any(state.resources.get(k) != v for k, v in proof["balances"].items())
-        ):
+        if offer.operation == "train" and [j.quantity for j in ordered] != offer.training_sizes:
             return None
     if any(p.duration != offer.duration or p.recipe != offer.recipe for p in jobs[offer.uid]):
         return None

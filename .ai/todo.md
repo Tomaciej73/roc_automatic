@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2027-01-02** · Lokalnie **0.9.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.10.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — wdrożyć 0.9.0 na VPS z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
+**Następny krok** — wdrożyć 0.10.0 na VPS z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -134,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.10.0 | Dodano automatyczny podział ludzi, warsztaty, start ulepszeń i zadania dzienne. Start ulepszenia i odbiór zadania są identyczne z nagraniami. Symulacja doby na mieście z nagrania: brakujące wojsko po 15 min, ulepszenie, ciągła produkcja, bez błędów. Kolejne ulepszenia blokują badania, więc następne są badania, incydenty i zadania fabularne. Testy w Dockerze, Compose, init.d i ACC.ini offline przeszły. Wdrożenie na VPS otwarte. |
 | 2027-01-02 | 0.9.0 | Zastąpiono listy nazw w kodzie katalogiem gry. Dodano szkolenie od zera i uzupełnianie w trybie wykonania oraz limit wydatków AUTO. Na obecnym mieście z nagrania bot rozpoznaje wszystkie domy, farmy, warsztaty i koszary. Zlecanie pracy warsztatom pozostaje nieobsługiwane. Przeszły 402 testy w Dockerze, Ruff, testy Compose i init.d. Prywatny ACC.ini sprawdzono w obrazie bez sieci. Wdrożenie na VPS otwarte. |
 | 2027-01-02 | 0.8.0 | Dodano odbiór bonusu dziennego i obsługę farm z dekoracją. Oba żądania porównano z nagraniami. Przeszło 388 testów w Dockerze, Ruff, testy Compose i init.d. Prywatny ACC.ini sprawdzono w obrazie bez sieci. Scalono `feature/rea-claude` do `main`. Otwarte: wdrożenie i potwierdzenie na VPS. |
 | 2027-01-02 | 0.7.0 | Odczytano `pelne2.har` z całymi odpowiedziami i, za zgodą właściciela, jednorazowo pobrano pełny katalog przez konto testowe. Tylko odczyty, bez zmian w grze. Katalog ma 695 budynków i mieści się w schemacie bez nieznanych pól. Czasy, obsada i ceny farm, koszar oraz dwóch warsztatów zgadzają się z nagraniami. Nagrano start pustej farmy wiejskiej, rozpoczęcie ulepszenia i sześć anulowań. Kod bota bez zmian. |

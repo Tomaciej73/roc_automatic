@@ -1,4 +1,4 @@
-# Kontrakt EU w RoCBot 0.9.0
+# Kontrakt EU w RoCBot 0.10.0
 
 ## Co zostało sprawdzone
 
@@ -84,6 +84,9 @@ Wymagany jest dostawca eu_potwierdzone, tryb wykonanie, właściwy moduł, stoli
 | POST `/game/trading/collect-accepted-offer` | `odbieraj_sprzedaż = TAK` i moduł handlu. Tylko własna oferta o stanie ACCEPTED (2) z danymi kupującego, także widoczna wyłącznie dla sojuszu. Czas w 1, identyfikator oferty w 2. Wymagamy zgodnego TradeOfferCollectedDTO, niezmienionej załogi budynków, wzrostu wyłącznie trade_tokens, następnie wolnego miejsca w kolejnym odczycie i zgodności salda |
 | POST `/game/production/collect-any-production` — oddziały | `odbieraj_wojsko = TAK` i moduł szkolenia. Jedna lokalizacja, czas i rodzaj BUILDING, bez pola 4. Wymagamy znacznika ukończenia, zgodności sumy UnitRewardDTO z przyrostem oddziałów tego samego typu i zachowania pozostałych pozycji. Kolejny startup musi potwierdzić oddziały i kolejkę |
 | POST `/game/daily-bonus/collect` | `odbieraj_bonus_dzienny = TAK` i moduł nagród. Tylko bonus `daily_bonus.DailyBonus`, minutę po resecie. Numer bonusu w 1, czas w 2. Wymagamy jednego DailyBonusPush z tym samym numerem i czasem odbioru równym wysłanemu oraz braku spadku sald. Następny startup musi podać ten sam czas odbioru. Nagroda nie jest doliczana do statystyk. Najwyżej jedna próba na dobę bonusu |
+| POST `/game/building/start-upgrade` | `rozpoczynaj_ulepszenia = TAK` i moduł budowy. Budynek w 1, czas w 2, pracownicy w 3. Koszt, czas, załoga i wymagania z UpgradeComponentDTO. Badania muszą mieć stan 2, a wymagany towar być odblokowany. Wymagamy BuildingDTO z tym ulepszeniem, WorkersPush i dokładnego kosztu. Dom oddaje przy starcie naliczone monety, więc monet może ubyć mniej. Następny startup musi pokazać ten sam koniec |
+| POST `/game/production/queue` — warsztaty | `praca_warsztatów = TAK` i moduł produkcji. Format farmy, koszt z katalogu za każde zlecenie, także przy uzupełnianiu. Wymagamy dokładnego spadku sald |
+| POST `/game/taskpool/collect` | `odbieraj_zadania = TAK` i moduł nagród. Nazwa w 1, czas w 2, cel z katalogu w 3. Tylko zadania z osiągniętym celem w każdej cząstce. Po odczycie zadanie musi zniknąć z listy. Żądanie zgadza się z nagraniem, treść nagranej odpowiedzi była uszkodzona |
 | POST `/game/building/finish-upgrade` | `odbieraj_ulepszenia = TAK` i moduł budowy. Nazwę po ulepszeniu podaje UpgradeComponentDTO z katalogu. Nagrania potwierdzają koszary piechoty i farmę wiejską. W polu 10 budynku sprawdzamy identyfikator 1, nazwę ulepszenia 2, początek 4 i koniec 6. Pola 3 i 5 to znaczniki rozpoczęcia i ukończenia. Dopiero po terminie i zwolnieniu pracowników wysyłamy lokalizację w 1 i czas w 2. Wymagamy tego samego budynku, nowej nazwy i poziomu, zgodnego położenia i obsady oraz kolejnego odczytu |
 
 Implementacja nowych odbiorów jest w [collections.py](../src/rocbot/providers/collections.py). Ustawienia są domyślnie wyłączone. Brak spójnego wyniku po zmianie wstrzymuje następną operację do [rozliczenia](#utrata-odpowiedzi).
@@ -121,8 +124,8 @@ Jeśli odpowiedzi nie można przypisać do odbioru, zapisujemy tylko liczniki ro
 
 | Obszar | Brakujące informacje |
 |---|---|
-| Ratusz, dekoracje i zlecanie pracy warsztatów | Żądanie warsztatu ma format farmy, a pełna cena schodzi przy zleceniu. Według schematu produkcję dekoracji obejmuje rodzaj odbioru CUSTOMIZATION (2) lub ALL (0). Brakuje nagrania odbioru dekoracji i ratusza oraz cen z katalogu przed wyborem |
-| Rozpoczynanie budowy i ulepszeń, badania | Schemat zawiera pola żądań. Brakuje katalogu kosztów i wymagań, nagrania startu, odmowy i kontroli ukończenia. Samo invest-on-technology nie potwierdza w odpowiedzi nowego stanu badań. Klejnoty są w żądaniu osobnym polem `invested_premium`. Przy unlock-technology saldo premium zmalało o 5 |
+| Ratusz i dekoracje | Według schematu produkcję dekoracji obejmuje rodzaj odbioru CUSTOMIZATION (2) lub ALL (0). Brakuje nagrania odbioru dekoracji i ratusza oraz cen z katalogu przed wyborem |
+| Rozpoczynanie budowy, badania | Schemat zawiera pola żądań. Brakuje katalogu kosztów i wymagań, nagrania startu, odmowy i kontroli ukończenia. Samo invest-on-technology nie potwierdza w odpowiedzi nowego stanu badań. Klejnoty są w żądaniu osobnym polem `invested_premium`. Przy unlock-technology saldo premium zmalało o 5 |
 | Incydenty | Znane są operacje dla jednej skrzyni. Wymagana załoga i czas są w katalogu osobno dla każdego zdarzenia (SolveComponentDTO). Brakuje tego katalogu oraz startup w trakcie i po zakończeniu. Zero incydentów w odczycie nie oznacza, że żaden nie czeka. W nagraniu skrzynia pojawiła się dopiero w odpowiedzi na zapytanie klienta `/game/incident/spawn` |
 | Nagrody i kody | Płatny krok bonusu ma osobny adres `purchase-progress` i nie jest używany. Dla kodów schemat ma jedną odmowę VOUCHER_NOT_FOUND, bez osobnej dla kodu wykorzystanego lub wygasłego. questline/complete wymaga postępu zadań w `expected_progress` i też nie zostało nagrane |
 | Bitwy | Walkę liczy klient. Zwycięstwo lub przegraną i straty wysyła w complete-wave, a finish zawiera jego podpis. Serwer odpowiada tylko VoidResponse. Próby są zwykłymi saldami (`treasure_hunt_attempt`, `attack_attempt`). Bot nie prowadzi bitew |

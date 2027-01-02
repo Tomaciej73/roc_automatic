@@ -1,4 +1,4 @@
-# RoCBot 0.9.0
+# RoCBot 0.10.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -136,6 +136,10 @@ Przy przełączniku TAK pominięcie klucza priorytetów daje `AUTO`. Wpis `prior
 
 Puste `czasy_produkcji` dopuszcza wszystkie obsługiwane czasy, w tym zmienione po ulepszeniu. Lista w minutach, np. `60, 120`, ogranicza wybór do dokładnie tych czasów w podanej kolejności.
 
+### Praca bez ręcznych wyborów
+
+Z `priorytety_produkcji = AUTO` i `limity_wydatków = AUTO` bot sam układa kolejność. Najpierw uzupełnia wojsko, potem rozpoczyna ulepszenia, a reszta ludzi produkuje żywność i towary. Gdy na wojsko lub ulepszenie brakuje ludzi, kilka najwcześniej kończących się kolejek nie jest uzupełnianych, aż zwolni się dość osób. Wybiera towar, którego najbardziej brakuje według kosztów z katalogu, i kolejkę, która wystarczy do następnego odczytu. Badań ani bitew bot nie prowadzi.
+
 Przy pustej liście czasów bot porównuje plon na godzinę i pracownika, uwzględniając premię kultury, wagi i zapasy. Na farmie wiejskiej poziomu 6 katalog zawierał 200, 810 i 3200 żywności za 2, 10 i 60 minut. Przy premii 50% daje to około 300, 1215 i 4800. W tym przykładzie w trybie automatycznym wygrywają 2 minuty. Wpis `czasy_produkcji = 10, 2, 60, 120` preferuje 10 minut. Inne czasy pomija.
 
 Na pustej farmie bot sprawdza aktualny poziom, odblokowane miejsca, wariant bez kosztu, przydział pracowników i rezerwy. Po każdym zleceniu ponownie pobiera stan. Czynna kolejka wymaga tej samej receptury, zgodnego czasu i tej samej obsady. Przy braku katalogu pozostają wcześniejsze warianty potwierdzone w HAR. Start bez katalogu jest możliwy tylko dla znanej farmy domowej z aktywnym wzorcem tego samego typu i poziomu. Konflikt definicji blokuje zlecenie. W DEBUG sprawdź `farm_variants`, `queue`, `barracks` i `roster`.
@@ -202,6 +206,7 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | priorytety_produkcji, priorytety_budowy, priorytety_badań, priorytety_szkolenia, priorytety_bitew | Listy dozwolonych celów. Pusta lista wyłącza wybór. W produkcji kolejność rozstrzyga remis, a wagi nie narzucają procentowego podziału czasu |
 | limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
 | kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |
+| praca_warsztatów, rozpoczynaj_ulepszenia, odbieraj_zadania | Domyślnie NIE. Warsztaty i ulepszenia wydają zasoby według cen z katalogu, w granicach `limity_wydatków` i `rezerwy_zasobów` |
 | odbieraj_bonus_dzienny | Domyślnie NIE. Darmowy bonus dzienny, bez płatnych kroków |
 | odbieraj_nagrody, kody_bonusowe | Przełącznik oraz lista własnych kodów. Brak automatycznego wyszukiwania |
 | zarezerwowane_pola | Lista współrzędnych zajętych na potrzeby rozbudowy |

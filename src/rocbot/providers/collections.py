@@ -13,9 +13,12 @@ from rocbot.protocol.names import (
     BuildingDTO,
     BuildingIdDTO,
     CollectAcceptedTradeOfferRequest,
+    CollectTaskRequest,
     DailyBonusCollectRequest,
+    ExpectedTaskProgressionDTO,
     FinishUpgradeRequest,
     InventoryUpdateDTO,
+    MapEntry,
     ProductionCollectRequest,
     ProductionCollectType,
     ProductionDTO,
@@ -23,6 +26,7 @@ from rocbot.protocol.names import (
     ResourceDTO,
     RewardsReceivedResponse,
     ReworkedWonderDTO,
+    StartUpgradeRequest,
     TradeOfferCollectedDTO,
     TradeOfferDTO,
     TradeOfferSlotDTO,
@@ -31,14 +35,19 @@ from rocbot.protocol.names import (
     UnitRewardDTO,
     UnitSquadDTO,
     UnitStationedBuildingDTO,
+    UpgradeDTO,
     WonderProductionLocationDTO,
     WorkersPush,
 )
 from rocbot.protocol.schema import load
 from rocbot.providers import production
 from rocbot.providers.wire import (
+    BARRACKS,
+    FARM,
+    HOME,
     SIDE_MESSAGES,
     STONEHENGE,
+    WORKSHOP,
     Fields,
     daily_bonus,
     field,
@@ -66,6 +75,8 @@ OPERATIONS = {
     "collect_wonder": ("ResourceCollector", "production/collect-any-production"),
     "finish_upgrade": ("ConstructionManager", "building/finish-upgrade"),
     "reward": ("RewardManager", "daily-bonus/collect"),
+    "collect_task": ("RewardManager", "taskpool/collect"),
+    "upgrade": ("ConstructionManager", "building/start-upgrade"),
     "collect_sale": ("TradeManager", "trading/collect-accepted-offer"),
     "collect_units": ("ArmyManager", "production/collect-any-production"),
 }
@@ -148,6 +159,49 @@ def slots(raw):
     return Slots(total, free, sales)
 
 
+def upgrades(state, now):
+    """Ulepszenia, na które pozwalają badania i odblokowane towary. Koszt sprawdzają reguły."""
+    if state.production is None or state.assignments is None or state.workers is None:
+        return
+    grouped = production.jobs_by_building(state)
+    for b in state.buildings:
+        plan = b.upgrade
+        if (
+            not plan
+            or not plan.cost
+            or not plan.workers
+            or not plan.duration
+            or not b.level
+            or b.upgrading
+            or b.skin
+            or not any(kind.fullmatch(b.name) for kind in (FARM, HOME, WORKSHOP, BARRACKS))
+            or any((state.technologies or {}).get(name) != 2 for name in plan.research)
+            or not set(plan.goods) <= set(state.unlocked_goods)
+            or not plan.cost.keys() <= state.resources.keys()
+        ):
+            continue
+        # Dom oddaje naliczone monety przy starcie. Pozostałe budynki najpierw kończą kolejkę.
+        busy = grouped[b.uid] and not HOME.fullmatch(b.name)
+        free_at = (state.worker_releases or {}).get(b.uid) if busy else None
+        if busy and (not free_at or free_at <= now):
+            continue
+        key = (b.uid, b.name, b.level, *(state.resources[k] for k in sorted(plan.cost)))
+        yield Offer(
+            operation="upgrade",
+            target=plan.to,
+            uid=b.uid,
+            recipe="Upgrade_" + b.name,
+            level=b.level + 1,
+            duration=plan.duration,
+            workers=plan.workers,
+            cost=plan.cost,
+            available_at=free_at,
+            request_id=production.request_key("upgrade", key, []),
+            premium=False,
+            purchase=False,
+        )
+
+
 def offers(state, account, book, now):
     if (
         state.stale
@@ -173,6 +227,22 @@ def offers(state, account, book, now):
             premium=False,
             purchase=False,
         )
+    if account.collect_tasks:
+        for name, goal in (state.tasks_ready or {}).items():
+            # Zadania wracają w kolejnych dniach z tym samym postępem.
+            key = f"task:{name}:{int(now) // 86400}".encode()
+            yield Offer(
+                operation="collect_task",
+                target=name,
+                output=goal,
+                request_id=hashlib.sha256(key).hexdigest(),
+                cost={},
+                workers=0,
+                premium=False,
+                purchase=False,
+            )
+    if account.start_upgrades:
+        yield from upgrades(state, now)
     job = state.wonder
     if (
         account.collect_wonders
@@ -216,7 +286,7 @@ def offers(state, account, book, now):
         if b.upgrading:
             if (
                 account.finish_upgrades
-                and (after := b.upgrade_to or UPGRADES.get(b.name))
+                and (after := (b.upgrade.to if b.upgrade else None) or UPGRADES.get(b.name))
                 and b.upgrade_recipe == "Upgrade_" + b.name
                 and b.upgrade_serial
                 and b.upgrade_end
@@ -281,7 +351,32 @@ def offers(state, account, book, now):
         )
 
 
-def body(offer, ts, book, state=None):
+def body(offer, ts, book, state=None, people=None):
+    if offer.operation == "collect_task":
+        goal = b"".join(
+            field(
+                ExpectedTaskProgressionDTO.PROGRESS,
+                field(MapEntry.KEY, part.encode()) + field(MapEntry.VALUE, amount),
+            )
+            for part, amount in offer.output.items()
+        )
+        return (
+            field(CollectTaskRequest.ID, offer.target.encode())
+            + field(CollectTaskRequest.COMPLETED_AT, ts)
+            + field(CollectTaskRequest.EXPECTED_PROGRESS, goal)
+        )
+    if offer.operation == "upgrade":
+        return (
+            field(
+                StartUpgradeRequest.BUILDING_ID,
+                field(BuildingIdDTO.ID, field(UUID.VALUE, offer.uid.encode())),
+            )
+            + field(StartUpgradeRequest.STARTED_AT, ts)
+            + b"".join(
+                field(StartUpgradeRequest.RESERVED_WORKER_IDS, field(UUID.VALUE, w.encode()))
+                for w in production.idle(offer, people)
+            )
+        )
     if offer.operation == "reward" and offer.target == "daily_bonus" and state and state.daily_id:
         return field(DailyBonusCollectRequest.DAILY_BONUS_ENTITY_ID, state.daily_id) + field(
             DailyBonusCollectRequest.ACTION_AT, ts
@@ -463,6 +558,46 @@ def evidence(raw, offer, state, book, people=None, ts=None):
     parts = [(name, payload) for name, payload in messages(raw) if name not in SIDE_MESSAGES]
     kinds = Counter(name for name, _ in parts)
     proof = {"previous": state.resources}
+    if offer.operation == "collect_task":
+        balances = {}
+        for name, payload in parts:
+            if name in ("InventoryDTO", "InventoryUpdateDTO"):
+                balances.update(inventory(payload))
+        if (
+            not {"VoidResponse", "RewardsReceivedResponse"} <= kinds.keys()
+            or "premium" not in state.resources
+            or any(v < state.resources.get(k, 0) for k, v in balances.items())
+        ):
+            raise ProtocolError("uncertain")
+        return proof
+    if offer.operation == "upgrade":
+        if kinds != Counter(["BuildingDTO", "WorkersPush", "InventoryUpdateDTO"]):
+            raise ProtocolError("uncertain")
+        rows = dict(parts)
+        row = Fields(rows["BuildingDTO"])
+        work = Fields(row.one(BuildingDTO.UPGRADE))
+        targets = {field(UUID.VALUE, b.uid.encode()): b.uid for b in state.buildings}
+        roster, _ = worker_rows(Fields(rows["WorkersPush"]).many(WorkersPush.WORKERS), targets)
+        started = dict.fromkeys(production.idle(offer, people), offer.uid)
+        balances = inventory(rows["InventoryUpdateDTO"])
+        begin = timestamp(ts, ceil=True)
+        if (
+            not production.same_crew(roster, people | started, state.worker_releases)
+            or Fields(Fields(row.one(BuildingDTO.ID)).one(BuildingIdDTO.ID)).text(UUID.VALUE)
+            != offer.uid
+            or work.text(UpgradeDTO.DEFINITION_ID) != offer.recipe
+            or bytes(work.one(UpgradeDTO.STARTED_AT)) != ts
+            or timestamp(work.one(UpgradeDTO.COMPLETE_AT), ceil=True) != begin + offer.duration
+            or balances.keys() != offer.cost.keys()
+            or any(
+                not 0
+                <= v - (state.resources[k] - offer.cost[k])
+                <= (offer.cost[k] - 1 if k == "coins" else 0)
+                for k, v in balances.items()
+            )
+        ):
+            raise ProtocolError("uncertain")
+        return dict(**proof, end=begin + offer.duration)
     if offer.operation == "reward":
         pushes = [payload for name, payload in parts if name == "DailyBonusPush"]
         daily = daily_bonus(pushes[0]) if len(pushes) == 1 else {}
@@ -583,6 +718,31 @@ def verify(offer, proof, state, book):
     if offer.operation == "collect_units" and proof.get("unit_check"):
         return verify_unit_change(offer, proof, state)
     previous = proof["previous"]
+    if offer.operation == "collect_task":
+        if (
+            state.tasks_ready is None
+            or offer.target in state.tasks_ready
+            or (state.resources or {}).get("premium", 0) < previous["premium"]
+        ):
+            return None
+        return Receipt(
+            operation="collect_task", request_id=offer.request_id, outcome="confirmed", gained={}
+        )
+    if offer.operation == "upgrade":
+        if (state.resources or {}).get("premium") != previous["premium"] or not any(
+            b.uid == offer.uid
+            and b.upgrading
+            and b.upgrade_recipe == offer.recipe
+            and b.upgrade_end == proof["end"]
+            for b in state.buildings
+        ):
+            return None
+        return Receipt(
+            operation="upgrade",
+            request_id=offer.request_id,
+            outcome="confirmed",
+            end=proof["end"],
+        )
     if offer.operation == "reward":
         if (
             state.daily_id != proof["daily_id"]
