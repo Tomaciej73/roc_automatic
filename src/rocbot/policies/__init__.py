@@ -327,9 +327,30 @@ def urgency(lacking, name):
     return (-row[0], row[2]) if row else (-98 if name == "food" else -99, 0)
 
 
-def handover(a, state, lacking, now):
-    """Kolejki, których nie uzupełniać, bo ludzie przydadzą się przy pilniejszym towarze.
+def lasting(a, state, options):
+    """Kolejka ma wystarczyć do następnego odczytu, jeśli budynek ma taką recepturę."""
+    slots = {b.uid: b.slots or 0 for b in state.buildings}
 
+    def long(o):
+        return o.duration * slots[o.uid] >= a.sync_interval
+
+    places = {o.uid for o in options if long(o)}
+    return [o for o in options if o.uid not in places or not o.workers or long(o)]
+
+
+def worth(a, lacking, building, target, duration, quantity, people):
+    """Wartość zlecenia: kolejność czasów z ustawień, pilność, plon na godzinę i osobę."""
+    durations = [m * 60 for m in a.production_minutes]
+    rank = durations.index(duration) if duration in durations else len(durations)
+    hourly = expected_yield(building, quantity) * 3600 / duration
+    return (-rank, *urgency(lacking, target), hourly / max(1, people))
+
+
+def handover(a, state, lacking, now):
+    """Kolejki, których nie uzupełniać, bo ludzie przydadzą się lepiej gdzie indziej.
+
+    Kolejka dobiega końca, gdy jej budynek ma lepszą recepturę, gdy ludzi potrzebuje pilniejszy
+    towar albo gdy inny budynek da z tej samej obsady więcej tego samego.
     Drugi wynik mówi, czy bot czeka na ludzi. Podaje wtedy pilność towaru, na który czekają.
     """
     from rocbot.providers.production import asset_for, offers
@@ -339,38 +360,60 @@ def handover(a, state, lacking, now):
     queues = {}
     for p in state.production:
         queues.setdefault(p.uid, p.recipe)
+    places = {b.uid: b for b in state.buildings}
     # Co dałoby się zlecić przy pustych kolejkach i wolnych ludziach, z limitami i rezerwami.
     free = {"workers": 10**6, "production": [], "assignments": {}, "worker_releases": {}}
     staffed = state.model_copy(update=free)
+    options = [
+        o
+        for o in offers(staffed, a, now)
+        if o.operation == "produce" and o.workers and refusal(a, staffed, o, now) is None
+    ]
     best = {}
-    for o in offers(staffed, a, now):
-        if o.operation != "produce" or not o.workers:
-            continue
-        if refusal(a, staffed, o, now) is None:
-            row = (urgency(lacking, o.target), o.workers)
-            best[o.uid] = max(row, best.get(o.uid, row))
-    places = {b.uid: b for b in state.buildings}
-
-    def current(uid):
-        return urgency(lacking, asset_for(places[uid], queues[uid]))
-
-    # Ten sam budynek może robić coś, czego brakuje bardziej.
-    held = {uid for uid, row in best.items() if uid in queues and row[0] > current(uid)}
-    idle = [row for uid, row in best.items() if uid not in queues]
+    for o in lasting(a, state, options):
+        quantity = o.output.get(o.target, 0)
+        value = worth(a, lacking, places[o.uid], o.target, o.duration, quantity, o.workers)
+        best[o.uid] = max((value, o.workers, o.target), best.get(o.uid, ((),)))
+    # Wartość trwających kolejek, o ile katalog zna ich recepturę.
+    running = {}
+    for uid, name in queues.items():
+        b = places.get(uid)
+        r = next((r for r in b.recipes if r.name == name), None) if b else None
+        if r and r.workers and r.duration and r.quantity and asset_for(b, name):
+            value = worth(a, lacking, b, r.target, r.duration, r.quantity, r.workers)
+            running[uid] = (value, r.target)
+    # Ten sam budynek może robić coś pilniejszego albo szybciej.
+    held = {uid for uid, row in best.items() if uid in running and row[0] > running[uid][0]}
+    idle = sorted((row for uid, row in best.items() if uid not in queues), reverse=True)
     if not idle:
         return held, None
-    wanted, people = max(idle)
-    missing = people + reserve_workers(a, "produce") - state.workers
+    spare = state.workers - reserve_workers(a, "produce")
+    crews = state.assignments or {}
+    releases = state.worker_releases or {}
+    _, people, target = max(idle, key=lambda row: urgency(lacking, row[2]))
+    wanted, missing = urgency(lacking, target), people - spare
     if missing <= 0:
         return held, None
-    releases = state.worker_releases or {}
     chosen = set()
     for uid in sorted(releases, key=lambda uid: (releases[uid], uid)):
-        if uid in queues and uid in places and current(uid) < wanted:
-            chosen.add(uid)
-            missing -= (state.assignments or {}).get(uid, 0)
-            if missing <= 0:
-                return held | chosen, wanted
+        if uid in queues and uid in places:
+            if urgency(lacking, asset_for(places[uid], queues[uid])) < wanted:
+                chosen.add(uid)
+                missing -= crews.get(uid, 0)
+                if missing <= 0:
+                    return held | chosen, wanted
+    # Dla samego plonu zamieniaj jedną obsadę na raz, żeby nikt nie czekał bezczynnie.
+    for value, people, target in idle:
+        worse = [
+            (running[uid][0], uid)
+            for uid in releases
+            if uid in running
+            and running[uid][1] == target
+            and running[uid][0] < value
+            and crews.get(uid, 0) + spare >= people
+        ]
+        if worse:
+            return held | {min(worse)[1]}, None
     return held, None
 
 

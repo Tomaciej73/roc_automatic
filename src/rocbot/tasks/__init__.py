@@ -9,6 +9,7 @@ from rocbot.logging import event
 from rocbot.policies import (
     expected_yield,
     handover,
+    lasting,
     priority_rank,
     protected,
     refusal,
@@ -111,16 +112,7 @@ class ProductionManager(Manager):
                 and not (wanted and o.workers and urgency(lacking, o.target) < wanted)
             ]
         if a.production_priority == ("AUTO",):
-            # Kolejka ma wystarczyć do następnego odczytu, jeśli jest taka receptura.
-            slots = {b.uid: b.slots or 0 for b in state.buildings}
-            long = {o.uid for o in candidates if o.duration * slots[o.uid] >= a.sync_interval}
-            candidates = [
-                o
-                for o in candidates
-                if o.uid not in long
-                or not o.workers
-                or o.duration * slots[o.uid] >= a.sync_interval
-            ]
+            candidates = lasting(a, state, candidates)
         durations = [m * 60 for m in a.production_minutes]
         return sorted(
             (

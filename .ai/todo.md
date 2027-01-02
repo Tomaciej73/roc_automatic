@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2027-01-02** · Lokalnie **0.13.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.13.1** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — wdrożyć 0.13.0 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
+**Następny krok** — wdrożyć 0.13.1 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -134,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.13.1 | Zrzut z VPS pokazał farmy z kolejką 3×60 min, które bot uzupełniałby bez końca, choć 10 min daje więcej na godzinę. Kolejki przechodzą teraz na najlepszy czas i najlepszą farmę. Sprawdzono testami i symulacją, bez próby na żywo. |
 | 2027-01-02 | 0.13.0 | Zapotrzebowanie na towary obejmuje wojsko, ulepszenia i cztery kroki badań. Ludzie przechodzą z mniej pilnych kolejek do brakującego towaru. Nowa wersja gry zatrzymuje konto z jasnym komunikatem. Poprawiono mylące komunikaty. Przeszło 448 testów w Dockerze, symulacja miasta, odtworzenie nagrania oraz test Compose i init.d. Bez próby na żywo. Później: eventy, sojusz i nagrody z bitew. |
 | 2027-01-02 | 0.12.1 | Log z VPS: obraz 0.12.0 zawierał kod 0.8.0, bo powstał przed aktualizacją plików i był używany ponownie. Ten sam błąd odtworzono lokalnie na kodzie 0.8.0. Dodano kontrolę wersji i kodu obrazu. Nazwa sekcji konta zastąpiła klucz_hasła i alias_logów. 442 testy w Dockerze, Compose i init.d. |
 | 2027-01-02 | 0.12.0 | Dodano kolejkę punktów badań i wpłatę w cud świata. Żądanie identyczne z nagranym, na żywo niesprawdzone. Start ulepszenia cudu po zebraniu skrzyń pozostaje ręczny. Testy w Dockerze, Compose, init.d i ACC.ini offline przeszły. |

@@ -547,3 +547,74 @@ def test_shortage_and_nothing_to_do_are_explained():
     versions = dict(client_version="9.9.9", supported="1.153.0")
     stop = text(operation="account", result="new_game_version", details=versions)
     assert "9.9.9" in stop and "ponowne sprawdzenie" in stop
+
+
+def farms(state, recipes, queues, bonus=None, workers=0):
+    """Farmy z podanymi recepturami. queues: budynek -> receptura trwającej kolejki."""
+    places = []
+    for b in state.buildings:
+        if b.uid in ("f1", "f2"):
+            change = {"recipes": recipes, "bonus": (bonus or {}).get(b.uid, 0)}
+            places.append(b.model_copy(update=change))
+    jobs = [
+        dict(uid=uid, name=r.name, recipe=r.name, serial=i, position=0, duration=r.duration)
+        | dict(start=START - 10, end=START + r.duration, ready=False, workers=4)
+        for i, (uid, r) in enumerate(queues.items(), 1)
+    ]
+    change = {
+        "buildings": places,
+        "production": jobs,
+        "assignments": dict.fromkeys(queues, 4),
+        "worker_releases": {uid: START + r.duration for uid, r in queues.items()},
+        "workers": workers,
+        "total_workers": workers + 4 * len(queues),
+    }
+    return Snapshot.model_validate(state.model_copy(update=change).model_dump())
+
+
+TIMES = [
+    recipe(FARM, "food", 120, 4, 240, {}, n=2),
+    recipe(FARM, "food", 600, 4, 1000, {}, n=3),
+    recipe(FARM, "food", 3600, 4, 4600, {}, n=4),
+]
+
+
+def test_queue_moves_to_the_most_profitable_time(auto, town):
+    state, _ = town
+    short, middle, long = TIMES
+
+    def held(a=auto, **queues):
+        busy = farms(state, TIMES, queues)
+        return handover(a, busy, shortages(busy), START)[0]
+
+    # 10 minut daje na godzinę więcej niż 60. Kolejka 3 x 2 minuty nie wystarcza do odczytu.
+    assert held(f1=long, f2=middle) == {"f1"}
+    assert held(f1=middle, f2=middle) == set() == held(f1=short, f2=middle)
+    # Ręczna kolejność czasów pozostaje ważniejsza.
+    chosen = auto.model_copy(update={"production_minutes": (60, 10)})
+    assert held(chosen, f1=long, f2=long) == set()
+
+
+def test_people_move_to_the_farm_with_a_higher_bonus(auto, town):
+    state, _ = town
+    middle = TIMES[1]
+
+    def held(bonus, workers=0):
+        busy = farms(state, TIMES, {"f1": middle}, bonus, workers)
+        return handover(auto, busy, shortages(busy), START)
+
+    assert held({"f2": 100}) == ({"f1"}, None)
+    assert held({}) == held({"f1": 100}) == (set(), None)
+    # Starczy ludzi na obie farmy, więc żadna nie musi kończyć.
+    assert held({"f2": 100}, workers=4) == (set(), None)
+
+
+async def test_long_queue_is_replaced_without_idle_time(auto, town, store, monkeypatch):
+    state, design = town
+    busy = farms(state, TIMES, {"f1": TIMES[2]})
+    busy = busy.model_copy(update={"buildings": busy.buildings[:1]})
+    done = await run(auto, busy, design, store, monkeypatch, START, 6)
+    made = [(t, cost) for t, op, target, cost in done.log if op == "produce" and target == "food"]
+    # Kolejka ruszyła 10 s przed startem testu. Nowa zaczyna się zaraz po jej końcu.
+    assert START + 3590 <= made[0][0] < START + 3590 + 60
+    assert {p.recipe for p in done.state.production} == {TIMES[1].name}

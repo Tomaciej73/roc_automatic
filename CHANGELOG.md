@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.13.1 – 2027-01-02
+
+- Kolejka z mniej opłacalnym czasem dobiega końca i rusza od nowa z najlepszym. Wcześniej bot dokładał do niej bez końca ten sam czas.
+- Przy braku ludzi obsada przechodzi z najsłabszej farmy na farmę z lepszym plonem na godzinę i osobę, po jednej naraz. Plon uwzględnia premię kultury.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.13.1.
+
 ## 0.13.0 – 2027-01-02
 
 - Bot sam rozpoznaje towary brakujące na wojsko, ulepszenia i badania, także na ulepszenia czekające na badanie i na trzy kolejne kroki drzewka. Koszty pochodzą z katalogu gry.
