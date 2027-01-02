@@ -2,7 +2,9 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
-ACC.ini
+ACC*.ini
+konta/*
+!konta/przyklad.example.ini
 secrets/
 var/*
 !var/log/

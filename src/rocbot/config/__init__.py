@@ -351,8 +351,8 @@ class Paths:
     def __init__(self):
         self.log = path("ROC_LOG_DIR", "var/log")
         self.data = path("ROC_DATA_DIR", "var/data")
-        self.config = path("ROC_CONFIG", "ACC.ini")
-        self.secrets = path("ROC_SECRETS", "secrets/passwords.json")
+        self.config = path("ROC_CONFIG", "konta")
+        self.secrets = path("ROC_SECRETS", "secrets")
 
 
 VALIDATION = {
@@ -379,14 +379,14 @@ VALIDATION = {
 }
 
 
-def validation_details(exc: Exception) -> str:
+def validation_details(exc: Exception, source="ACC.ini") -> str:
     if isinstance(exc, Issue | ConfigError):
         return str(exc)
     if isinstance(exc, Error):
         line = getattr(exc, "lineno", None)
         if not line and getattr(exc, "errors", None):
             line = exc.errors[0][0]
-        where = f"ACC.ini:{line}" if line else "ACC.ini"
+        where = f"{source}:{line}" if line else source
         key = getattr(exc, "option", None)
         name = f" {key}" if key in KEYS or key in SWITCHES else ""
         return f"{where}{name} — {pl.error_name(type(exc).__name__)}"
@@ -427,7 +427,7 @@ def option_lines(text):
     return lines
 
 
-def config_detail(section, lines, exc):
+def config_detail(section, lines, exc, source):
     positions = lines.get(section, {})
     key = getattr(exc, "key", None)
     if isinstance(exc, ValidationError):
@@ -444,67 +444,102 @@ def config_detail(section, lines, exc):
         hint = get_close_matches(key, SWITCHES, n=1, cutoff=0.75)
         if hint:
             detail += f". Sprawdź „{hint[0]}”"
-    return f"ACC.ini:{line} [{label}] {detail}"
+    return f"{source}:{line} [{label}] {detail}"
 
 
-def read_config(file: Path):
+# Wzór leży obok kont i nie jest kontem.
+EXAMPLE = ".example.ini"
+
+
+def read_config(source: Path):
+    """Konta z katalogu (jeden plik na konto) albo ze starszego, wspólnego pliku ACC.ini."""
+    users, displays = set(), set()
+    if not source.is_dir():
+        return read_file(source, "ACC.ini", users, displays)
+    accounts = []
+    errors = {}
+    files = (p for p in source.iterdir() if p.suffix.casefold() == ".ini")
+    for file in sorted(p for p in files if not p.name.casefold().endswith(EXAMPLE)):
+        label = f"konta/{file.name}"
+        try:
+            _, found, wrong = read_file(file, label, users, displays, file.stem)
+        except (Error, ValueError, OSError) as exc:
+            # Błąd w pliku jednego konta nie zatrzymuje pozostałych.
+            detail = validation_details(exc, label)
+            errors[label] = detail if label in detail else f"{label} — {detail}"
+            continue
+        accounts += found
+        if wrong:
+            errors[label] = ", ".join(wrong.values())
+    return Settings(debug=any(a.debug for a in accounts)), accounts, errors
+
+
+def read_file(file, source, users, displays, name=None):
+    """name to nazwa konta z nazwy pliku. Bez niej nazwy podają nagłówki sekcji."""
     ini = ConfigParser(interpolation=None, delimiters=("=",))
     text = file.read_text(encoding="utf-8-sig")
-    ini.read_string(text, source="ACC.ini")
+    ini.read_string(text, source=source)
     lines = option_lines(text)
     global_sections = [s for s in ini.sections() if s in ("ogólne", "global")]
-    if (
-        ini.defaults()
-        or len(global_sections) > 1
-        or any(
-            not s.startswith(("account:", "konto:")) and s not in global_sections
-            for s in ini.sections()
-        )
-    ):
-        raise ConfigError(
-            "ACC.ini — nieznana lub powtórzona sekcja. Użyj [ogólne] i [konto:nazwa]."
-        )
+    sections = [s for s in ini.sections() if s not in global_sections]
+    if name is None:
+        known = all(s.startswith(("account:", "konto:")) for s in sections)
+        hint = "Użyj [ogólne] i [konto:nazwa]"
+    else:
+        known = len(sections) == 1 and sections[0] in ("konto", f"konto:{name}", f"account:{name}")
+        hint = "W pliku konta zostaw jedną sekcję [konto]. Nazwą konta jest nazwa pliku"
+    if ini.defaults() or len(global_sections) > 1 or not known:
+        raise ConfigError(f"{source} — nieznana, brakująca lub powtórzona sekcja. {hint}.")
     try:
         base = Settings.model_validate(options(ini[global_sections[0]]) if global_sections else {})
     except ValueError as exc:
-        raise ConfigError(config_detail(global_sections[0], lines, exc)) from None
+        raise ConfigError(config_detail(global_sections[0], lines, exc, source)) from None
     accounts = []
     errors = {}
-    seen = set()
     aliases = set()
-    displays = set()
     for index, section in enumerate(ini.sections(), 1):
         if section in global_sections:
             continue
-        label = section.split(":", 1)[1]
+        label = name or section.split(":", 1)[1]
         if label in aliases:
             raise Error("Powtórzony identyfikator konta")
         aliases.add(label)
         try:
             values = options(ini[section])
             if "id" in values:
-                raise Issue("identyfikator konta podaj w nagłówku sekcji")
-            # Nazwa z nagłówka jest też kluczem hasła i etykietą w logach. Starsze pliki mogą
+                raise Issue("nazwę konta podaje nazwa pliku lub nagłówek sekcji")
+            # Nazwa konta jest też nazwą hasła i etykietą w logach. Starsze pliki mogą
             # nadal podawać osobny klucz_hasła lub alias_logów.
             values.setdefault("password_secret", label)
             account = Account.model_validate({**base.model_dump(), **values, "id": label})
             if account.enabled:
                 key = account.username.casefold()
-                if key in seen:
+                if key in users:
                     raise OptionIssue("username", "ten użytkownik ma już włączone konto")
                 if account.display_name.casefold() in displays:
                     raise OptionIssue("log_alias", "powtórzony alias logów")
                 displays.add(account.display_name.casefold())
-                seen.add(key)
+                users.add(key)
                 accounts.append(account)
         except ValueError as exc:
-            errors[index] = config_detail(section, lines, exc)
+            errors[index] = config_detail(section, lines, exc, source)
     return base, accounts, errors
 
 
-def password(file: Path, account: Account) -> SecretStr:
-    values = json.loads(file.read_text(encoding="utf-8"))
-    value = values.get(account.password_secret) if isinstance(values, dict) else None
+def password(source: Path, account: Account) -> SecretStr:
+    """Hasło z secrets/<konto>.json albo ze starszego, wspólnego passwords.json."""
+    file = source / f"{account.password_secret}.json" if source.is_dir() else source
+    try:
+        values = json.loads(file.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        raise Issue("brak pliku z hasłem") from None
+    except PermissionError:
+        raise Issue("brak uprawnień do odczytu pliku z hasłem") from None
+    value = None
+    if isinstance(values, dict):
+        value = values.get(account.password_secret)
+        if value is None and source.is_dir():
+            value = values.get("hasło")
     if not isinstance(value, str) or not value.strip() or "\n" in value or "\r" in value:
         raise Issue("brak hasła lub niedozwolony format hasła")
     return SecretStr(value)

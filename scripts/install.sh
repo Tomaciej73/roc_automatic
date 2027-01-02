@@ -11,7 +11,11 @@ if [[ $project != "$source_dir" ]]; then
     for file in .env ACC.ini; do
         if [[ -f $file && ! -f $project/$file ]]; then cp -- "$file" "$project/"; fi
     done
-    cp -R -- Dockerfile compose.yaml .dockerignore requirements*.txt .env.example README.md CHANGELOG.md ACC.example.ini VERSION docs src scripts tests pyproject.toml "$project/"
+    mkdir -p -- "$project/konta"
+    for file in konta/*.ini; do
+        if [[ ! -e $project/$file ]]; then cp -- "$file" "$project/konta/"; fi
+    done
+    cp -R -- Dockerfile compose.yaml .dockerignore requirements*.txt .env.example README.md CHANGELOG.md VERSION docs src scripts tests pyproject.toml "$project/"
 fi
 if [[ ! -f $project/.env ]]; then cp -- "$project/.env.example" "$project/.env"; fi
 # shellcheck source=env.sh
@@ -26,11 +30,16 @@ done
 if [[ ! -e $ROC_LOG_DIR/roc.log ]]; then
     install -o "$ROC_UID" -g "$ROC_GID" -m 600 /dev/null "$ROC_LOG_DIR/roc.log"
 fi
-mkdir -p -- "$(dirname "$ROC_CONFIG")" "$(dirname "$ROC_SECRETS")"
-if [[ ! -e $ROC_CONFIG ]]; then cp ACC.example.ini "$ROC_CONFIG"; fi
-if [[ ! -e $ROC_SECRETS ]]; then echo '{}' > "$ROC_SECRETS"; fi
-chown "root:$ROC_GID" "$ROC_CONFIG" "$ROC_SECRETS"
-chmod 640 "$ROC_CONFIG" "$ROC_SECRETS"
+# Starszy układ wskazuje pliki ACC.ini i passwords.json. Nowy wskazuje katalogi.
+for item in "$ROC_CONFIG" "$ROC_SECRETS"; do
+    if [[ -f $item ]]; then
+        chown "root:$ROC_GID" "$item"
+        chmod 640 "$item"
+    else
+        mkdir -p -- "$item"
+    fi
+done
+private_access
 echo "Sprawdzam konfigurację Docker Compose."
 compose config -q || { echo "Błąd konfiguracji Docker Compose." >&2; exit 6; }
 project_version

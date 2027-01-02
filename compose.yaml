@@ -21,9 +21,8 @@ services:
       ROC_RETENTION_DAYS: ${ROC_RETENTION_DAYS}
       ROC_LOG_DIR: ${ROC_MOUNT}/var/log
       ROC_DATA_DIR: ${ROC_MOUNT}/var/data
-      ROC_CONFIG: ${ROC_MOUNT}/ACC.ini
-      ROC_SECRETS: /run/secrets/passwords
-    secrets: [passwords]
+      ROC_CONFIG: ${ROC_MOUNT}/konta
+      ROC_SECRETS: ${ROC_MOUNT}/secrets
     volumes:
       - type: bind
         source: ${ROC_LOG_DIR}
@@ -37,10 +36,13 @@ services:
           create_host_path: false
       - type: bind
         source: ${ROC_CONFIG}
-        target: ${ROC_MOUNT}/ACC.ini
+        target: ${ROC_MOUNT}/konta
         read_only: true
         bind:
           create_host_path: false
-secrets:
-  passwords:
-    file: ${ROC_SECRETS}
+      - type: bind
+        source: ${ROC_SECRETS}
+        target: ${ROC_MOUNT}/secrets
+        read_only: true
+        bind:
+          create_host_path: false

@@ -12,15 +12,18 @@ import pytest
 from pydantic import ValidationError
 
 from rocbot.app import serve
-from rocbot.config import ROOT, password, read_config
+from rocbot.config import ROOT, password, read_config, read_file
 from rocbot.health import healthy
 from rocbot.logging import LOG, configure, event, failure, mask
 from rocbot.storage import MIGRATIONS, Store
 
 
 def test_example():
-    _, accounts, errors = read_config(ROOT / "ACC.example.ini")
+    _, accounts, errors = read_config(ROOT / "konta")
     assert not accounts and not errors
+    # Sam wzór też musi być poprawnym plikiem konta.
+    example = ROOT / "konta" / "przyklad.example.ini"
+    assert read_file(example, "wzór", set(), set(), "przyklad")[1:] == ([], {})
 
 
 def ini(alias="demo"):

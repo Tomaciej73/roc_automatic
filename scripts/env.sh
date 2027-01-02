@@ -25,6 +25,20 @@ compose() {
     docker compose --project-directory "$project" --env-file .env -f compose.yaml "$@"
 }
 
+# Kontener czyta katalogi kont i haseł jako ROC_GID. Nowy plik konta nie wymaga ręcznych uprawnień.
+private_access() {
+    local dir file
+    (( EUID == 0 )) || return 0
+    for dir in "$ROC_CONFIG" "$ROC_SECRETS"; do
+        [[ -d $dir && $(realpath "$dir") != / && $(realpath "$dir") != "$project" ]] || continue
+        chgrp -- "$ROC_GID" "$dir" && chmod g+rx -- "$dir"
+        for file in "$dir"/*.ini "$dir"/*.json; do
+            [[ -f $file && ! -L $file ]] || continue
+            chgrp -- "$ROC_GID" "$file" && chmod g+r,o= -- "$file"
+        done
+    done
+}
+
 project_version() {
     local version
     version=$(cat VERSION) || return 6

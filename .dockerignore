@@ -2,7 +2,7 @@
 !VERSION
 !requirements*.txt
 !pyproject.toml
-!ACC.example.ini
+!konta/przyklad.example.ini
 !src/
 !src/**
 !tests/

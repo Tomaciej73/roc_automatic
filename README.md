@@ -1,4 +1,4 @@
-# RoCBot 0.13.1
+# RoCBot 0.14.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -28,7 +28,7 @@ Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne sa
 
 ## Możliwości modułów
 
-| Moduł w ACC.ini | Dostawca EU | Dodatkowe reguły testowane lokalnie |
+| Moduł w pliku konta | Dostawca EU | Dodatkowe reguły testowane lokalnie |
 |---|---|---|
 | Sesje i synchronizacja | Logowanie, wybór świata z odpowiedzi, wznowienie po utracie sesji, odczyt miasta, magazynu i wybranych DTO | Retry-After, utrata sieci, restart i separacja kont |
 | statystyki | Salda, liczba budynków, wielkość kolejki i statystyki zweryfikowanych przyrostów za 1 h, 24 h i łącznie | Wyniki walk z potwierdzeń syntetycznych |
@@ -50,7 +50,7 @@ Reguły lokalne wymagają propozycji z danymi technicznymi. Symulacja na koncie 
 
 ## Uruchamianie bezpośrednio przez Docker Compose
 
-W istniejącym klonie z przygotowanymi katalogami, ACC.ini i plikiem sekretów sprawdź, czy ROC_VERSION w lokalnym .env odpowiada plikowi VERSION. Polecenia uruchom w katalogu projektu.
+W istniejącym klonie z przygotowanymi katalogami `konta` i `secrets` sprawdź, czy ROC_VERSION w lokalnym .env odpowiada plikowi VERSION. Polecenia uruchom w katalogu projektu.
 
 ```bash
 docker compose config -q
@@ -63,7 +63,7 @@ Ustawienie `pull_policy: build` kieruje Compose do lokalnego Dockerfile przy ka�
 
 ### Aktualizacja w istniejącym klonie z init.d
 
-Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem nowej wersji sprawdź `tryb` w ACC.ini. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
+Zachowaj kopię prywatnych plików i danych według instrukcji poniżej. Przed pierwszym uruchomieniem nowej wersji sprawdź `tryb` w plikach kont. Dawne `moduły = ALL` jest teraz prawidłowe i może uruchomić wcześniej pomijane konto.
 
 Wersja 0.7.0 sama rozliczy zapisy, które od dawna czekają na potwierdzenie. Konto zatrzymane jeszcze przez starszą wersję najpierw trzeba wznowić, zwiększając raz `numer_wznowienia`. Dotyczy to powodów z HTTP 202, 401, 408 lub 417, „serwer odmówił odczytu” oraz „nie można przypisać wyniku do operacji”. Wyjątkiem jest pojedynczy odbiór wojska, który bot wznawia sam.
 
@@ -94,9 +94,9 @@ cd /opt/rocbot
 
 Ścieżka docelowa jest argumentem. Bez niego instalator używa bieżącego projektu. Skrypt tworzy brakujące pliki, sprawdza konfigurację, uruchamia testy wydania, buduje obraz i rejestruje usługę. Nie uruchamia kont. Katalog instalacji i skrypty powinny być zapisywalne tylko przez administratora. Instalacja do osobnego katalogu zachowuje istniejące pliki docelowe. Sekrety uzupełnij w katalogu docelowym.
 
-1. W ACC.ini zmień `użytkownik` i `świat` na wartości konta. Świat to identyfikator worldId. Host jest odczytywany z odpowiedzi. Niezgodność zatrzyma konto.
-2. Nazwij sekcję konta, np. `[konto:tomek]`, i pod tą samą nazwą wpisz hasło w `secrets/passwords.json`: `{"tomek": "HASŁO"}`. Ta nazwa pojawia się też w logach. Dla kolejnych kont dodaj następne sekcje i wpisy, np. `{"tomek": "HASŁO1", "ola": "HASŁO2"}`. Puste hasła są odrzucane. Compose montuje plik jako Docker Secret tylko do odczytu. Instalator nadaje mu uprawnienia 0640 oraz grupę usługi. Jeśli edytor podmienił plik, przywróć prawa i zrestartuj usługę.
-3. Zacznij od `tryb = obserwacja` i `włączone = tak` w wybranej sekcji. Po sprawdzeniu świata, wersji i logów możesz przejść do symulacji. Każde konto musi mieć odrębny login i nazwę bez danych prywatnych.
+1. Skopiuj `konta/przyklad.example.ini` jako `konta/tomek.ini`. Nazwa pliku jest nazwą konta, także w logach. Zmień `użytkownik` i `świat` na wartości konta. Świat to identyfikator worldId. Host jest odczytywany z odpowiedzi. Niezgodność zatrzyma konto.
+2. Hasło wpisz w `secrets/tomek.json`: `{"hasło": "HASŁO"}`. Kolejne konto to następna para plików, np. `konta/natalia.ini` i `secrets/natalia.json`. Puste hasła są odrzucane. Compose montuje oba katalogi tylko do odczytu. `/etc/init.d/roc start` i `restart` uruchomione jako administrator same nadają plikom grupę usługi i odbierają dostęp innym.
+3. Zacznij od `tryb = obserwacja` i `włączone = tak` w pliku konta. Po sprawdzeniu świata, wersji i logów możesz przejść do symulacji. Każde konto musi mieć odrębny login i nazwę bez danych prywatnych.
 
 ```bash
 /etc/init.d/roc start
@@ -110,11 +110,31 @@ Polecenie logs śledzi plik. Ctrl+C kończy podgląd. Status pokazuje stan konte
 
 Docker stosuje unless-stopped. Ręczne stop tworzy .manual-stop, uwzględniane podczas rozruchu. Jawny start lub restart usuwa znacznik po udanym uruchomieniu. SIGTERM zamyka harmonogram i klientów HTTP. Po starcie odtwarzane są terminy oraz pauzy, bez zapisywania haseł i sesji w bazie.
 
-## ACC.ini
+## Pliki kont
 
-[Pełny przykład](ACC.example.ini) używa UTF-8. Sekcja ogólna ustawia domyślne czasy i diagnostykę. Ustawienia konta mają pierwszeństwo. Prywatny ACC.ini pozostaje poza Git. Aktualizacja klonu nie nadpisuje go.
+```text
+konta/tomek.ini        ustawienia konta tomek
+konta/natalia.ini      ustawienia konta natalia
+secrets/tomek.json     {"hasło": "HASŁO"}
+secrets/natalia.json   {"hasło": "HASŁO"}
+```
 
-Wybierz przełączniki `moduł_… = TAK` lub `NIE` w sekcji konta. Bez listy `moduły` bot bierze włączone przełączniki w kolejności z pliku. Starszy format obsługuje nazwy oddzielone przecinkami, `moduły = ALL` i `moduły = wszystkie`. Przełączniki mogą nadpisać taką listę. Pusta lista bez włączonych przełączników oznacza samą synchronizację. Gdy nie ma listy ani przełączników, domyślnie działają statystyki. Skróty `walki`, `bonusy`, `incydenty` i `zakupy` odpowiadają modułom bitew, kodów, incydentów i ustawieniu zgody na symulację zakupów.
+[Pełny przykład](konta/przyklad.example.ini) używa UTF-8. Każdy plik ma jedną sekcję `[konto]` ze wszystkimi ustawieniami, więc konta w różnych erach nie wpływają na siebie. Pliki kont i haseł pozostają poza Git. Błąd w jednym pliku wyłącza tylko to konto, a log podaje plik i wiersz. Konto wyłącza `włączone = nie`.
+
+### Przejście z ACC.ini
+
+Starszy układ działa, dopóki `.env` wskazuje pliki. Aby go rozdzielić, w katalogu projektu wykonaj poniższe polecenia dla konta z sekcji `[konto:tomek]`. Skopiowany plik może zachować sekcje `[ogólne]` i `[konto:tomek]`, a plik hasła wpis `{"tomek": "HASŁO"}`. Gdy ACC.ini ma kilka kont, w każdej kopii zostaw tylko jedno.
+
+```bash
+cp ACC.ini konta/tomek.ini
+cp secrets/passwords.json secrets/tomek.json
+sed -i -e 's|^ROC_CONFIG=.*|ROC_CONFIG=./konta|' -e 's|^ROC_SECRETS=.*|ROC_SECRETS=./secrets|' .env
+/etc/init.d/roc restart
+```
+
+Historia konta zostaje, bo bot rozpoznaje je po loginie, świecie i mieście.
+
+Wybierz przełączniki `moduł_… = TAK` lub `NIE` w pliku konta. Bez listy `moduły` bot bierze włączone przełączniki w kolejności z pliku. Starszy format obsługuje nazwy oddzielone przecinkami, `moduły = ALL` i `moduły = wszystkie`. Przełączniki mogą nadpisać taką listę. Pusta lista bez włączonych przełączników oznacza samą synchronizację. Gdy nie ma listy ani przełączników, domyślnie działają statystyki. Skróty `walki`, `bonusy`, `incydenty` i `zakupy` odpowiadają modułom bitew, kodów, incydentów i ustawieniu zgody na symulację zakupów.
 
 Poniższy fragment w sekcji konta pozwala sprawdzić propozycje EU bez wysyłania zmian.
 
@@ -233,7 +253,7 @@ Plik .env jest lokalny i ignorowany przez Git. [Wzór](.env.example) zawiera wsz
 |---|---|
 | COMPOSE_PROJECT_NAME, ROC_VERSION | Nazwa instalacji i lokalny tag obrazu zgodny z VERSION |
 | ROC_LOG_DIR, ROC_DATA_DIR | Katalogi na hoście. Domyślnie ./var/log i ./var/data. Przed zmianą katalogu danych zatrzymaj usługę i przenieś kompletną bazę |
-| ROC_CONFIG, ROC_SECRETS | Ścieżki do ACC.ini i pliku Docker Secrets |
+| ROC_CONFIG, ROC_SECRETS | Katalog kont i katalog haseł. Domyślnie ./konta i ./secrets. Starszy układ z plikami ./ACC.ini i ./secrets/passwords.json nadal działa |
 | ROC_UID, ROC_GID, ROC_MOUNT | Dedykowane identyfikatory procesu i punkt montowania w kontenerze |
 | ROC_TZ, ROC_CONSOLE | Strefa IANA i format Docker Logs. Dostępne wartości to 1, color, debug, plain, json, 0 |
 | ROC_LOG_BYTES, ROC_ARCHIVES, ROC_RETENTION_DAYS | Rotacja, liczba archiwów gzip i retencja w dniach |
@@ -244,18 +264,18 @@ Od wersji 0.3.1 bot szuka profilu po skrócie loginu (`użytkownik` bez rozróż
 
 | Zmiana | Skutek |
 |---|---|
-| `[konto:pierwsze]` na `[konto:tomek]` | Historia, terminy, limity, pauzy i nierozliczone operacje zostają przy koncie |
-| Zmiana hasła | Historia zostaje. Nazwa z nagłówka musi odpowiadać wpisowi w pliku z hasłami. Bez prawidłowej wartości konto czeka na poprawę konfiguracji |
+| Inna nazwa pliku konta, np. `tomek.ini` na `tomasz.ini` | Historia, terminy, limity, pauzy i nierozliczone operacje zostają przy koncie |
+| Zmiana hasła | Historia zostaje. Plik z hasłem musi mieć nazwę konta. Bez prawidłowej wartości konto czeka na poprawę konfiguracji |
 | Inny login, świat lub miasto | Osobny profil. Poprzedni pozostaje w bazie |
-| Nowy VPS | Zatrzymaj poprzednią usługę i przenieś cały katalog ROC_DATA_DIR wraz z plikami SQLite, własny .env, ACC.ini i plik z hasłami. Sam klon Git nie zawiera historii. Sprawdź prawa dostępu do plików i uruchom tylko jedną instancję |
+| Nowy VPS | Zatrzymaj poprzednią usługę i przenieś cały katalog ROC_DATA_DIR wraz z plikami SQLite, własny .env oraz katalogi `konta` i `secrets`. Sam klon Git nie zawiera historii. Sprawdź prawa dostępu do plików i uruchom tylko jedną instancję |
 
 Gdy starsza wersja zapisała kilka historii dla tego samego profilu, bot wstrzymuje to konto przed logowaniem. Status i logi zgłoszą konflikt. Zachowaj kopie wszystkich historii do sprawdzenia nierozliczonych operacji. Pole `numer_wznowienia` nie rozstrzyga konfliktu.
 
 ### Które konto jest widoczne w logach
 
-Nazwa w logach pochodzi z nagłówka sekcji, np. `[konto:tomek]`. Starsze pliki z polami `alias_logów` i `klucz_hasła` nadal działają, ale nie są już potrzebne.
+Nazwa w logach to nazwa pliku konta, np. `konta/tomek.ini`. Starsze pliki z polami `alias_logów` i `klucz_hasła` nadal działają, ale nie są już potrzebne.
 
-W ACC.ini pozostaw `świat = 2`. W konsoli i statusie zobaczysz `tomek@EU2`. Plik JSONL zachowuje oddzielne pola `account` i `world` oraz pełny czas z datą. Pole `message` zawiera krótki komunikat, a `details` zawiera wartości do filtrowania.
+W pliku konta pozostaw `świat = 2`. W konsoli i statusie zobaczysz `tomek@EU2`. Plik JSONL zachowuje oddzielne pola `account` i `world` oraz pełny czas z datą. Pole `message` zawiera krótki komunikat, a `details` zawiera wartości do filtrowania.
 
 Przykładowy fragment konsoli dla jednego wolnego pracownika i szesnastu zajętych
 
@@ -272,12 +292,12 @@ Brak wiarygodnych danych daje komunikat z przyczyną. Liczba zero oznacza odczyt
 ### Format i diagnostyka
 
 - `ROC_CONSOLE=1` lub `color` wyświetla krótkie, kolorowe wiersze z poziomami DEBUG, INFO, WARNING, ERROR i CRITICAL.
-- `ROC_CONSOLE=debug` ukrywa INFO w kolorowym widoku Dockera. Włącz też `diagnostyka = tak` w ACC.ini. Błędy i ostrzeżenia pozostają widoczne. Oba pliki zachowują INFO.
+- `ROC_CONSOLE=debug` ukrywa INFO w kolorowym widoku Dockera. Włącz też `diagnostyka = tak` w pliku konta. Błędy i ostrzeżenia pozostają widoczne. Oba pliki zachowują INFO.
 - `ROC_CONSOLE=plain` jest przydatne, gdy podgląd pokazuje kody ANSI jako tekst. `ROC_CONSOLE=json` zapisuje do strumieni kontenera po jednym obiekcie JSON w wierszu. `0` wyłącza kopię w konsoli.
 - `var/log/roc.jsonl` zawiera zdarzenia procesu z czasem i strefą, poziomem, kanałem technical lub business, kontem, światem, modułem, operacją, wynikiem i szczegółami. Wartości liczbowe, logiczne i null zachowują swoje typy. Oba pliki mają osobną rotację i retencję. Uwzględnij miejsce na dwa zestawy archiwów.
 - DEBUG pokazuje m.in. metodę i status HTTP, czasy, wersję klienta, serwer, wielkość odpowiedzi startowej, liczebność typów protobuf, wykryte grupy pracowników oraz kolejki farm. Numer farmy pochodzi z kolejności położenia w mieście. Czasy w `details.durations` są w sekundach, a `details.end` to czas uniksowy. Nazwa operacji `roster` oznacza analizę pracowników. Przy braku danych pole `details.reason` wskazuje przyczynę.
 
-Po zmianie .env lub ACC.ini odtwórz kontener. Polecenia z jq są opcjonalne i dotyczą domyślnej ścieżki logów.
+Po zmianie .env lub pliku konta odtwórz kontener. Polecenia z jq są opcjonalne i dotyczą domyślnej ścieżki logów.
 
 ```bash
 docker compose up -d --force-recreate
@@ -289,7 +309,7 @@ tail -n 500 var/log/roc.jsonl | jq 'select(.operation=="roster" or .operation=="
 
 Domyślny plik tekstowy to `var/log/roc.log`. Poziomy to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Logi obejmują alias, świat, czynność, wynik, czasy, powody pominięcia i dane dotyczące danej operacji. Debugowanie nie wypisuje treści HTTP, haseł, cookies ani kodów bonusowych. Przed udostępnieniem sprawdź aliasy, identyfikatory i stan konta w logach. Surowy HAR, baza i kopie zapasowe mogą zawierać dane prywatne.
 
-Przed aktualizacją wykonaj chronioną kopię .env, ACC.ini, sekretów i całego ROC_DATA_DIR. Na czas kopiowania plików bazy zatrzymaj usługę. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj brakujące ustawienia i ustaw ROC_VERSION zgodnie z VERSION. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
+Przed aktualizacją wykonaj chronioną kopię .env, katalogów `konta` i `secrets` oraz całego ROC_DATA_DIR. Na czas kopiowania plików bazy zatrzymaj usługę. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj brakujące ustawienia i ustaw ROC_VERSION zgodnie z VERSION. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
 
 ### Jak przygotować wyciąg z katalogu gry
 

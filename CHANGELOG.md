@@ -1,5 +1,13 @@
 # Historia zmian
 
+## 0.14.0 – 2027-01-02
+
+- Każde konto ma własny plik ustawień `konta/<nazwa>.ini` i hasło w `secrets/<nazwa>.json`. Nazwa pliku jest nazwą konta w logach.
+- Błąd w pliku jednego konta nie zatrzymuje pozostałych. Log podaje plik i wiersz.
+- init.d uruchomiony jako administrator sam nadaje uprawnienia nowym plikom kont i haseł.
+- Dotychczasowe ACC.ini i passwords.json działają, dopóki wskazuje je .env. README opisuje przejście.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.14.0.
+
 ## 0.13.1 – 2027-01-02
 
 - Kolejka z mniej opłacalnym czasem dobiega końca i rusza od nowa z najlepszym. Wcześniej bot dokładał do niej bez końca ten sam czas.

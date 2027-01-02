@@ -13,12 +13,12 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
-mkdir -p "$work"/{var/data,var/dziennik-Łódź,scripts,secrets}
+mkdir -p "$work"/{var/data,var/dziennik-Łódź,scripts,secrets,konta}
 cp scripts/{roc,env.sh,digest.sh} "$work/scripts/"
 cp compose.yaml .dockerignore "$work/"
 printf '%s\n' "${image#*:}" > "$work/VERSION"
-cp ACC.example.ini "$work/ACC.ini"
-echo '{}' > "$work/secrets/passwords.json"
+cp konta/przyklad.example.ini "$work/konta/demo.ini"
+echo '{}' > "$work/secrets/demo.json"
 uid=$(id -u)
 gid=$(id -g)
 if docker info --format '{{json .SecurityOptions}}' | grep -q rootless; then
@@ -27,7 +27,7 @@ fi
 sed -e "s/^ROC_UID=.*/ROC_UID=$uid/" -e "s/^ROC_GID=.*/ROC_GID=$gid/" \
     -e "s/^ROC_VERSION=.*/ROC_VERSION=${image#*:}/" -e "s/^COMPOSE_PROJECT_NAME=.*/COMPOSE_PROJECT_NAME=rocsmoke$$/" \
     -e 's|^ROC_LOG_DIR=.*|ROC_LOG_DIR=./var/dziennik-Łódź|' -e 's|^ROC_DATA_DIR=.*|ROC_DATA_DIR=./var/data|' \
-    -e 's|^ROC_CONFIG=.*|ROC_CONFIG=./ACC.ini|' -e 's|^ROC_SECRETS=.*|ROC_SECRETS=./secrets/passwords.json|' .env > "$work/.env"
+    -e 's|^ROC_CONFIG=.*|ROC_CONFIG=./konta|' -e 's|^ROC_SECRETS=.*|ROC_SECRETS=./secrets|' .env > "$work/.env"
 cd "$work"
 unset COMPOSE_PROJECT_NAME ROC_LOG_DIR ROC_DATA_DIR ROC_CONFIG ROC_SECRETS ROC_VERSION ROC_UID ROC_GID ROC_BOOT ROC_MOUNT
 service=./scripts/roc
@@ -54,27 +54,27 @@ if "$service" restart > restart.log 2>&1; then exit 1; fi
 grep -q 'budowa .* nie powiodła się' restart.log
 [[ $(docker compose ps -q roc) == "$cid" ]]
 printf '%s\n' "${image#*:}" > VERSION
-cp ACC.ini valid.ini
-printf '[konto:demo]\nmoduły = produkcjaa\n' > bad.ini
-cat bad.ini > ACC.ini
+cp konta/demo.ini valid.ini
+printf '[konto]\nmoduły = produkcjaa\n' > bad.ini
+cat bad.ini > konta/demo.ini
 if "$service" restart > restart.log 2>&1; then exit 1; fi
 grep -q 'produkcjaa' restart.log
 [[ $(docker compose ps -q roc) == "$cid" ]]
-cat valid.ini > ACC.ini
+cat valid.ini > konta/demo.ini
 db=var/data/roc.sqlite3
 [[ -s $db ]]
 inode=$(stat -c %i "$db")
 # Zmień zawartość testowego pliku bez podmiany zamontowanego węzła.
-echo 'błędna konfiguracja' > ACC.ini
+echo 'błędna konfiguracja' > konta/demo.ini
 docker restart "$cid" >/dev/null
 for ((i=0;i<30;i++)); do
-    if (( $(docker inspect -f '{{.RestartCount}}' "$cid") > 0 )); then break; fi
+    if grep -q 'konta/demo.ini:1' var/dziennik-Łódź/roc.log; then break; fi
     sleep 1
 done
-(( $(docker inspect -f '{{.RestartCount}}' "$cid") > 0 ))
-grep -q 'BŁĄD KRYTYCZNY' var/dziennik-Łódź/roc.log
+grep -q 'konta/demo.ini:1' var/dziennik-Łódź/roc.log
 if "$service" status; then exit 1; fi
-cat ../ACC.example.ini > ACC.ini
+cat ../konta/przyklad.example.ini > konta/demo.ini
+docker restart "$cid" >/dev/null
 for ((i=0;i<40;i++)); do
     if "$service" status >/dev/null; then break; fi
     sleep 1

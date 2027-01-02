@@ -130,7 +130,7 @@ def describe(payload, zone):
     if op == "validate" and result in {"invalid_account", "invalid"}:
         return d["fields"]
     if op == "farm_plan":
-        return f"Farma {d['farm']}: porównanie z ACC.ini, {d['minutes']} min ≈ {d['quantity']} szt. (szacunek)"
+        return f"Farma {d['farm']}: porównanie z ustawieniami, {d['minutes']} min ≈ {d['quantity']} szt. (szacunek)"
     if op == "farm_variants":
 
         def variant(r):
@@ -188,7 +188,7 @@ def describe(payload, zone):
         busy = value("incident_workers", d.get("incident_workers"), zone)
         return f"Incydenty: {count}, wysłano {busy}, po rezerwie {free}. Tylko odczyt."
     if op == "startup" and result == "no_valid_accounts":
-        return "Żadne konto nie przeszło walidacji. Popraw ACC.ini i uruchom usługę ponownie."
+        return "Żadne konto nie przeszło walidacji. Popraw pliki kont i uruchom usługę ponownie."
     if module == "http":
         if result == "response":
             method = d.get("method", "")

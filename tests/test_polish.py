@@ -18,24 +18,23 @@ def test_all_options_and_modules():
 
 
 def test_unicode_config(tmp_path):
-    file = tmp_path / "ACC.ini"
-    text = (ROOT / "ACC.example.ini").read_text()
+    file = tmp_path / "Łódź.ini"
+    text = (ROOT / "konta" / "przyklad.example.ini").read_text()
     text = (
         text.replace("włączone = nie", "włączone = tak", 1)
-        .replace("pierwsze", "Łódź")
         .replace("UZUPEŁNIJ", "Świat", 1)
         .replace("UZUPEŁNIJ", "Żaneta", 1)
     )
     text = text.replace("diagnostyka = nie", "diagnostyka = TAK", 1)
     text = "\n".join(line for line in text.splitlines() if not line.startswith("moduł_"))
-    text = text.replace("[konto:Łódź]", "[konto:Łódź]\nmoduły = " + ", ".join(pl.MODULES.values()))
+    text = text.replace("[konto]", "[konto]\nmoduły = " + ", ".join(pl.MODULES.values()))
     text = text.replace("miasto = Stolica", "miasto = Majowie")
     file.write_text(text, encoding="utf-8-sig")
-    settings, accounts, errors = read_config(file)
+    settings, accounts, errors = read_config(tmp_path)
     assert not errors and len(accounts) == 1
     a = accounts[0]
     assert settings.debug and a.debug and a.modules == tuple(pl.MODULES)
-    # Jedna nazwa z nagłówka wystarcza za klucz hasła i nazwę w logach.
+    # Nazwa pliku wystarcza za klucz hasła i nazwę w logach.
     assert "klucz_hasła" not in text and "alias_logów" not in text
     assert a.id == a.password_secret == a.display_name == "Łódź" and a.username == "Żaneta"
     assert a.city == "City_Mayas" and a.worker_reserve == 2

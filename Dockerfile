@@ -7,7 +7,8 @@ RUN --mount=type=secret,id=pip-ca,target=/run/secrets/ca if [ -s /run/secrets/ca
 FROM base AS verify
 COPY requirements-dev.txt .
 RUN --mount=type=secret,id=pip-ca,target=/run/secrets/ca if [ -s /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca; fi; python -m pip install --disable-pip-version-check --no-cache-dir -r requirements-dev.txt
-COPY pyproject.toml ACC.example.ini VERSION ./
+COPY pyproject.toml VERSION ./
+COPY konta konta
 COPY src src
 COPY tests tests
 RUN ruff check src tests && ruff format --check src tests && pytest -q

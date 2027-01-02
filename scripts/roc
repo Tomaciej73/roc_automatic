@@ -71,8 +71,9 @@ status_service() {
 start_service() {
     project_version
     local image="rocbot:$ROC_VERSION"
-    [[ -f $ROC_CONFIG ]] || { report BŁĄD "brak pliku ACC.ini wskazanego przez ROC_CONFIG"; return 6; }
-    [[ -f $ROC_SECRETS ]] || { report BŁĄD "brak pliku haseł wskazanego przez ROC_SECRETS"; return 6; }
+    [[ -e $ROC_CONFIG ]] || { report BŁĄD "brak katalogu kont wskazanego przez ROC_CONFIG"; return 6; }
+    [[ -e $ROC_SECRETS ]] || { report BŁĄD "brak katalogu haseł wskazanego przez ROC_SECRETS"; return 6; }
+    private_access || { report BŁĄD "nie udało się ustawić uprawnień plików kont i haseł"; return 6; }
     [[ -d $ROC_DATA_DIR && -d $ROC_LOG_DIR ]] || { report BŁĄD "sprawdź katalogi ROC_DATA_DIR i ROC_LOG_DIR"; return 6; }
     compose config -q || { report BŁĄD "błędna konfiguracja Docker Compose"; return 6; }
     local built source=
