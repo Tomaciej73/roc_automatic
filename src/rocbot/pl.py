@@ -339,6 +339,7 @@ RESULTS = {
     "already_used": "kod już wykorzystano",
     "NOT_SUPPORTED": "moduł jeszcze nieobsługiwany",
     "nothing": "nic do zrobienia w tej chwili",
+    "region_needed": "trzeba zdobyć region",
     "version_check": "sprawdzanie zgodności",
     "version_compatible": "zgodna",
     "version_changed": "zmieniony format",

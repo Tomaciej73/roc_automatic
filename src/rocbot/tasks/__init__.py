@@ -19,8 +19,9 @@ from rocbot.policies import (
     urgency,
 )
 from rocbot.providers import Pending
+from rocbot.providers.collections import missing_regions
 from rocbot.tasks.layout import footprint, improvement
-from rocbot.validation import Declined, SessionExpired, Temporary, receipt
+from rocbot.validation import Declined, SessionExpired, Temporary, Unexplained, receipt
 
 # Tyle klient gry czeka na odpowiedź. Wcześniejszy odczyt mógłby jeszcze nie pokazać skutku.
 REPLY_LIMIT = 300
@@ -95,12 +96,15 @@ class ProductionManager(Manager):
         candidates = super().select(a, state)
         task, held = staffing(a, state, time())
         if task:
-            # Nowe zlecenia zabrałyby ludzi, na których czeka ważniejsze zadanie.
-            waits = not task.available_at
+            # Nowe zlecenia nie mogą zabrać ludzi, na których czeka ważniejsze zadanie.
+            # Kto zostaje ponad jego obsadę, pracuje normalnie.
+            needed = task.workers + reserve_workers(a, task.operation)
+            spare = float("inf") if task.available_at else (state.workers or 0) - needed
             candidates = [
                 o
                 for o in candidates
-                if o.uid not in held and not (waits and o.workers and o.operation == "produce")
+                if o.uid not in held
+                and not (o.operation == "produce" and o.workers and o.workers > spare)
             ]
         if not task and a.production_priority == ("AUTO",):
             lacking = shortages(state)
@@ -418,7 +422,11 @@ def report_worker_skips(a, state, groups):
 
 def reply_deadline(a, key, store, offer):
     """Do kiedy może przyjść odpowiedź. Zamiar powstaje przed przerwą między żądaniami."""
-    return store.sent(key, offer) + a.min_interval + REPLY_LIMIT
+    sent = store.sent(key, offer)
+    if store.refused_before(key, offer, time() - sent + 1):
+        # Serwer już odpowiedział, więc nie ma na co czekać.
+        return sent
+    return sent + a.min_interval + REPLY_LIMIT
 
 
 def verdict(a, key, provider, store, offer, state, read_at):
@@ -618,6 +626,11 @@ async def run_modules(a, key, provider, state, store, read_at):
                     raise
                 event(a, name, o.operation, "declined", level="WARNING", reason=str(exc))
                 return [time() + a.min_interval]
+            except Unexplained:
+                # Jedna niejasna odmowa nie wstrzymuje reszty konta.
+                store.unexplained(key, o)
+                event(a, name, o.operation, "unconfirmed", level="WARNING", target=o.target)
+                return [time() + a.min_interval]
             except (TimeoutError, Temporary) as exc:
                 if getattr(exc, "refused", False):
                     store.release(key, o)
@@ -648,6 +661,11 @@ async def run_modules(a, key, provider, state, store, read_at):
             changed = True
             break
         report_worker_skips(a, state, worker_skips)
+        if name == "ResearchManager" and not changed:
+            for study in state.research:
+                ready = study.points >= study.cost.get("research_points", 0)
+                if ready and (places := missing_regions(state, study)):
+                    event(a, name, "unlock", "region_needed", target=study.name, regions=places)
         if name == "ProductionManager" and not changed and a.production_priority == ("AUTO",):
             if lacking := shortages(state):
                 event(a, name, "needs", "analyzed", needs=needs(state, lacking))

@@ -113,6 +113,11 @@ def describe(payload, zone):
             for r in d["needs"]
         ]
         return "Najbliższe braki: " + ", ".join(rows)
+    if result == "region_needed":
+        places = ", ".join(d["regions"])
+        return (
+            f"Badanie {d['target']} opłacone. Żeby je odblokować, zdobądź na mapie region {places}"
+        )
     if op == "game_version":
         seen = d["client_version"]
         if result == "version_check":

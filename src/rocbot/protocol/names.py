@@ -484,6 +484,15 @@ class ReceivedRewardDTO:
     SOURCE = 3
 
 
+class RegionState(IntEnum):
+    LOCKED = 0
+    AVAILABLE = 1
+    SCOUTING = 2
+    SCOUTED = 3
+    DISCOVERED = 4
+    ACQUIRED = 5
+
+
 class RequiredWorkerDTO:
     AMOUNT = 1
     TYPE = 2

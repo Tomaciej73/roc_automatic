@@ -299,21 +299,27 @@ class Catalog(dict):
 
 
 def technology(raw):
-    """Nazwa, wymagane badania i koszt. Inne wymagania niż badania wykluczają technologię."""
+    """Nazwa, wymagane badania, koszt i regiony potrzebne do odblokowania.
+
+    Technologia z innym rodzajem wymagań jest pomijana.
+    """
     row = Schema(load()).decode("TechnologyDefinitionDTO", raw)
     (part,) = (c for c in row["components"] if c["@type"] == "ResearchComponentDTO")
     start = part.get("start", {})
     needs = start.get("requirements", [])
+    places = part.get("finish", {}).get("requirements", [])
     cost = {c["definition_id"]: -c["amount"] for c in start.get("resource_changes", [])}
     if (
         start.keys() - {"requirements", "resource_changes"}
         or any(need["@type"] != "ResearchRequirementDTO" for need in needs)
+        or any(place["@type"] != "RegionAcquiredRequirementDTO" for place in places)
         or "premium" in cost
         or not cost.get("research_points")
         or min(cost.values()) <= 0
     ):
         return {}
-    return {row["id"]: ([need["id"] for need in needs], cost)}
+    regions = [region for place in places for region in place["regions"]]
+    return {row["id"]: ([need["id"] for need in needs], cost, regions)}
 
 
 # Żetony za sztukę to mnożnik z katalogu razy 10. Zgadza się z nagraną sprzedażą i zakupem.
@@ -884,11 +890,14 @@ def open_research(technologies, investments, plans, goods):
     known = {name for name, state in technologies.items() if state == 2}
     result = []
     for step in range(1, RESEARCH_STEPS + 1):
-        found = [n for n, (needs, _) in plans.items() if n not in known and known.issuperset(needs)]
+        found = [
+            n for n, (needs, *_) in plans.items() if n not in known and known.issuperset(needs)
+        ]
         for name in found:
             cost = {goods.get(k, k): v for k, v in plans[name][1].items()}
             paid = investments.get(name, {}).get("research_points", 0)
-            result.append(dict(name=name, cost=cost, points=paid, step=step))
+            regions = plans[name][2]
+            result.append(dict(name=name, cost=cost, points=paid, step=step, regions=regions))
         known.update(found)
     return result
 

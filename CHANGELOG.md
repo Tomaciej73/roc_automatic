@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.16.2 – 2027-01-02
+
+- Farmy i warsztaty pracują, gdy ludzi starcza na nie i na czekające szkolenie lub ulepszenie. Wcześniej stały, dopóki wojsko nie ruszyło.
+- Badanie wymagające regionu na mapie kampanii czeka, aż gracz go zdobędzie. Log podaje nazwę regionu.
+- Odmowa serwera bez podanej przyczyny nie przerywa pracy konta. To jedno zlecenie wraca po 6 godzinach, reszta toczy się dalej.
+
 ## 0.16.1 – 2027-01-02
 
 - Log pokazuje żetony handlowe i eventowe oraz towar `secretary` zamiast `[UKRYTO]`. Hasła, sesje i tokeny logowania są nadal ukryte.

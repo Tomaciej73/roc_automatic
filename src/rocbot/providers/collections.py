@@ -27,6 +27,7 @@ from rocbot.protocol.names import (
     ProductionCollectType,
     ProductionDTO,
     ReceivedRewardDTO,
+    RegionState,
     ResourceDTO,
     RewardsReceivedResponse,
     ReworkedWonderDTO,
@@ -244,10 +245,16 @@ def points(state, account):
             return
 
 
+def missing_regions(state, study):
+    """Regiony, których gracz jeszcze nie zdobył. Bot nie walczy, więc musi to zrobić sam gracz."""
+    known = state.campaign or {}
+    return [name for name in study.regions if known.get(name) != RegionState.ACQUIRED]
+
+
 def unlocks(state):
     """Odblokowanie badania, które ma już komplet punktów, za resztę kosztu."""
     for study in state.research:
-        if study.points < study.cost.get("research_points", 0):
+        if study.points < study.cost.get("research_points", 0) or missing_regions(state, study):
             continue
         cost = {k: v for k, v in study.cost.items() if k != "research_points"}
         if cost.keys() <= state.resources.keys():

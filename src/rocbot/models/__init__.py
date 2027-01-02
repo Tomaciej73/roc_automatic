@@ -67,6 +67,8 @@ class Research(Model):
     cost: Goods
     points: Amount = 0
     step: Amount = 1
+    # Regiony mapy kampanii, które trzeba zdobyć przed odblokowaniem.
+    regions: list[ID] = []
 
 
 class Wonder(Model):

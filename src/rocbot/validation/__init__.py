@@ -27,6 +27,10 @@ class Temporary(Exception):
         self.refused = refused
 
 
+class Unexplained(Temporary):
+    """Serwer odpowiedział odmową bez przyczyny. Wynik widać już w następnym odczycie."""
+
+
 def snapshot(data, account):
     state = Snapshot.model_validate(data)
     if state.city != account.city:

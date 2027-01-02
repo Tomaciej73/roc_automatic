@@ -236,7 +236,7 @@ def results(store, operation="collect"):
         httpx.ReadTimeout("no response"),
         httpx.RemoteProtocolError("disconnected"),
         (500, b""),
-        (202, f(5, SoftErrorType.GENERAL_UNKNOWN)),
+        (202, b""),
     ],
 )
 async def test_lost_reply_is_settled_by_state_and_never_resent(live, store, answer, executed):
@@ -265,6 +265,28 @@ async def test_lost_reply_is_settled_by_state_and_never_resent(live, store, answ
     # W tym samym stanie miasta zlecenie nie wychodzi ponownie. Zysku bez dowodu nie ma.
     assert await runner.cycle()
     assert writes == [1] and not store.stats(runner.key)
+    await provider.close()
+
+
+async def test_unexplained_refusal_does_not_hold_the_account(live, store):
+    """Odmowa bez przyczyny: wynik daje najbliższy odczyt, a to zlecenie czeka kilka godzin."""
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            # Zmienne saldo daje nowy klucz zlecenia, mimo to nie wychodzi ono ponownie.
+            return httpx.Response(200, content=packet(now, amount=2 + len(writes)))
+        writes.append(1)
+        return reply((202, f(5, SoftErrorType.GENERAL_UNKNOWN)))
+
+    provider = client(a, handler)
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() - time.time() < 5 and store.failures(runner.key) == 0
+    for _ in range(3):
+        assert await runner.cycle() and not store.unsettled(runner.key)
+    assert writes == [1] and not provider.needs_login
     await provider.close()
 
 

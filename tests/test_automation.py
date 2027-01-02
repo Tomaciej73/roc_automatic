@@ -15,7 +15,7 @@ from rocbot.models import Recipe, Research, Snapshot, Upgrade
 from rocbot.policies import handover, refusal, shortages, staffing
 from rocbot.providers import collections, production, wire
 from rocbot.providers.wire import field as f
-from rocbot.tasks import ResearchManager
+from rocbot.tasks import ProductionManager, ResearchManager
 from rocbot.validation import ProtocolError
 
 AGE = "Building_NewEra_"
@@ -520,10 +520,10 @@ async def test_research_good_is_produced_until_there_is_enough(auto, town, store
 
 def test_later_research_has_steps_and_own_goods():
     plans = {
-        "A": ((), {"coins": 1}),
-        "B": (("A",), {"DYN|Good1": 5}),
-        "C": (("B",), {"DYN|Good1": 7}),
-        "X": (("missing",), {"coins": 9}),
+        "A": ((), {"coins": 1}, []),
+        "B": (("A",), {"DYN|Good1": 5}, ["Region_1"]),
+        "C": (("B",), {"DYN|Good1": 7}, []),
+        "X": (("missing",), {"coins": 9}, []),
     }
     rows = wire.open_research({"A": 2}, {"B": {"research_points": 3}}, plans, {"DYN|Good1": "wool"})
     assert [(r["name"], r["step"], r["cost"], r["points"]) for r in rows] == [
@@ -620,3 +620,36 @@ async def test_long_queue_is_replaced_without_idle_time(auto, town, store, monke
     # Kolejka ruszyła 10 s przed startem testu. Nowa zaczyna się zaraz po jej końcu.
     assert START + 3590 <= made[0][0] < START + 3590 + 60
     assert {p.recipe for p in done.state.production} == {TIMES[1].name}
+
+
+def test_research_waits_for_the_region_on_the_map(town):
+    state, _ = town
+    row = Research(name="Technology_New", cost={"research_points": 15}, points=15, regions=["R_6"])
+
+    def offered(campaign):
+        ready = state.model_copy(update={"research": [row], "campaign": campaign})
+        return [o.operation for o in collections.unlocks(ready)]
+
+    # Stan 4 to region odkryty, 5 zdobyty.
+    assert offered({"R_6": 4}) == offered({}) == offered(None) == []
+    assert offered({"R_6": 5}) == ["unlock"]
+    details = {"target": row.name, "regions": ["R_6"]}
+    line = describe(
+        dict(module="ResearchManager", operation="unlock", result="region_needed", details=details),
+        None,
+    )
+    assert "zdobądź na mapie region R_6" in line
+
+
+def test_farms_work_when_there_are_people_for_the_army_too(auto, town):
+    state, _ = town
+
+    def chosen(workers):
+        ready = state.model_copy(update={"workers": workers, "total_workers": workers})
+        ready = ready.model_copy(update={"offers": production.offers(ready, auto, START)})
+        assert staffing(auto, ready, START)[0].operation == "train"
+        return {o.target for o in ProductionManager().select(auto, ready) if o.workers}
+
+    # Wojsko potrzebuje 3 osób, farma 4, warsztat 3.
+    assert chosen(3) == chosen(5) == set()
+    assert chosen(6) == {"wool"} and chosen(23) == {"food", "wool"}

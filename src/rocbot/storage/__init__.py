@@ -386,10 +386,15 @@ class Store:
             (key, time.time() - 86400),
         ).fetchone()[0]
 
+    def unexplained(self, key, offer):
+        """Odmowa bez przyczyny. Zlecenie czeka tak jak po odmowie, ale nie liczy się do serii."""
+        with self.db:
+            self._history(key, offer.operation, "unexplained", f"{offer.uid}|{offer.target}")
+
     def refused_before(self, key, offer, seconds):
         row = self.db.execute(
-            """SELECT 1 FROM history WHERE account=? AND operation=? AND result='declined'
-               AND detail=? AND at>=?""",
+            """SELECT 1 FROM history WHERE account=? AND operation=?
+               AND result IN ('declined','unexplained') AND detail=? AND at>=?""",
             (key, offer.operation, f"{offer.uid}|{offer.target}", time.time() - seconds),
         ).fetchone()
         return bool(row)

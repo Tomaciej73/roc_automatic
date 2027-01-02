@@ -22,7 +22,7 @@ from rocbot.protocol.names import (
     WrappedResponse,
 )
 from rocbot.providers import Pending, collections, compat, market, production, wire
-from rocbot.validation import Declined, Pause, ProtocolError, SessionExpired, Temporary
+from rocbot.validation import Declined, Pause, ProtocolError, SessionExpired, Temporary, Unexplained
 
 PORTAL = "https://eu-play.riseofcultures.com"
 GAME = "https://eu0.riseofcultures.com"
@@ -209,7 +209,9 @@ class ReadOnly:
             raise Pause("read_declined")
         if busy:
             raise Temporary(refused=True)
-        if not code or code == SoftErrorType.GENERAL_UNKNOWN:
+        if code == SoftErrorType.GENERAL_UNKNOWN:
+            raise Unexplained()
+        if not code:
             # Nie wiadomo, czy zapis wszedł. Rozstrzygnie to późniejszy odczyt.
             raise Temporary()
         if code != SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT:
