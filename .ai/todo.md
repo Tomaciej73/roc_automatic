@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2027-01-02** · Lokalnie **0.12.1** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.13.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — wdrożyć 0.12.1 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
+**Następny krok** — wdrożyć 0.13.0 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -134,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.13.0 | Zapotrzebowanie na towary obejmuje wojsko, ulepszenia i cztery kroki badań. Ludzie przechodzą z mniej pilnych kolejek do brakującego towaru. Nowa wersja gry zatrzymuje konto z jasnym komunikatem. Poprawiono mylące komunikaty. Przeszło 448 testów w Dockerze, symulacja miasta, odtworzenie nagrania oraz test Compose i init.d. Bez próby na żywo. Później: eventy, sojusz i nagrody z bitew. |
 | 2027-01-02 | 0.12.1 | Log z VPS: obraz 0.12.0 zawierał kod 0.8.0, bo powstał przed aktualizacją plików i był używany ponownie. Ten sam błąd odtworzono lokalnie na kodzie 0.8.0. Dodano kontrolę wersji i kodu obrazu. Nazwa sekcji konta zastąpiła klucz_hasła i alias_logów. 442 testy w Dockerze, Compose i init.d. |
 | 2027-01-02 | 0.12.0 | Dodano kolejkę punktów badań i wpłatę w cud świata. Żądanie identyczne z nagranym, na żywo niesprawdzone. Start ulepszenia cudu po zebraniu skrzyń pozostaje ręczny. Testy w Dockerze, Compose, init.d i ACC.ini offline przeszły. |
 | 2027-01-02 | 0.11.0 | Badania, incydenty, kolejka jednym żądaniem, odczyt co 5–10 min, odporność na odmowy i błędy. Próba na żywo na koncie testowym za zgodą właściciela: wpłata punktów badań, cztery odbiory, uzupełnienie i start farm oraz warsztatów po 2 i 3 zlecenia, odbiór ulepszonego domu i szkolenie łuczników. Odebrano też 7 wyszkolonych łuczników, wszystkie koszary są pełne. 13 z 13 zapisów potwierdzono, bez odmów i błędów. Nie sprawdzono na żywo: odblokowania technologii, incydentu, startu ulepszenia, zadań dziennych. 424 testy w Dockerze, Compose, init.d. |

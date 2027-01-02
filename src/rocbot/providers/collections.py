@@ -206,7 +206,7 @@ def points(state, account):
         open_studies = [
             s
             for s in state.research
-            if s.points < s.cost["research_points"]
+            if s.points < s.cost.get("research_points", 0)
             and (
                 target == s.name
                 or target == "research"
@@ -215,7 +215,7 @@ def points(state, account):
         ]
         if open_studies and account.do_research:
             for study in open_studies if have else ():
-                amount = min(have, study.cost["research_points"] - study.points)
+                amount = min(have, study.cost.get("research_points", 0) - study.points)
                 yield plain(
                     "invest",
                     study.name,
@@ -229,7 +229,7 @@ def points(state, account):
 def unlocks(state):
     """Odblokowanie badania, które ma już komplet punktów, za resztę kosztu."""
     for study in state.research:
-        if study.points < study.cost["research_points"]:
+        if study.points < study.cost.get("research_points", 0):
             continue
         cost = {k: v for k, v in study.cost.items() if k != "research_points"}
         if cost.keys() <= state.resources.keys():

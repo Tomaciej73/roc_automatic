@@ -282,19 +282,96 @@ def staffing(a, state, now):
     return (waiting, {waiting.uid}) if waiting else (None, set())
 
 
-def demand(state):
-    """Ile czego trzeba na najbliższe ulepszenia i pełne oddziały, według katalogu."""
-    need = {}
+def shortages(state):
+    """Czego i na co zabraknie najwcześniej: surowiec -> (krok, brakująca ilość, część, cel).
+
+    Koszty z katalogu sumują się w kolejności: wojsko, to co dostępne teraz, a potem kolejne
+    kroki badań razem z ulepszeniami, które odblokują.
+    """
+    steps = {r.name: r.step for r in (*state.research, *state.research_later)}
     known = state.technologies or {}
+    plans = [
+        (r.step, {k: v for k, v in r.cost.items() if k != "research_points"}, r.name)
+        for r in (*state.research, *state.research_later)
+    ]
     for b in state.buildings:
-        plans = []
-        if b.upgrade and b.upgrade.cost and all(known.get(t) == 2 for t in b.upgrade.research):
-            plans.append((b.upgrade.cost, 1))
-        plans += [(r.cost, b.slots or 1) for r in b.recipes if r.unit and r.cost]
-        for cost, times in plans:
-            for name, amount in cost.items():
-                need[name] = need.get(name, 0) + amount * times
-    return need
+        plans += [
+            (0, {k: v * (b.slots or 1) for k, v in r.cost.items()}, r.unit)
+            for r in b.recipes
+            if r.unit and r.cost
+        ]
+        plan = b.upgrade
+        if not plan or not plan.cost or not set(plan.goods) <= set(state.unlocked_goods):
+            continue
+        waits = [0 if known.get(name) == 2 else steps.get(name) for name in plan.research]
+        if None not in waits:
+            plans.append((max(waits, default=0) + 1, plan.cost, plan.to))
+    total, result = {}, {}
+    for step, cost, purpose in sorted(plans, key=lambda row: (row[0], row[2])):
+        for name, amount in cost.items():
+            total[name] = total.get(name, 0) + amount
+            missing = total[name] - (state.resources or {}).get(name, 0)
+            if missing > 0:
+                first = result.get(name, (step, 0, 0, purpose))
+                if first[0] == step:
+                    result[name] = (step, missing, missing / total[name], first[3])
+    return result
+
+
+def urgency(lacking, name):
+    """Im bliższy krok i większa brakująca część, tym pilniej. Bez braku na końcu.
+
+    Żywność zużywa każda praca, więc wyprzedza towary, których jest już dość.
+    """
+    row = lacking.get(name)
+    return (-row[0], row[2]) if row else (-98 if name == "food" else -99, 0)
+
+
+def handover(a, state, lacking, now):
+    """Kolejki, których nie uzupełniać, bo ludzie przydadzą się przy pilniejszym towarze.
+
+    Drugi wynik mówi, czy bot czeka na ludzi. Podaje wtedy pilność towaru, na który czekają.
+    """
+    from rocbot.providers.production import asset_for, offers
+
+    if state.production is None or state.workers is None:
+        return set(), None
+    queues = {}
+    for p in state.production:
+        queues.setdefault(p.uid, p.recipe)
+    # Co dałoby się zlecić przy pustych kolejkach i wolnych ludziach, z limitami i rezerwami.
+    free = {"workers": 10**6, "production": [], "assignments": {}, "worker_releases": {}}
+    staffed = state.model_copy(update=free)
+    best = {}
+    for o in offers(staffed, a, now):
+        if o.operation != "produce" or not o.workers:
+            continue
+        if refusal(a, staffed, o, now) is None:
+            row = (urgency(lacking, o.target), o.workers)
+            best[o.uid] = max(row, best.get(o.uid, row))
+    places = {b.uid: b for b in state.buildings}
+
+    def current(uid):
+        return urgency(lacking, asset_for(places[uid], queues[uid]))
+
+    # Ten sam budynek może robić coś, czego brakuje bardziej.
+    held = {uid for uid, row in best.items() if uid in queues and row[0] > current(uid)}
+    idle = [row for uid, row in best.items() if uid not in queues]
+    if not idle:
+        return held, None
+    wanted, people = max(idle)
+    missing = people + reserve_workers(a, "produce") - state.workers
+    if missing <= 0:
+        return held, None
+    releases = state.worker_releases or {}
+    chosen = set()
+    for uid in sorted(releases, key=lambda uid: (releases[uid], uid)):
+        if uid in queues and uid in places and current(uid) < wanted:
+            chosen.add(uid)
+            missing -= (state.assignments or {}).get(uid, 0)
+            if missing <= 0:
+                return held | chosen, wanted
+    return held, None
 
 
 # Zapas na różnicę zegarów. Zbyt wczesny odbiór bonusu skończyłby się odmową.

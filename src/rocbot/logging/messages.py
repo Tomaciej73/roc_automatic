@@ -98,6 +98,20 @@ def describe(payload, zone):
         if result == "overspent":
             next_step = f"Różnica {value('missing', d['missing'], zone)}"
         return f"{action.capitalize()}: {outcome}. {next_step} · {counts}"
+    if op == "task" and result == "nothing":
+        return f"Nic do zrobienia w tej chwili{elapsed}"
+    if op == "needs":
+        rows = [
+            f"{r['item']} {r['missing']} na {r['goal']}"
+            + ("" if r["made"] else " (miasto tego nie produkuje)")
+            for r in d["needs"]
+        ]
+        return "Najbliższe braki: " + ", ".join(rows)
+    if result == "new_game_version":
+        return (
+            f"Wyszła nowa wersja gry {d['client_version']}, bot jest sprawdzony na {d['supported']}. "
+            "Zatrzymuję konto, potrzebne ponowne sprawdzenie i test"
+        )
     if op == "collect_units" and result == "unconfirmed":
         text = "Odbiór wojska niepotwierdzony. Zapisy zablokowane, ponowię tylko odczyt."
         if d.get("expected") is not None:

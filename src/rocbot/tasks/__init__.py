@@ -7,13 +7,15 @@ from time import monotonic, time
 
 from rocbot.logging import event
 from rocbot.policies import (
-    demand,
     expected_yield,
+    handover,
     priority_rank,
     protected,
     refusal,
     reserve_workers,
+    shortages,
     staffing,
+    urgency,
 )
 from rocbot.providers import Pending
 from rocbot.tasks.layout import footprint, improvement
@@ -68,15 +70,20 @@ class ProductionManager(Manager):
             # Najpierw to, czego najbardziej brakuje na ulepszenia i wojsko.
             hourly = expected_yield(b, output) * 3600 / o.duration
             people = o.workers or (state.assignments or {}).get(o.uid, 0)
-            shortage = demand(state).get(o.target, 0) / (supply + 1)
-            return (shortage, hourly / max(1, people), 0, b.bonus or 0, b.level or 0)
-        urgency = a.weights.get(category, 0) * (1 + deficit) / (1 + cost)
+            return (
+                urgency(shortages(state), o.target),
+                hourly / max(1, people),
+                0,
+                b.bonus or 0,
+                b.level or 0,
+            )
+        weight = a.weights.get(category, 0) * (1 + deficit) / (1 + cost)
         if not output:
-            return (urgency, 0, not passive, b.bonus or 0, b.level or 0)
+            return (weight, 0, not passive, b.bonus or 0, b.level or 0)
         hourly = expected_yield(b, output) * 3600 / o.duration
         effective = o.workers or (state.assignments or {}).get(o.uid, 0)
         return (
-            urgency * hourly / max(1, effective),
+            weight * hourly / max(1, effective),
             hourly,
             not passive,
             b.bonus or 0,
@@ -93,6 +100,15 @@ class ProductionManager(Manager):
                 o
                 for o in candidates
                 if o.uid not in held and not (waits and o.workers and o.operation == "produce")
+            ]
+        if not task and a.production_priority == ("AUTO",):
+            lacking = shortages(state)
+            held, wanted = handover(a, state, lacking, time())
+            candidates = [
+                o
+                for o in candidates
+                if o.uid not in held
+                and not (wanted and o.workers and urgency(lacking, o.target) < wanted)
             ]
         if a.production_priority == ("AUTO",):
             # Kolejka ma wystarczyć do następnego odczytu, jeśli jest taka receptura.
@@ -388,6 +404,16 @@ def settle(a, key, store, offer, raw, started, building=None, workers=None, **de
     return result.end
 
 
+def needs(state, lacking):
+    """Najbliższe braki do dziennika: surowiec, ilość, cel i czy miasto umie go wytworzyć."""
+    made = {r.target for b in state.buildings for r in b.recipes if r.target != "units"}
+    rows = sorted(lacking.items(), key=lambda row: (row[1][0], -row[1][2], row[0]))
+    return [
+        dict(item=name, missing=missing, goal=goal, made=name in made)
+        for name, (_, missing, _, goal) in rows[:5]
+    ]
+
+
 def report_worker_skips(a, state, groups):
     for (required, target), uids in groups.items():
         event(
@@ -636,6 +662,12 @@ async def run_modules(a, key, provider, state, store, read_at):
             changed = True
             break
         report_worker_skips(a, state, worker_skips)
+        if name == "ProductionManager" and not changed and a.production_priority == ("AUTO",):
+            if lacking := shortages(state):
+                event(a, name, "needs", "analyzed", needs=needs(state, lacking))
         if not changed and reason and not (name == "ProductionManager" and reason == "workers"):
-            event(a, name, "task", "skipped", reason=reason, elapsed=monotonic() - started)
+            if reason == "no_authorized_offer":
+                event(a, name, "task", "nothing", elapsed=monotonic() - started)
+            else:
+                event(a, name, "task", "skipped", reason=reason, elapsed=monotonic() - started)
     return [end for end in ends if end is not None]

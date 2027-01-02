@@ -678,7 +678,10 @@ async def test_new_game_version_requires_update_before_writes(live, store):
     assert await runner.cycle() and await runner.cycle()
     assert provider.needs_login
     assert await runner.cycle() is None
-    assert store.restore(live) == (None, "version") and not versions
+    row = store.db.execute("SELECT state, reason FROM accounts").fetchone()
+    assert tuple(row) == ("paused", "game_version") and not versions
+    # Ponowny start usługi sprawdza wersję od nowa, więc po aktualizacji bota konto rusza samo.
+    assert store.restore(live)[1] is None
     await provider.close()
 
 

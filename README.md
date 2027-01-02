@@ -1,4 +1,4 @@
-# RoCBot 0.12.1
+# RoCBot 0.13.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -138,7 +138,9 @@ Puste `czasy_produkcji` dopuszcza wszystkie obsługiwane czasy, w tym zmienione 
 
 ### Praca bez ręcznych wyborów
 
-Z `priorytety_produkcji = AUTO` i `limity_wydatków = AUTO` bot sam układa kolejność. Najpierw uzupełnia wojsko, potem rozpoczyna ulepszenia, a reszta ludzi produkuje żywność i towary. Gdy na wojsko lub ulepszenie brakuje ludzi, kilka najwcześniej kończących się kolejek nie jest uzupełnianych, aż zwolni się dość osób. Wybiera towar, którego najbardziej brakuje według kosztów z katalogu, i kolejkę, która wystarczy do następnego odczytu. Gdy nie ma nic do zrobienia, kolejny odczyt następuje po losowej przerwie 5–10 minut. Gdy surowców brakuje, drogie zlecenia czekają, a darmowe farmy pracują dalej. Bitew bot nie prowadzi.
+Z `priorytety_produkcji = AUTO` i `limity_wydatków = AUTO` bot sam układa kolejność. Najpierw uzupełnia wojsko, potem rozpoczyna ulepszenia, a reszta ludzi produkuje żywność i towary. Gdy na wojsko lub ulepszenie brakuje ludzi, kilka najwcześniej kończących się kolejek nie jest uzupełnianych, aż zwolni się dość osób. Wybiera towar, którego najbardziej brakuje na wojsko, ulepszenia i badania według kosztów z katalogu, i kolejkę, która wystarczy do następnego odczytu. Gdy nie ma nic do zrobienia, kolejny odczyt następuje po losowej przerwie 5–10 minut. Gdy surowców brakuje, drogie zlecenia czekają, a darmowe farmy pracują dalej. Bitew bot nie prowadzi.
+
+Braki liczy w kolejności: wojsko, dostępne badania i ulepszenia, potem kolejne trzy kroki badań z ulepszeniami, które odblokują. Gdy warsztat z potrzebnym towarem stoi bez ludzi, bot nie uzupełnia mniej pilnych kolejek, aż zwolni się obsada. Towar, którego jest dość, ustępuje żywności. Wpis `Najbliższe braki` w logu podaje towar, brakującą ilość i cel. Dopisek „miasto tego nie produkuje” oznacza, że żaden obecny budynek go nie wytwarza. Trzeba go zdobyć inaczej.
 
 Przy pustej liście czasów bot porównuje plon na godzinę i pracownika, uwzględniając premię kultury, wagi i zapasy. Na farmie wiejskiej poziomu 6 katalog zawierał 200, 810 i 3200 żywności za 2, 10 i 60 minut. Przy premii 50% daje to około 300, 1215 i 4800. W tym przykładzie w trybie automatycznym wygrywają 2 minuty. Wpis `czasy_produkcji = 10, 2, 60, 120` preferuje 10 minut. Inne czasy pomija.
 

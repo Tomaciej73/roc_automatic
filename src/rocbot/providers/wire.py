@@ -847,17 +847,22 @@ def incident_rows(rows, expected, plans):
     return {"incident_rows": result, "spawn_timer": timer}
 
 
+# Tak daleko w drzewku bot szuka przyszłych kosztów.
+RESEARCH_STEPS = 4
+
+
 def open_research(technologies, investments, plans, goods):
     """Badania, na które pozwala drzewko, z towarami nazwanymi jak w magazynie gracza."""
-    return [
-        dict(
-            name=name,
-            cost={goods.get(k, k): v for k, v in cost.items()},
-            points=investments.get(name, {}).get("research_points", 0),
-        )
-        for name, (needs, cost) in plans.items()
-        if technologies.get(name) != 2 and all(technologies.get(need) == 2 for need in needs)
-    ]
+    known = {name for name, state in technologies.items() if state == 2}
+    result = []
+    for step in range(1, RESEARCH_STEPS + 1):
+        found = [n for n, (needs, _) in plans.items() if n not in known and known.issuperset(needs)]
+        for name in found:
+            cost = {goods.get(k, k): v for k, v in plans[name][1].items()}
+            paid = investments.get(name, {}).get("research_points", 0)
+            result.append(dict(name=name, cost=cost, points=paid, step=step))
+        known.update(found)
+    return result
 
 
 def squad_mark(row):
@@ -1105,9 +1110,9 @@ def startup(data, expected, design=None, *, fallback_city=None):
             }
     if result.get("technologies") and design is not None:
         plans = getattr(design, "technologies", {})
-        result["research"] = open_research(
-            result["technologies"], result["investments"], plans, goods
-        )
+        tree = open_research(result["technologies"], result["investments"], plans, goods)
+        result["research"] = [row for row in tree if row["step"] == 1]
+        result["research_later"] = [row for row in tree if row["step"] > 1]
     if fallback_city is None or by_name["UnitSquadDTO"]:
         result.update(squads(by_name["UnitSquadDTO"], result["buildings"]))
     if by_name["CommandersDTO"]:

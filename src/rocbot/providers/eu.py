@@ -558,7 +558,18 @@ class Verified(ReadOnly):
     def parse(self, data):
         self.current = None
         self.people = None
-        if self.version != production.VERSION or self.account.city != "City_Capital":
+        if self.version != production.VERSION:
+            event(
+                self.account,
+                "accounts",
+                "account",
+                "new_game_version",
+                level="ERROR",
+                client_version=self.version,
+                supported=production.VERSION,
+            )
+            raise Pause("game_version")
+        if self.account.city != "City_Capital":
             raise Pause("version")
         state, self.people = production.prepare(data, self.design, self.account, time.time())
         self.current = state

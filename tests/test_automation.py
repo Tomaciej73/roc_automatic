@@ -10,8 +10,9 @@ from test_eu import wrap
 from test_verified import wallet
 
 from rocbot.config import Issue, options
-from rocbot.models import Recipe, Snapshot, Upgrade
-from rocbot.policies import refusal, staffing
+from rocbot.logging.messages import describe
+from rocbot.models import Recipe, Research, Snapshot, Upgrade
+from rocbot.policies import handover, refusal, shortages, staffing
 from rocbot.providers import collections, production, wire
 from rocbot.providers.wire import field as f
 from rocbot.tasks import ResearchManager
@@ -102,7 +103,8 @@ async def test_day_in_a_town_without_any_manual_choice(auto, town, store, monkey
     actions = Counter((op, target) for _, op, target, _ in done.log)
     assert done.state.squad_slots["b"] == {"0": 8, "1": 8}
     assert actions["train", "Unit_New"] == 1 and actions["upgrade", HOME[:-1] + "2"] == 1
-    assert actions["produce", "food"] > 3 and actions["produce", "wool"] > 3
+    # Wełny powstaje tyle, ile trzeba na ulepszenie. Potem ludzie wracają na farmy.
+    assert actions["produce", "food"] > 3 and actions["produce", "wool"]
     assert actions["collect", "coins"] and done.state.resources["premium"] == 5
     first = {op: next(t for t, name, *_ in done.log if name == op) for op in ("train", "produce")}
     # Wojsko ma pierwszeństwo, a reszta ludzi nie czeka bezczynnie.
@@ -439,3 +441,109 @@ def test_wonder_contribution_request_and_proof(auto, town):
         assert bool(collections.verify(offer, proof, after, None)) is good
     assert not collections.verify(offer, proof, with_wonders(town[0], 1), None)
     assert "player" not in before.model_dump() and "player=" not in repr(before)
+
+
+def wants(state, cost, step=1, name="Technology_New"):
+    row = Research(name=name, cost=cost, step=step)
+    return state.model_copy(update={"research": [row]} if step == 1 else {"research_later": [row]})
+
+
+def test_shortages_cover_army_upgrades_and_research(town):
+    state, _ = town
+    rich = state.model_copy(update={"resources": {"coins": 10**6, "food": 10**6, "wool": 20}})
+    assert shortages(rich) == {}
+    now = shortages(wants(rich, {"wool": 10, "research_points": 9}))
+    # Ulepszenie domu zabiera 15, badanie 10, a w magazynie jest 20.
+    assert now["wool"][:2] == (1, 5) and "research_points" not in now
+    later = shortages(wants(rich, {"wool": 30}, step=3))
+    assert later["wool"] == (3, 25, 25 / 45, "Technology_New")
+
+
+def test_upgrade_waiting_for_research_is_planned(town):
+    state, _ = town
+    grow = {b.uid: b for b in state.buildings}["h"]
+    plan = grow.upgrade.model_copy(update={"research": ["Technology_New"]})
+    rest = [b for b in state.buildings if b.uid != "h"]
+    blocked = state.model_copy(
+        update={"buildings": [*rest, grow.model_copy(update={"upgrade": plan})]}
+    )
+    assert "wool" not in shortages(blocked)
+    assert shortages(wants(blocked, {}, step=2))["wool"][:2] == (3, 15)
+
+
+def test_people_move_to_the_missing_good(auto, town):
+    state, _ = town
+    busy = wants(state, {"wool": 100}).model_copy(
+        update={
+            "resources": {"coins": 10**6, "food": 10**6, "wool": 0, "premium": 0},
+            "production": [
+                dict(
+                    uid=uid,
+                    name=PLANS[FARM][1].name,
+                    recipe=PLANS[FARM][1].name,
+                    serial=i,
+                    end=None,
+                    workers=4,
+                )
+                for i, uid in enumerate(("f1", "f2"), 1)
+            ],
+            "assignments": {"f1": 4, "f2": 4},
+            "worker_releases": {"f1": START + 900, "f2": START + 300},
+            "workers": 1,
+        }
+    )
+    busy = Snapshot.model_validate(busy.model_dump())
+    lacking = shortages(busy)
+    held, wanted = handover(auto, busy, lacking, START)
+    assert held == {"f2"} and wanted
+    # Wolni ludzie, brak pieniędzy, limit albo zapas towaru: farmy pracują bez przerwy.
+    none = (set(), None)
+    assert handover(auto, busy.model_copy(update={"workers": 3}), lacking, START) == none
+    poor = busy.model_copy(update={"resources": busy.resources | {"coins": 0}})
+    assert handover(auto, poor, shortages(poor), START) == none
+    limited = auto.model_copy(update={"spending": {"coins": 1}})
+    assert handover(limited, busy, lacking, START) == none
+    full = busy.model_copy(update={"resources": dict.fromkeys(busy.resources, 10**6)})
+    assert handover(auto, full, shortages(full), START) == none
+
+
+async def test_research_good_is_produced_until_there_is_enough(auto, town, store, monkeypatch):
+    state, design = town
+    rich = state.resources | {"coins": 50000, "food": 20000}
+    need = wants(
+        state.model_copy(update={"resources": rich, "workers": 4, "total_workers": 4}), {"wool": 90}
+    )
+    done = await run(auto, need, design, store, monkeypatch, START, 12)
+    assert done.state.resources["wool"] >= 90
+    assert any(op == "produce" and target == "food" for _, op, target, _ in done.log)
+
+
+def test_later_research_has_steps_and_own_goods():
+    plans = {
+        "A": ((), {"coins": 1}),
+        "B": (("A",), {"DYN|Good1": 5}),
+        "C": (("B",), {"DYN|Good1": 7}),
+        "X": (("missing",), {"coins": 9}),
+    }
+    rows = wire.open_research({"A": 2}, {"B": {"research_points": 3}}, plans, {"DYN|Good1": "wool"})
+    assert [(r["name"], r["step"], r["cost"], r["points"]) for r in rows] == [
+        ("B", 1, {"wool": 5}, 3),
+        ("C", 2, {"wool": 7}, 0),
+    ]
+
+
+def test_shortage_and_nothing_to_do_are_explained():
+    def text(**row):
+        return describe({"module": "ProductionManager", "details": {}} | row, None)
+
+    rows = [
+        dict(item="wool", missing=5, goal="Technology_New", made=True),
+        dict(item="deben", missing=250, goal="Technology_New", made=False),
+    ]
+    line = text(operation="needs", result="analyzed", details={"needs": rows})
+    assert "wool 5 na Technology_New," in line
+    assert "deben 250 na Technology_New (miasto tego nie produkuje)" in line
+    assert "ic do zrobienia" in text(operation="task", result="nothing")
+    versions = dict(client_version="9.9.9", supported="1.153.0")
+    stop = text(operation="account", result="new_game_version", details=versions)
+    assert "9.9.9" in stop and "ponowne sprawdzenie" in stop

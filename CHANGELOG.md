@@ -1,5 +1,14 @@
 # Historia zmian
 
+## 0.13.0 – 2027-01-02
+
+- Bot sam rozpoznaje towary brakujące na wojsko, ulepszenia i badania, także na ulepszenia czekające na badanie i na trzy kolejne kroki drzewka. Koszty pochodzą z katalogu gry.
+- Ludzie przechodzą do warsztatu z potrzebnym towarem. Bot nie uzupełnia wtedy mniej pilnych kolejek, aż zwolni się obsada.
+- Log podaje najbliższe braki z ilością i celem oraz towary, których miasto nie produkuje.
+- Nowa wersja gry zatrzymuje konto z komunikatem, że bot wymaga ponownego sprawdzenia i testu. Po aktualizacji bota i restarcie konto rusza samo.
+- Zamiast „brak dozwolonego działania zgodnego z ustawieniami” jest „nic do zrobienia w tej chwili”. Bitwy i sojusz mają opis „bot jeszcze tego nie robi”.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.13.0.
+
 ## 0.12.1 – 2027-01-02
 
 - Nazwa z `[konto:tomek]` jest od razu kluczem hasła w `secrets/passwords.json` i nazwą w logach. Pola `klucz_hasła` i `alias_logów` zniknęły z przykładu. Starsze pliki z tymi polami nadal działają.

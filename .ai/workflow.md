@@ -1,4 +1,4 @@
-# Praca nad RoCBot 0.12.1
+# Praca nad RoCBot 0.13.0
 
 ## Schemat protokołu, odmowy i utracone odpowiedzi — 2026-12-31
 

@@ -154,7 +154,8 @@ class Store:
                 return due, None
             if (
                 row["state"] == "paused"
-                and row["reason"] != "configuration"
+                # Po aktualizacji bota sprawdź wersję gry od nowa przy starcie usługi.
+                and row["reason"] not in {"configuration", "game_version"}
                 and row["generation"] >= a.resume_generation
             ):
                 # W 0.6.0 błędy dekodowania odbioru wojska zatrzymywały konto

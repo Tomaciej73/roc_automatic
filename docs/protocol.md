@@ -109,7 +109,7 @@ Dekoder wybiera schemat według wersji klienta zapisanej w nagraniu. Jeśli go n
 1. Nagraj ładowanie gry według instrukcji poniżej.
 2. Uruchom `PYTHONPATH=src python -m rocbot.protocol.extract nagranie.har`. Skrypt pobierze z publicznego CDN dwa pliki klienta (około 150 MB) do `var/client`, zapisze nowe pliki .proto, schemat i `names.py` oraz wypisze różnice względem poprzedniej wersji.
 3. Sprawdź różnice w wiadomościach używanych przez bota. Zmień `VERSION` w [schema.py](../src/rocbot/protocol/schema.py) i uruchom testy.
-4. `VERSION` w [production.py](../src/rocbot/providers/production.py) zmień osobno, dopiero po potwierdzeniu zapisów. Do tego czasu bot na nowej wersji nie wysyła zmian.
+4. `VERSION` w [production.py](../src/rocbot/providers/production.py) zmień osobno, dopiero po potwierdzeniu zapisów. Do tego czasu bot na nowej wersji zatrzymuje konto, podaje w logu obie wersje i nie wysyła zmian. Po aktualizacji bota i restarcie usługi konto rusza samo, bez zmiany `numer_wznowienia`.
 
 Po dopisaniu w kodzie bota importu nowej wiadomości uruchom `python -m rocbot.protocol.extract` bez argumentów. Odświeży to `names.py` z zapisanego schematu. Zgodność pilnuje test.
 

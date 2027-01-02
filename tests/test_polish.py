@@ -114,9 +114,9 @@ async def test_unsupported_explained(journal, account, provider, store):
     provider.data.update(workers=None, production=None, offers=[])
     await Runner(account, provider, store).cycle()
     log = journal.read_text()
-    assert "funkcja nieobsługiwana" in log
+    assert "moduł jeszcze nieobsługiwany" in log
     assert "brak danych o dostępnych pracownikach" in log
     assert "brak progów premii kulturowej" in log
-    assert "dostawca nie obsługuje tej operacji w grze" in log
+    assert "bot jeszcze tego nie robi" in log
     assert "NOT_SUPPORTED" not in log and "None" not in log and "ProductionManager" not in log
     assert not provider.executed

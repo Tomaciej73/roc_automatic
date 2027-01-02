@@ -60,11 +60,12 @@ class Upgrade(Model):
 
 
 class Research(Model):
-    """Badanie, którego wymagania są spełnione. Koszt z katalogu, points to wpłacone punkty."""
+    """Badanie z kosztem z katalogu. points to wpłacone punkty, a step to liczba kroków do niego."""
 
     name: ID
     cost: Goods
     points: Amount = 0
+    step: Amount = 1
 
 
 class Wonder(Model):
@@ -232,6 +233,8 @@ class Snapshot(Model):
     spawn_timer: Moment | None = None
     city_serial: Amount | None = None
     research: list[Research] = []
+    # Dalsze badania z drzewka. Bot z góry zbiera na nie towary.
+    research_later: list[Research] = []
     wonders: list[Wonder] = []
     # Numer gracza jest potrzebny tylko do wpłaty w cud. Nie trafia do bazy ani dziennika.
     player: Amount | None = Field(None, exclude=True, repr=False)
