@@ -29,7 +29,8 @@ type Action = Literal[
     "solve_incident",
     "collect_incident",
     "bonus",
-    "trade",
+    "sell",
+    "buy",
     "alliance",
 ]
 
@@ -218,6 +219,8 @@ class Snapshot(Model):
     trade_slots: Amount | None = None
     trade_free: Amount | None = None
     trade_accepted: Amount | None = None
+    # Towary, które gra pozwala kupić od innych graczy.
+    tradable: list[ID] = []
     worker_releases: dict[ID, Moment] | None = None
     era: ID | None = None
     unlocked_goods: list[ID] = []

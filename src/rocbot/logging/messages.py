@@ -103,7 +103,13 @@ def describe(payload, zone):
     if op == "needs":
         rows = [
             f"{r['item']} {r['missing']} na {r['goal']}"
-            + ("" if r["made"] else " (miasto tego nie produkuje)")
+            + (
+                ""
+                if r["made"]
+                else " (do kupienia na rynku)"
+                if r.get("market")
+                else " (miasto tego nie produkuje)"
+            )
             for r in d["needs"]
         ]
         return "Najbliższe braki: " + ", ".join(rows)
@@ -238,6 +244,16 @@ def describe(payload, zone):
         and result == "confirmed"
     ):
         return f"Zebrano: {value('gained', d['gained'], zone)}{elapsed}"
+    if op in {"sell", "buy"} and result in {"started", "simulated", "observed"}:
+        prefix = {"simulated": "Symulacja", "observed": "Obserwacja", "started": "Wysyłam"}[result]
+        if op == "sell":
+            return f"{prefix} · Wystawiam na sprzedaż {d['target']} × {d['quantity']}"
+        price = value("cost", d.get("cost", {}), zone)
+        return f"{prefix} · Kupuję {d['target']} × {d['quantity']}, najwyżej {price}"
+    if op in {"sell", "buy"} and result == "confirmed":
+        if op == "sell":
+            return f"Oferta sprzedaży wystawiona{elapsed}"
+        return f"Kupiono: {value('gained', d['gained'], zone)}{elapsed}"
     if op == "produce" and result in {"started", "simulated", "observed"} and d.get("duration"):
         label = "Start farmy" if d["workers"] else "Uzupełnienie kolejki"
         prefix = {"simulated": "Symulacja", "observed": "Obserwacja", "started": "Wysyłam"}[result]

@@ -62,19 +62,17 @@ def test_trade_and_alliance(account, data, offer):
     a = account.model_copy(
         update={
             "goals": {"food": 20},
-            "trade_rates": {"food": 1.0, "coins": 1.0},
             "trade_limits": {"accept": 1},
             "alliance_limits": {"coins": 10},
         }
     )
     data.update(alliance=["sawmill"])
-    offer.update(operation="trade", trade_type="accept", output={"food": 12})
+    offer.update(operation="buy", trade_type="accept")
     data["offers"].append(dict(offer, request_id="donate", operation="alliance", target="sawmill"))
     state = Snapshot.model_validate(data)
     assert TradeManager().select(a, state) == [state.offers[0]]
-    assert not TradeManager().select(
-        a.model_copy(update={"goals": {"coins": 20, "food": 20}}), state
-    )
+    auto, none = (a.model_copy(update={"trade_limits": x}) for x in ("AUTO", {"create": 5}))
+    assert TradeManager().select(auto, state) and not TradeManager().select(none, state)
     assert AllianceManager().select(a, state) == [state.offers[1]]
     assert refusal(a, state, state.offers[1], time.time()) is None
     assert refusal(account, state, state.offers[1], time.time()) == "requirements"

@@ -216,8 +216,10 @@ class Account(Settings):
     building_workers: int = Field(0, ge=0)
     army_workers: int = Field(0, ge=0)
     battle_limits: dict[Literal["pve", "encounters", "treasure", "event"], Amount] = {}
+    # Nieużywane od 0.16.0, ceny podaje katalog. Starsze pliki nadal się wczytują.
     trade_rates: dict[ID, Annotated[float, Field(gt=0, allow_inf_nan=False)]] = {}
-    trade_limits: dict[Literal["accept", "create"], Amount] = {}
+    # Liczba transakcji na dobę. AUTO: ograniczają je miejsca handlowe i handlarze.
+    trade_limits: dict[Literal["accept", "create"], Amount] | Literal["AUTO"] = {}
     alliance_limits: dict[ID, Amount] = {}
     blocked_tiles: list[tuple[Amount, Amount]] = Field(default_factory=list, max_length=10000)
     city: CityName = "City_Capital"
@@ -309,7 +311,7 @@ class Account(Settings):
     @classmethod
     def budget(cls, value, info):
         if (
-            info.field_name == "spending"
+            info.field_name in ("spending", "trade_limits")
             and isinstance(value, str)
             and value.strip().casefold() == "auto"
         ):

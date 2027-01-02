@@ -224,37 +224,23 @@ class AllianceManager(Manager):
 
 
 class TradeManager(Manager):
-    operations = ("trade", "collect_sale")
+    operations = ("collect_sale", "buy", "sell")
 
     def select(self, a, state):
-        stock = state.resources or {}
-        needs = protected(a, state)
-        candidates = []
-        sales = []
-        for o in super().select(a, state):
-            if o.operation == "collect_sale":
-                if a.collect_sales:
-                    sales.append(o)
-                continue
-            if not a.trade_limits.get(o.trade_type, 0) or not o.cost or not o.output:
-                continue
-            if (o.cost.keys() | o.output.keys()) - a.trade_rates.keys():
-                continue
-            if not all(
-                stock.get(k, 0) - v >= max(a.goals.get(k, 0), needs.get(k, 0))
-                for k, v in o.cost.items()
-            ):
-                continue
-            if not any(
-                stock.get(k, 0) < max(a.goals.get(k, 0), needs.get(k, 0)) and v
-                for k, v in o.output.items()
-            ):
-                continue
-            cost = sum(v * a.trade_rates[k] for k, v in o.cost.items())
-            gain = sum(v * a.trade_rates[k] for k, v in o.output.items())
-            if gain >= cost > 0:
-                candidates.append((gain / cost, o))
-        return sales + [o for _, o in sorted(candidates, key=lambda row: row[0], reverse=True)]
+        """Zapłata zwalnia miejsce, zakup uzupełnia brak, na końcu sprzedaż nadwyżki."""
+        limits = a.trade_limits
+        return sorted(
+            (
+                o
+                for o in super().select(a, state)
+                if (
+                    a.collect_sales
+                    if o.operation == "collect_sale"
+                    else limits == "AUTO" or limits.get(o.trade_type)
+                )
+            ),
+            key=lambda o: self.operations.index(o.operation),
+        )
 
 
 class WorkerManager(Manager):
@@ -401,7 +387,13 @@ def needs(state, lacking):
     made = {r.target for b in state.buildings for r in b.recipes if r.target != "units"}
     rows = sorted(lacking.items(), key=lambda row: (row[1][0], -row[1][2], row[0]))
     return [
-        dict(item=name, missing=missing, goal=goal, made=name in made)
+        dict(
+            item=name,
+            missing=missing,
+            goal=goal,
+            made=name in made,
+            market=name in state.tradable,
+        )
         for name, (_, missing, _, goal) in rows[:5]
     ]
 
@@ -563,9 +555,11 @@ async def run_modules(a, key, provider, state, store, read_at):
                     target=o.target,
                 )
                 continue
-            if o.operation == "trade" and store.count_trade(
-                key, o.trade_type
-            ) >= a.trade_limits.get(o.trade_type, 0):
+            if (
+                o.trade_type
+                and a.trade_limits != "AUTO"
+                and store.count_trade(key, o.trade_type) >= a.trade_limits.get(o.trade_type, 0)
+            ):
                 reason = "budget"
                 continue
             report_worker_skips(a, state, worker_skips)

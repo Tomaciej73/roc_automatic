@@ -39,6 +39,7 @@ from rocbot.protocol.names import (
     IncidentDTO,
     InventoryDTO,
     InventoryEntryDTO,
+    LimitType,
     MapEntry,
     PlayerDTO,
     PlayerIncidentsDTO,
@@ -315,6 +316,30 @@ def technology(raw):
     return {row["id"]: ([need["id"] for need in needs], cost)}
 
 
+# Żetony za sztukę to mnożnik z katalogu razy 10. Zgadza się z nagraną sprzedażą i zakupem.
+TOKENS_PER_RATE = 10
+
+
+def trade_rate(raw):
+    """Cena towaru w żetonach za sztukę. Towary innych kultur nie mają ceny i nie są w handlu."""
+    row = Schema(load()).decode("ResourceDefinitionDTO", raw)
+    for trait in row.get("traits", ()):
+        if trait["@type"] == "TradingTraitDTO" and not row["id"].startswith("DYN|"):
+            price = round(trait["exchangeRate"] * TOKENS_PER_RATE)
+            return {row["id"]: price} if price > 0 else {}
+    return {}
+
+
+def trade_limit(raw):
+    row = Schema(load()).decode("DynamicLimitDefinitionDTO", raw)
+    kinds = {
+        "LimitTradingTokens": LimitType.LIMIT_TRADING_TOKENS,
+        "LimitTradingGoods": LimitType.LIMIT_TRADING_GOODS,
+    }
+    kind = kinds.get(row["definition_id"])
+    return {} if kind is None else {int(kind): row["max"]}
+
+
 def wonder_plan(raw):
     """Skrzynia na punkty badań na każdym poziomie cudu: nazwa, cena i liczba."""
     row = Schema(load()).decode("ReworkedWonderDefinitionDTO", raw)
@@ -392,11 +417,14 @@ def definitions(data):
     result = Catalog()
     result.tasks, result.technologies = {}, {}
     result.incidents, result.wonders = {}, {}
+    result.rates, result.limits = {}, {}
     extra = {
         "TaskPoolDefinitionDTO": (result.tasks, task_goals),
         "TechnologyDefinitionDTO": (result.technologies, technology),
         "IncidentDefinitionDTO": (result.incidents, incident_plan),
         "ReworkedWonderDefinitionDTO": (result.wonders, wonder_plan),
+        "ResourceDefinitionDTO": (result.rates, trade_rate),
+        "DynamicLimitDefinitionDTO": (result.limits, trade_limit),
     }
     for key, wire, value in decode(inner):
         if key != GameDesignResponse.CONTENT:

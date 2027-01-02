@@ -282,20 +282,16 @@ def staffing(a, state, now):
     return (waiting, {waiting.uid}) if waiting else (None, set())
 
 
-def shortages(state):
-    """Czego i na co zabraknie najwcześniej: surowiec -> (krok, brakująca ilość, część, cel).
-
-    Koszty z katalogu sumują się w kolejności: wojsko, to co dostępne teraz, a potem kolejne
-    kroki badań razem z ulepszeniami, które odblokują.
-    """
+def plans(state):
+    """Koszty z katalogu jako (krok, koszt, cel): wojsko, to co dostępne, potem dalsze badania."""
     steps = {r.name: r.step for r in (*state.research, *state.research_later)}
     known = state.technologies or {}
-    plans = [
+    rows = [
         (r.step, {k: v for k, v in r.cost.items() if k != "research_points"}, r.name)
         for r in (*state.research, *state.research_later)
     ]
     for b in state.buildings:
-        plans += [
+        rows += [
             (0, {k: v * (b.slots or 1) for k, v in r.cost.items()}, r.unit)
             for r in b.recipes
             if r.unit and r.cost
@@ -305,9 +301,27 @@ def shortages(state):
             continue
         waits = [0 if known.get(name) == 2 else steps.get(name) for name in plan.research]
         if None not in waits:
-            plans.append((max(waits, default=0) + 1, plan.cost, plan.to))
+            rows.append((max(waits, default=0) + 1, plan.cost, plan.to))
+    return sorted(rows, key=lambda row: (row[0], row[2]))
+
+
+def needed(state):
+    """Ile każdego surowca potrzeba razem na wszystkie znane plany."""
+    total = {}
+    for _, cost, _ in plans(state):
+        for name, amount in cost.items():
+            total[name] = total.get(name, 0) + amount
+    return total
+
+
+def shortages(state):
+    """Czego i na co zabraknie najwcześniej: surowiec -> (krok, brakująca ilość, część, cel).
+
+    Koszty z katalogu sumują się w kolejności: wojsko, to co dostępne teraz, a potem kolejne
+    kroki badań razem z ulepszeniami, które odblokują.
+    """
     total, result = {}, {}
-    for step, cost, purpose in sorted(plans, key=lambda row: (row[0], row[2])):
+    for step, cost, purpose in plans(state):
         for name, amount in cost.items():
             total[name] = total.get(name, 0) + amount
             missing = total[name] - (state.resources or {}).get(name, 0)

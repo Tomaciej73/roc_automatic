@@ -4,6 +4,7 @@ import hashlib
 import re
 from collections import Counter
 from dataclasses import dataclass
+from dataclasses import field as field_of
 
 from rocbot.models import Offer, Receipt
 from rocbot.policies import DAILY_MARGIN, priority_rank
@@ -46,7 +47,7 @@ from rocbot.protocol.names import (
     WorkersPush,
 )
 from rocbot.protocol.schema import load
-from rocbot.providers import production
+from rocbot.providers import market, production
 from rocbot.providers.wire import (
     BARRACKS,
     FARM,
@@ -91,11 +92,14 @@ OPERATIONS = {
     "collect_incident": ("IncidentManager", "incident/collect"),
     "collect_sale": ("TradeManager", "trading/collect-accepted-offer"),
     "collect_units": ("ArmyManager", "production/collect-any-production"),
+    "sell": ("TradeManager", "trading/create-offer"),
+    "buy": ("TradeManager", "trading/accept-offer"),
 }
 UNITS = production.UNITS
 # Operacje, których wynik widać wprost w stanie konta.
 STATE_PROVES = frozenset(
     {"invest", "contribute", "unlock", "spawn_incident", "solve_incident", "collect_incident"}
+    | {"sell", "buy"}
 )
 
 
@@ -116,6 +120,14 @@ class Slots:
     total: int
     free: set[int]
     sales: dict[str, Sale]
+    # Własne oferty, także czekające na kupca: identyfikator -> (towar, ilość).
+    posted: dict[str, tuple[str, int]] = field_of(default_factory=dict)
+    # Uzupełnia market.prepare z katalogu i odczytu miasta.
+    traders: tuple[str, ...] = ()
+    rates: dict[str, int] = field_of(default_factory=dict)
+    most: int = 0
+    purse: int = 0
+    listings: dict[str, market.Listing] = field_of(default_factory=dict)
 
     def summary(self):
         return dict(
@@ -128,7 +140,7 @@ def slots(raw):
     book = next(Fields(row) for name, row in messages(raw) if name == "TradeOfferSlotsDTO")
     free = set()
     seen = set()
-    sales = {}
+    sales, posted = {}, {}
     for entry in map(Fields, book.many(TradeOfferSlotsDTO.SLOTS)):
         position = entry.number(TradeOfferSlotDTO.SLOT)
         if (
@@ -143,6 +155,12 @@ def slots(raw):
             free.add(position)
             continue
         record = Fields(data)
+        goods = Fields(record.one(TradeOfferDTO.RESOURCE, default=b""))
+        name = Fields(record.one(TradeOfferDTO.OFFER_ID, default=b"")).text(UUID.VALUE, b"")
+        posted[name] = (
+            goods.text(ResourceDTO.DEFINITION_ID, b""),
+            goods.number(ResourceDTO.AMOUNT),
+        )
         if (
             record.number(TradeOfferDTO.STATE) != TradeOfferState.ACCEPTED
             # Oferta widoczna tylko dla sojuszu ma dodatkowy znacznik.
@@ -172,7 +190,7 @@ def slots(raw):
         if sale.key in sales:
             raise ProtocolError("duplicate")
         sales[sale.key] = sale
-    return Slots(total, free, sales)
+    return Slots(total, free, sales, posted)
 
 
 def plain(operation, target, key, **extra):
@@ -390,6 +408,7 @@ def offers(state, account, book, now):
                 premium=False,
                 purchase=False,
             )
+    yield from market.offers(state, account, book)
     grouped = production.jobs_by_building(state)
     for b in state.buildings:
         jobs = sorted(grouped[b.uid], key=lambda j: j.position)
@@ -549,6 +568,8 @@ def body(offer, ts, book, state=None, people=None):
         return field(CollectAcceptedTradeOfferRequest.COLLECTED_AT, ts) + field(
             CollectAcceptedTradeOfferRequest.OFFER_ID, book.sales[offer.request_id].ref
         )
+    if offer.operation in ("sell", "buy"):
+        return market.body(offer, ts, book)
     if offer.operation == "collect_units" and production.trains(offer.recipe):
         return (
             field(ProductionCollectRequest.LOCATIONS, production.location(offer.uid))
@@ -878,6 +899,16 @@ def verify(offer, proof, state, book):
     if offer.operation in STATE_PROVES:
         if (state.resources or {}).get("premium", -1) < previous["premium"]:
             return None
+        if offer.operation in ("sell", "buy"):
+            if not market.confirmed(offer, previous, state, book):
+                return None
+            bought = {offer.target: offer.quantity} if offer.operation == "buy" else {}
+            return Receipt(
+                operation=offer.operation,
+                request_id=offer.request_id,
+                outcome="confirmed",
+                gained=bought,
+            )
         known = (state.technologies or {}).get(offer.target) == 2
         points = next((s.points for s in state.research if s.name == offer.target), 0)
         rows = {row.serial: row for row in state.incident_rows}

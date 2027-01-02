@@ -4,6 +4,7 @@ import asyncio
 import re
 import time
 import uuid
+from dataclasses import replace
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -20,7 +21,7 @@ from rocbot.protocol.names import (
     SoftErrorType,
     WrappedResponse,
 )
-from rocbot.providers import Pending, collections, compat, production, wire
+from rocbot.providers import Pending, collections, compat, market, production, wire
 from rocbot.validation import Declined, Pause, ProtocolError, SessionExpired, Temporary
 
 PORTAL = "https://eu-play.riseofcultures.com"
@@ -33,7 +34,7 @@ OPERATIONS = {
     **collections.OPERATIONS,
 }
 # Bez katalogu i listy ofert konto pracuje dalej, dlatego odmowa tych odczytów go nie zatrzymuje.
-OPTIONAL = frozenset({"gamedesign", "trading/slots"})
+OPTIONAL = frozenset({"gamedesign", "trading/slots", "trading/global-offers"})
 READS = OPTIONAL | {"startup", "city"}
 CALLS = READS | OPERATIONS.keys()
 # Metadane z client.py. Dodatkowa weryfikacja przerywa logowanie.
@@ -329,11 +330,11 @@ class ReadOnly:
         elif not self.compatible:
             event(self.account, "accounts", "game_version", "orders_held", client_version=seen)
 
-    async def _read(self, operation):
+    async def _read(self, operation, item=None):
         if operation not in READS or not self.session:
             raise Pause("NOT_SUPPORTED")
         headers = self._headers()
-        return await self._read_with_retry(operation, headers)
+        return await self._read_with_retry(operation, headers, item)
 
     def _headers(self):
         return {
@@ -349,7 +350,7 @@ class ReadOnly:
             "x-platform": "Browser",
         }
 
-    async def _read_with_retry(self, operation, headers):
+    async def _read_with_retry(self, operation, headers, item):
         async for attempt in AsyncRetrying(
             retry=retry_if_exception_type(httpx.TimeoutException),
             stop=stop_after_attempt(2),
@@ -371,6 +372,7 @@ class ReadOnly:
                     "trading/slots": wire.field(GetSlotsRequest.GET_AT, production.stamp()),
                     "city": wire.city_request(self.account.city),
                     "gamedesign": wire.field(GameDesignRequest.CHECKSUM, b"invalid"),
+                    "trading/global-offers": market.search(item or "", production.stamp()),
                 }[operation]
                 headers["x-request-id"] = str(uuid.uuid4())
                 response = await self._request(
@@ -478,6 +480,33 @@ class ReadOnly:
         )
         return None
 
+    async def _market(self, data, state):
+        """Handlarze, ceny i oferty brakujących towarów. Kłopot z rynkiem nie zatrzymuje reszty."""
+        if not self.book or not getattr(self.design, "rates", None):
+            return
+        try:
+            book = market.prepare(self.book, data, self.account.city, self.design)
+            self.book = book
+            for item in market.wanted(state, self.account, book):
+                raw = await self._read("trading/global-offers", item)
+                found = market.listings(raw, item)
+                event(
+                    self.account,
+                    "TradeManager",
+                    "market",
+                    "validated",
+                    level="DEBUG",
+                    target=item,
+                    count=len(found),
+                )
+                self.book = replace(self.book, listings=self.book.listings | found)
+        except (Pause, ProtocolError, ValueError) as exc:
+            if isinstance(exc, Pause) and str(exc) != "read_declined":
+                raise
+            event(
+                self.account, "TradeManager", "market", "skipped", level="WARNING", reason="market"
+            )
+
     async def sync(self):
         # Nie pozostawiaj aktywnych ofert ani obsady po nieudanym odczycie.
         self.current = None
@@ -568,6 +597,10 @@ class ReadOnly:
                 else:
                     result = result.model_copy(update=summary)
             if isinstance(self, Verified) and self.compatible:
+                if "TradeManager" in self.account.modules:
+                    await self._market(data, result)
+                    tradable = sorted(getattr(self.design, "rates", ()))
+                    result = result.model_copy(update={"tradable": tradable})
                 extra = list(collections.offers(result, self.account, self.book, time.time()))
                 result = result.model_copy(update={"offers": result.offers + extra})
                 self.current = result
@@ -665,7 +698,7 @@ class Verified(ReadOnly):
         except SessionExpired:
             self._reset()
             raise
-        if reply.status_code == 202:
+        if reply.status_code == 202 or offer.operation == "buy" and market.gone(reply.content):
             return rejected
         try:
             return Pending(

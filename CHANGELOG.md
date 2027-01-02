@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.16.0 – 2027-01-02
+
+- Bot sprzedaje nadwyżki towarów i kupuje braki, których miasto nie wytwarza. Ceny, największa oferta i pojemność portfela żetonów pochodzą z katalogu gry.
+- `limity_handlu` przyjmuje też `AUTO`. Pole `kursy_handlu` nie jest już potrzebne, starsze pliki nadal się wczytują.
+- Log odróżnia brak do kupienia na rynku od towaru, którego miasto nie produkuje.
+
 ## 0.15.0 – 2027-01-02
 
 - Nowa wersja gry nie zatrzymuje już konta. Bot pobiera publiczne pliki klienta, odtwarza format i porównuje wiadomości, których używa. Bez zmian pracuje dalej.

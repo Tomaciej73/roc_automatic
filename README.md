@@ -1,4 +1,4 @@
-# RoCBot 0.15.0
+# RoCBot 0.16.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -41,7 +41,7 @@ Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne sa
 | szkolenie wojska | Kolejki, obsada, liczebność i opcjonalny odbiór oddziałów. Opcjonalne szkolenie od zera i uzupełnianie wszystkich rodzajów wojsk | Jednostki, ceny i czasy z katalogu gry |
 | bitwy | Regiony kampanii, dowódcy i wybrane terminy | Sprawdzanie prób, dowódcy i limitu strat dla czterech rodzajów walk |
 | sojusz | Typ miasta i lista produkcji | Limity wkładu oraz wybór oferty |
-| handel | Wolne miejsca, zakończone sprzedaże i opcjonalny odbiór zapłaty | Wycena nadwyżek i deficytów, limity ofert |
+| handel | Sprzedaż nadwyżek, zakup braków z rynku i odbiór zapłaty | Ceny i limity z katalogu, zapas na plany, cele i rezerwy |
 | nagrody | Bonus dzienny i zadania dzienne. Zadania fabularne tylko do odczytu | Filtr darmowych propozycji i termin ważności |
 | kody bonusowe | Brak zapisu EU | Lista użytkownika, historia, odrzucanie powtórzeń i kodów wygasłych |
 | optymalizacja miasta | Lokalne wskazówki po polsku, jeśli są dostępne definicje | Ruch, obrót, zamiana, zasięg statyczny, progi premii i ochrona wybranych pól. Bez zmian w grze |
@@ -179,6 +179,16 @@ Na pustej farmie bot sprawdza aktualny poziom, odblokowane miejsca, wariant bez 
 
 `plony_farmy_wiejskiej = {"6":{"2":300,"10":1215,"60":4800}}` podaje plon dla poziomu i czasu. To opcjonalne, ręczne porównanie w DEBUG. Nie wpływa na kolejność rzeczywistych zleceń. Dostępność receptury na serwerze wymaga osobnego potwierdzenia. Faktycznie zebrane ilości wynikają z potwierdzonych zmian salda.
 
+### Handel
+
+Cena zależy od ery towaru i pochodzi z katalogu gry, np. 10 żetonów za sztukę w epoce brązu, 15 w minojskiej i 20 w greckiej. Z katalogu są też największa oferta i pojemność portfela żetonów. Technologie mogą je podnieść.
+
+- **Sprzedaż.** Bot liczy, ile towaru potrzeba na wojsko, ulepszenia i cztery kroki badań. Zachowuje tę ilość albo `cele_zapasów`, jeśli są większe, oraz `rezerwy_zasobów`. Wystawia najcenniejszą nadwyżkę, gdy sięga co najmniej jednej czwartej największej oferty i zapłata zmieści się w portfelu.
+- **Zakup.** Bot kupuje brakujący towar, którego miasto nie wytwarza. Gra pozwala przyjąć tylko całą ofertę, więc wybiera wielkością najbliższą brakowi, najlepiej pokrywającą go w całości. `rezerwy_zasobów` z kluczem `trade_tokens` chronią żetony.
+- **Czas.** Transakcja zajmuje handlarza. Po zakupie i po odbiorze zapłaty odpoczywa on godzinę, a po sprzedaży razem z miejscem handlowym.
+
+Towary innych kultur, np. `deben`, `ankh` i `papyrus_scroll`, nie mają ceny w katalogu i nie ma ich na rynku. `limity_handlu = AUTO` zostawia tempo handlarzom, np. `{"create":4,"accept":2}` ustala limit na dobę. Pole `kursy_handlu` nie jest już używane.
+
 ### Szkolenie i odbiory
 
 Poniższy przykład pozwala sprawdzić w **symulacji** koszt szkolenia, wolnych pracowników i planowane ilości. Zmień istniejące pola w sekcji konta. `AUTO` bierze koszt z katalogu gry i chroni `rezerwy_zasobów`. Stały limit dotyczy pojedynczej operacji, nie doby. Wartości z przykładu umożliwią wydatki po przejściu na wykonanie.
@@ -237,7 +247,8 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | rezerwy_zasobów, cele_zapasów, limity_wydatków | Obiekty JSON z ilościami według identyfikatorów zasobów. Limit wydatków AUTO korzysta z cen katalogu, a pusty obiekt blokuje wydatki. Planowanie uwzględnia koszt wybranego badania i budowy, jeśli dostawca go przekazał |
 | priorytety_produkcji, priorytety_budowy, priorytety_badań, priorytety_szkolenia, priorytety_bitew | Listy dozwolonych celów. Pusta lista wyłącza wybór. W produkcji kolejność rozstrzyga remis, a wagi nie narzucają procentowego podziału czasu |
 | limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
-| kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |
+| limity_handlu | Liczba transakcji na dobę: `create` to sprzedaż, `accept` to zakup. `AUTO` znosi limit dobowy |
+| limity_sojuszu | Maksymalne kwoty wkładu na propozycję |
 | przerwa_między_odczytami | Dwie liczby sekund, domyślnie 300, 600. Po wysłanym zleceniu bot czyta miasto od razu, żeby je potwierdzić |
 | punkty_badań | Kolejka celów, np. `badania, cud świata`. Punkty dostaje pierwszy cel, który ich potrzebuje. Gdy pierwszy jest cud, a brakuje punktów na całą skrzynię, bot na nie czeka. Można podać nazwę `Technology_…` lub `Wonder_…`. Wymaga modułu badań. `rezerwy_zasobów` z `research_points` zostawia zapas |
 | prowadź_badania, rozwiązuj_incydenty | Domyślnie NIE. Badania wydają punkty badań i surowce, incydenty zajmują ludzi na czas z katalogu |

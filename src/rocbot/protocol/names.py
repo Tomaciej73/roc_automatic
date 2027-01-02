@@ -216,6 +216,16 @@ class Duration:
     NANOS = 2
 
 
+class DynamicLimitDTO:
+    MAX = 1
+    MIN = 2
+    TYPE = 3
+
+
+class DynamicLimitsDTO:
+    LIMITS = 1
+
+
 class ExpectedTaskProgressionDTO:
     PROGRESS = 1
 
@@ -246,8 +256,20 @@ class GetCityRequest:
     CITY_DEFINITION_ID = 3
 
 
+class GetGlobalTradeOffersRequest:
+    GET_AT = 1
+    LIMIT = 2
+    FILTER = 3
+
+
 class GetSlotsRequest:
     GET_AT = 1
+
+
+class GlobalOffersFilterDTO:
+    RESOURCE_ID = 1
+    PLAYER_ID = 2
+    OFFER_ID = 3
 
 
 class GlobalTradeOffersDTO:
@@ -309,6 +331,11 @@ class InvestOnTechnologyRequest:
     INVEST_AT = 3
     INVESTED_PREMIUM = 4
     INVESTED_RESEARCH_POINTS = 5
+
+
+class LimitType(IntEnum):
+    LIMIT_TRADING_TOKENS = 0
+    LIMIT_TRADING_GOODS = 1
 
 
 class MapEntry:
