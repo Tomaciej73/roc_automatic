@@ -249,3 +249,25 @@ def test_farm_queue_description_and_no_double_prefix(account, journal):
     assert "kolejka 3/3, gotowe 1, w toku 1, czeka 1" in row["message"]
     record = logging.makeLogRecord({"levelname": "DEBUG", "payload": row})
     assert "[tomek@EU2]" in Console(False).format(record)
+
+
+def test_trade_tokens_are_shown_and_secrets_are_not():
+    from rocbot.logging import _safe, clean
+
+    assert _safe("gained", {"trade_tokens": 1500, "food": 2}) == {"trade_tokens": 1500, "food": 2}
+    assert clean("Kupuję wool, najwyżej trade_tokens=1500") == (
+        "Kupuję wool, najwyżej trade_tokens=1500"
+    )
+    for name in ("secretary", "event_winter_tokens", "EvolutionToken|Building_EventAztec_1"):
+        assert clean(name) == name and _safe("gained", {name: 3}) == {name: 3}
+    for text in (
+        "secret=abc",
+        "event_tokens=abc",
+        "token=abc",
+        "my_trade_tokens=1",
+        "trade_tokens=1 token=abc",
+        "access_token",
+    ):
+        assert clean(text) == "[UKRYTO]"
+    hidden = _safe("headers2", {"x-auth-token": "abc", "trade_token": "abc"})
+    assert set(hidden.values()) == {"[UKRYTO]"}

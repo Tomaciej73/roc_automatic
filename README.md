@@ -1,4 +1,4 @@
-# RoCBot 0.16.0
+# RoCBot 0.16.1
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 

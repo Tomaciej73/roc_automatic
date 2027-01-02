@@ -25,7 +25,17 @@ SENSITIVE = re.compile(
     r"hasł[oae]\s*[=:]|sekret\s*[=:]|autoryzacja\s*[=:]|passw|secret|token|cookie|authorization|bearer|session[ _-]?(?:id|key|=)|api[-_]?key|https?://|private key|pwd\s*[=:]",
     re.I,
 )
+# Surowce z katalogu gry, których nazwy przypominają sekrety: żetony handlu, eventów
+# i ewolucji budynków oraz towar secretary.
+RESOURCE = re.compile(
+    r"(?<!\w)(?:trade_tokens|event_[a-z0-9]+_tokens|secretary"
+    r"|EvolutionToken\|Building_\w+)(?!\w)"
+)
 _masks = set()
+
+
+def sensitive(text):
+    return bool(SENSITIVE.search(RESOURCE.sub("", text)))
 
 
 def mask(value):
@@ -35,7 +45,7 @@ def mask(value):
 
 def clean(value):
     text = str(value)
-    if SENSITIVE.search(text):
+    if sensitive(text):
         return "[UKRYTO]"
     for secret in tuple(_masks):
         text = text.replace(secret, "[UKRYTO]")
@@ -43,7 +53,7 @@ def clean(value):
 
 
 def _safe(key, value):
-    if SENSITIVE.search(key) or key.casefold() in {
+    if sensitive(key) or key.casefold() in {
         "username",
         "login",
         "hasło",

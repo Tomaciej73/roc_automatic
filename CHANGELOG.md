@@ -1,5 +1,9 @@
 # Historia zmian
 
+## 0.16.1 – 2027-01-02
+
+- Log pokazuje żetony handlowe i eventowe oraz towar `secretary` zamiast `[UKRYTO]`. Hasła, sesje i tokeny logowania są nadal ukryte.
+
 ## 0.16.0 – 2027-01-02
 
 - Bot sprzedaje nadwyżki towarów i kupuje braki, których miasto nie wytwarza. Ceny, największa oferta i pojemność portfela żetonów pochodzą z katalogu gry.
