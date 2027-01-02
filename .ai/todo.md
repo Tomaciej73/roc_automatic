@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2027-01-02** · Lokalnie **0.16.2** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.16.3** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — wdrożyć 0.16.2 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
+**Następny krok** — wdrożyć 0.16.3 na VPS, wcześniej wpisać właściwe hasło do pliku sekretów, z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -134,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.16.3 | Log z VPS od 19:59 do 21:05, dwa konta. Potwierdzone na żywo: wystawienie dwóch ofert, start ulepszeń, szkolenie i odbiór wojska, podział 23 osób. Poprawiono potwierdzanie zapłaty (miejsce odpoczywa, ale jest puste) i odbioru koszar (dodatkowe UnitSquadDTO) oraz bezczynność 3 osób. |
 | 2027-01-02 | 0.16.2 | Log z VPS, drugie konto: 23 wolne osoby i puste farmy. Produkcja czekała na szkolenie, a moduł wojska nie dochodził do głosu, bo odmowa odblokowania badania przerywała cykl. Badanie wymaga zdobytego regionu (`finish.requirements` w katalogu). Odbiór nagrody za incydent potwierdzony na żywo. |
 | 2027-01-02 | 0.16.1 | Filtr sekretów ukrywał `trade_tokens` w statystykach i handlu. Wyjątek obejmuje tylko nazwy surowców z katalogu gry. |
 | 2027-01-02 | 0.16.0 | Handel według braków i nadwyżek. Na koncie testowym kupiono 100 szt. za 1500 żetonów, zgodnie z katalogiem. Pierwsza próba sprzedaży odrzucona, bo miejsca odpoczywały po poprzedniej zapłacie. Bot rozpoznaje to teraz po handlarzach. |

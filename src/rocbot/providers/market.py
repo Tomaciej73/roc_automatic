@@ -81,7 +81,7 @@ def prepare(book, data, city, design):
     people, resting = traders(data, city)
     return replace(
         book,
-        free=book.free - resting,
+        open=frozenset(book.free - resting),
         traders=people,
         rates=design.rates,
         most=found.get(LimitType.LIMIT_TRADING_GOODS, 0),
@@ -179,11 +179,21 @@ def purchases(state, account, book):
             return
 
 
-def sales(state, account, book):
-    """Najcenniejsza nadwyżka ponad potrzeby, cele zapasów i rezerwy."""
-    if not allowed(account, "create") or not book.traders or not book.free or not book.most:
-        return
+def surplus(state, account, book):
+    """Zapas ponad potrzeby albo cele zapasów i ponad rezerwy."""
     total = needed(state)
+    result = {}
+    for item in book.rates:
+        keep = max(total.get(item, 0), account.goals.get(item, 0)) + account.reserves.get(item, 0)
+        if (spare := state.resources.get(item, 0) - keep) > 0:
+            result[item] = spare
+    return result
+
+
+def sales(state, account, book):
+    """Najcenniejsza nadwyżka, o ile zmieści się w portfelu żetonów."""
+    if not allowed(account, "create") or not book.traders or not book.open or not book.most:
+        return
     # Żetony ponad limit portfela przepadają. Licz też te, które czekają na odbiór.
     room = (
         book.purse
@@ -191,17 +201,56 @@ def sales(state, account, book):
         - sum(quantity * book.rates.get(item, 0) for item, quantity in book.posted.values())
     )
     options = []
-    for item, price in book.rates.items():
-        keep = max(total.get(item, 0), account.goals.get(item, 0)) + account.reserves.get(item, 0)
-        amount = min(state.resources.get(item, 0) - keep, book.most, room // price)
+    for item, spare in surplus(state, account, book).items():
+        price = book.rates[item]
+        amount = min(spare, book.most, room // price)
         amount -= amount % 10
         if amount * WORTH >= book.most:
             options.append((amount * price, item, amount))
     if options:
         _, item, amount = max(options)
-        slot = min(book.free)
+        slot = min(book.open)
         key = (slot, state.resources[item], state.resources.get(TOKENS, 0))
         yield order("sell", item, amount, key, trade_type="create", cost={item: amount})
+
+
+def report(state, account, book):
+    """Stan handlu do dziennika, razem z powodem braku zakupu lub sprzedaży."""
+    made = {r.target for b in state.buildings for r in b.recipes}
+    lacking = shortages(state)
+    buy = {k: v[1] for k, v in lacking.items() if k in book.rates and k not in made}
+    spare = surplus(state, account, book)
+    item = max(spare, key=lambda k: (spare[k] * book.rates[k], k), default=None)
+    tokens = state.resources.get(TOKENS, 0)
+    no_buy = no_sale = None
+    if buy and not any(purchases(state, account, book)):
+        if not allowed(account, "accept"):
+            no_buy = "trade_off"
+        elif not book.traders:
+            no_buy = "no_traders"
+        elif tokens - account.reserves.get(TOKENS, 0) <= 0:
+            no_buy = "no_tokens"
+        else:
+            no_buy = "no_listing"
+    if item and not any(sales(state, account, book)):
+        if not allowed(account, "create"):
+            no_sale = "trade_off"
+        elif not book.traders:
+            no_sale = "no_traders"
+        elif not book.open:
+            no_sale = "no_slot"
+        else:
+            no_sale = "too_little"
+    return dict(
+        tokens_now=tokens,
+        traders=len(book.traders),
+        slots_open=len(book.open),
+        buy=buy,
+        no_buy=no_buy,
+        spare={item: spare[item]} if item else {},
+        no_sale=no_sale,
+        least=-(-book.most // WORTH),
+    )
 
 
 def offers(state, account, book):
@@ -226,7 +275,7 @@ def body(offer, ts, book):
             + field(AcceptTradeOfferRequest.OFFER_ID, field(UUID.VALUE, offer.recipe.encode()))
             + field(AcceptTradeOfferRequest.RESERVED_WORKER_IDS, trader)
         )
-    if not book.free:
+    if not book.open:
         raise ProtocolError("occupied")
     goods = field(ResourceDTO.DEFINITION_ID, offer.target.encode()) + field(
         ResourceDTO.AMOUNT, offer.quantity
@@ -237,7 +286,7 @@ def body(offer, ts, book):
         + field(TradeOfferDTO.CREATED_AT, ts)
         + field(TradeOfferDTO.STATE, int(TradeOfferState.OPEN))
     )
-    slot = field(TradeOfferSlotDTO.SLOT, min(book.free)) + field(TradeOfferSlotDTO.OFFER, row)
+    slot = field(TradeOfferSlotDTO.SLOT, min(book.open)) + field(TradeOfferSlotDTO.OFFER, row)
     return field(CreateOfferRequest.SLOT, slot) + field(
         CreateOfferRequest.RESERVED_WORKER_IDS, trader
     )

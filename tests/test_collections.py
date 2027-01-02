@@ -276,6 +276,8 @@ def test_finish_upgrade_only_after_end_and_release(enabled):
     assert collections.body(offer, f(1, 210), None) == f(1, LOCATION) + f(2, f(1, 210))
     raw = wrap(b"BuildingDTO", upgraded()) + wrap(b"WorkersPush", f(2, WORKER))
     raw += wrap(b"PoolTaskDTO", b"")
+    # Koszary z logu: w odpowiedzi są jeszcze dwa stacjonujące oddziały.
+    raw += wrap(b"UnitSquadDTO", b"") * 2
     proof = collections.evidence(raw, offer, state, None, people)
     assert not collections.verify(offer, proof, state, None)
     assert not collections.verify(offer, proof, occupied, None)

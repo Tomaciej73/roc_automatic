@@ -108,13 +108,16 @@ class ProductionManager(Manager):
             ]
         if not task and a.production_priority == ("AUTO",):
             lacking = shortages(state)
-            held, wanted = handover(a, state, lacking, time())
-            candidates = [
-                o
-                for o in candidates
-                if o.uid not in held
-                and not (wanted and o.workers and urgency(lacking, o.target) < wanted)
-            ]
+            now = time()
+            held, waiting = handover(a, state, lacking, now)
+
+            def fits(o):
+                # Kto czeka na resztę obsady, może w tym czasie skończyć krótsze zlecenie.
+                if not waiting or not o.workers or urgency(lacking, o.target) >= waiting[0]:
+                    return True
+                return now + o.duration * o.copies <= waiting[1]
+
+            candidates = [o for o in candidates if o.uid not in held and fits(o)]
         if a.production_priority == ("AUTO",):
             candidates = lasting(a, state, candidates)
         durations = [m * 60 for m in a.production_minutes]

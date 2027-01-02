@@ -249,6 +249,21 @@ def describe(payload, zone):
         and result == "confirmed"
     ):
         return f"Zebrano: {value('gained', d['gained'], zone)}{elapsed}"
+    if op == "market" and result == "analyzed":
+        parts = [
+            f"Handel: żetony {value('tokens_now', d['tokens_now'], zone)}, wolni handlarze "
+            f"{d['traders']}, wolne miejsca {d['slots_open']}"
+        ]
+        if d["buy"]:
+            goods = ", ".join(f"{k} {v}" for k, v in d["buy"].items())
+            why = f" ({pl.RESULTS[d['no_buy']]})" if d["no_buy"] else ""
+            parts.append(f"Do kupienia: {goods}{why}")
+        for item, amount in d["spare"].items():
+            why = d["no_sale"] and pl.RESULTS[d["no_sale"]]
+            if d["no_sale"] == "too_little":
+                why += f", sprzedaję od {d['least']} szt."
+            parts.append(f"Największa nadwyżka: {item} {amount}" + (f" ({why})" if why else ""))
+        return ". ".join(parts)
     if op in {"sell", "buy"} and result in {"started", "simulated", "observed"}:
         prefix = {"simulated": "Symulacja", "observed": "Obserwacja", "started": "Wysyłam"}[result]
         if op == "sell":

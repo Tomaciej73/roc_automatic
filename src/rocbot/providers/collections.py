@@ -125,6 +125,8 @@ class Slots:
     posted: dict[str, tuple[str, int]] = field_of(default_factory=dict)
     # Uzupełnia market.prepare z katalogu i odczytu miasta.
     traders: tuple[str, ...] = ()
+    # Puste miejsca, które już odpoczęły po poprzedniej sprzedaży.
+    open: frozenset[int] = frozenset()
     rates: dict[str, int] = field_of(default_factory=dict)
     most: int = 0
     purse: int = 0
@@ -822,6 +824,8 @@ def evidence(raw, offer, state, book, people=None, ts=None):
             raise ProtocolError("uncertain")
         return dict(**proof, job=job, balance=balances["research_points"])
     if offer.operation == "finish_upgrade":
+        # Ulepszone koszary odsyłają też stacjonujące oddziały.
+        kinds.pop("UnitSquadDTO", None)
         if kinds != Counter(["BuildingDTO", "WorkersPush"]):
             raise ProtocolError("uncertain")
         rows = dict(parts)

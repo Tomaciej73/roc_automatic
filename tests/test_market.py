@@ -9,6 +9,7 @@ from test_automation import START, auto, town, wants  # noqa: F401
 from test_dynamic import any_dto
 from test_eu import wrap
 
+from rocbot.logging.messages import describe
 from rocbot.policies import shortages
 from rocbot.protocol.names import TradeOfferState, WorkerLocationType, WorkerType
 from rocbot.protocol.schema import Schema, load
@@ -32,7 +33,9 @@ def page(*rows):
 
 @pytest.fixture
 def shop():
-    return collections.Slots(2, {0, 1}, {}, traders=(TRADER,), rates=RATES, most=400, purse=40000)
+    return collections.Slots(
+        2, {0, 1}, {}, open=frozenset({0, 1}), traders=(TRADER,), rates=RATES, most=400, purse=40000
+    )
 
 
 @pytest.fixture
@@ -69,7 +72,7 @@ def test_only_surplus_is_sold(rich, trading, shop):
     assert sold(stock(state, trade_tokens=38000)) == [("wool", 200)]
     waiting = replace(shop, posted={REF: ("iron", 400)})
     assert sold(stock(state, trade_tokens=34000), book=waiting) == []
-    for blocked in (dict(free=set()), dict(traders=()), dict(most=0)):
+    for blocked in (dict(open=frozenset()), dict(traders=()), dict(most=0)):
         assert sold(state, book=replace(shop, **blocked)) == []
     assert sold(state, trading.model_copy(update={"trade_limits": {"accept": 3}})) == []
 
@@ -165,4 +168,27 @@ def test_slot_rests_together_with_its_trader(shop):
     city = wrap(b"CityDTO", f(2, b"City_Capital") + f(3, b"City_Capital") + rows)
     design = SimpleNamespace(rates=RATES, limits={0: 40000, 1: 400})
     book = market.prepare(shop, city, "City_Capital", design)
-    assert book.free == {0} and book.traders == ("c",) and book.most == 400
+    # Miejsce nadal jest puste, więc odbiór zapłaty da się potwierdzić.
+    assert book.free == {0, 1} and book.open == {0} and book.traders == ("c",) and book.most == 400
+
+
+def test_log_says_why_nothing_was_traded(rich, trading, shop):
+    state = wants(rich, {"silk": 80})
+
+    def why(state=state, account=trading, book=shop):
+        row = market.report(state, account, book)
+        line = describe(
+            dict(module="TradeManager", operation="market", result="analyzed", details=row), None
+        )
+        return row["no_buy"], row["no_sale"], line
+
+    assert why()[:2] == ("no_listing", None)
+    poor = stock(state, trade_tokens=0, iron=60)
+    buy, sale, line = why(poor)
+    assert (buy, sale) == ("no_tokens", "too_little")
+    assert "silk 80 (brak żetonów)" in line and "iron 60" in line and "od 100 szt." in line
+    assert why(poor, trading.model_copy(update={"trade_limits": {}}))[:2] == ("trade_off",) * 2
+    assert why(poor, book=replace(shop, traders=()))[:2] == ("no_traders",) * 2
+    assert why(poor, book=replace(shop, open=frozenset()))[1] == "no_slot"
+    offer = {REF: market.Listing(REF, "silk", 100)}
+    assert why(book=replace(shop, listings=offer))[0] is None

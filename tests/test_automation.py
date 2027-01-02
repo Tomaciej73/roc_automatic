@@ -495,7 +495,7 @@ def test_people_move_to_the_missing_good(auto, town):
     busy = Snapshot.model_validate(busy.model_dump())
     lacking = shortages(busy)
     held, wanted = handover(auto, busy, lacking, START)
-    assert held == {"f2"} and wanted
+    assert held == {"f2"} and wanted[1] == START + 300
     # Wolni ludzie, brak pieniędzy, limit albo zapas towaru: farmy pracują bez przerwy.
     none = (set(), None)
     assert handover(auto, busy.model_copy(update={"workers": 3}), lacking, START) == none
@@ -653,3 +653,26 @@ def test_farms_work_when_there_are_people_for_the_army_too(auto, town):
     # Wojsko potrzebuje 3 osób, farma 4, warsztat 3.
     assert chosen(3) == chosen(5) == set()
     assert chosen(6) == {"wool"} and chosen(23) == {"food", "wool"}
+
+
+def test_waiting_people_do_something_short_meanwhile(auto, town, monkeypatch):
+    """Farma potrzebuje 4 osób, wolne są 3. Zanim zwolni się czwarta, warsztat zdąży skończyć."""
+    monkeypatch.setattr("rocbot.tasks.time", lambda: START)
+    state, _ = town
+    shop = next(b for b in state.buildings if b.uid == "s")
+    places = [b for b in state.buildings if b.uid in ("f1", "s")]
+    places.append(shop.model_copy(update={"uid": "s2"}))
+    name = PLANS[SHOP][0].name
+
+    def chosen(release):
+        job = dict(uid="s", name=name, recipe=name, serial=1, position=0, duration=600)
+        job |= dict(start=release - 600, end=release, ready=False, workers=3)
+        rich = state.resources | {"wool": 10**4, "coins": 10**6, "food": 10**6}
+        change = dict(buildings=places, production=[job], assignments={"s": 3}, workers=3)
+        change |= dict(total_workers=6, worker_releases={"s": release}, resources=rich)
+        busy = Snapshot.model_validate(state.model_copy(update=change).model_dump())
+        busy = busy.model_copy(update={"offers": production.offers(busy, auto, START)})
+        return [o.uid for o in ProductionManager().select(auto, busy)]
+
+    # Trzy zlecenia po 10 minut. Kolejka s nie jest uzupełniana, bo jej ludzie pójdą na farmę.
+    assert chosen(START + 3600) == ["s2"] and chosen(START + 500) == []

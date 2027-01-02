@@ -365,7 +365,7 @@ def handover(a, state, lacking, now):
 
     Kolejka dobiega końca, gdy jej budynek ma lepszą recepturę, gdy ludzi potrzebuje pilniejszy
     towar albo gdy inny budynek da z tej samej obsady więcej tego samego.
-    Drugi wynik mówi, czy bot czeka na ludzi. Podaje wtedy pilność towaru, na który czekają.
+    Drugi wynik mówi, czy bot czeka na ludzi: pilność towaru, na który czekają, i do kiedy.
     """
     from rocbot.providers.production import asset_for, offers
 
@@ -415,7 +415,7 @@ def handover(a, state, lacking, now):
                 chosen.add(uid)
                 missing -= crews.get(uid, 0)
                 if missing <= 0:
-                    return held | chosen, wanted
+                    return held | chosen, (wanted, releases[uid])
     # Dla samego plonu zamieniaj jedną obsadę na raz, żeby nikt nie czekał bezczynnie.
     for value, people, target in idle:
         worse = [

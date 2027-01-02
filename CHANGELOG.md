@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.16.3 – 2027-01-02
+
+- Odbiór zapłaty za sprzedaż i odbiór ulepszonych koszar są od razu potwierdzane. Wcześniej konto czekało po nich kilka minut.
+- Ludzie czekający na resztę obsady wykonują w tym czasie krótsze zlecenie w warsztacie.
+- Log podaje stan handlu: żetony, handlarzy, miejsca oraz powód, dla którego bot nie kupuje lub nie sprzedaje.
+
 ## 0.16.2 – 2027-01-02
 
 - Farmy i warsztaty pracują, gdy ludzi starcza na nie i na czekające szkolenie lub ulepszenie. Wcześniej stały, dopóki wojsko nie ruszyło.

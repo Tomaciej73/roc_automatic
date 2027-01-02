@@ -502,6 +502,8 @@ class ReadOnly:
                     count=len(found),
                 )
                 self.book = replace(self.book, listings=self.book.listings | found)
+            details = market.report(state, self.account, self.book)
+            event(self.account, "TradeManager", "market", "analyzed", **details)
         except (Pause, ProtocolError, ValueError) as exc:
             if isinstance(exc, Pause) and str(exc) != "read_declined":
                 raise
