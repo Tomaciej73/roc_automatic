@@ -123,7 +123,11 @@ class RewardManager(Manager):
     operations = ("reward",)
 
     def select(self, a, state):
-        return super().select(a, state) if a.rewards else []
+        return [
+            o
+            for o in super().select(a, state)
+            if (a.collect_daily if o.target == "daily_bonus" else a.rewards)
+        ]
 
 
 class BonusCodeManager(Manager):

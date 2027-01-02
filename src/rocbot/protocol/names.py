@@ -166,6 +166,11 @@ class CultureComponentDTO:
     LUA_RANGE_DEFINITION_ID = 7
 
 
+class DailyBonusCollectRequest:
+    DAILY_BONUS_ENTITY_ID = 1
+    ACTION_AT = 2
+
+
 class DailyBonusDTO:
     ENTITY_ID = 1
     DEFINITION = 2

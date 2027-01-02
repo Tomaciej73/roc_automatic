@@ -607,7 +607,7 @@ class Verified(ReadOnly):
                 "POST",
                 self.server + "/game/" + OPERATIONS[offer.operation][1],
                 headers=headers,
-                content=collections.body(offer, ts, self.book)
+                content=collections.body(offer, ts, self.book, state)
                 if extra
                 else production.body(offer, self.people, ts, selected_at=selected_at),
             )

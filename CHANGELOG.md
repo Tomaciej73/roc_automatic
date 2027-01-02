@@ -1,5 +1,12 @@
 # Historia zmian
 
+## 0.8.0 – 2027-01-02
+
+- Odbiór darmowego bonusu dziennego: `odbieraj_bonus_dzienny = TAK` przy włączonym module nagród i trybie wykonania. Domyślnie wyłączony. Bot wysyła żądanie najwyżej raz na dobę bonusu, co najmniej minutę po resecie, i potwierdza je następnym odczytem. Płatnych kroków nie używa.
+- Farmy z dekoracją są uruchamiane i uzupełniane tak jak pozostałe. Produkcja samej dekoracji nie jest odbierana.
+- Dekoder HAR zgłasza odpowiedzi uszkodzone przez przeglądarkę. Instrukcja nagrywania zaleca Chrome.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.8.0.
+
 ## 0.7.0 – 2026-12-31
 
 Protokół gry:

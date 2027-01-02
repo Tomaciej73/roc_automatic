@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2026-12-31** · Lokalnie **0.7.0** na gałęzi `feature/rea-claude` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.8.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — uruchomić 0.7.0 na VPS w symulacji z dotychczasową bazą i kontem. Sprawdzić `nierozliczone`, wynik `collect_units`, zgodność `roster` z grą i ceny z katalogu. README opisuje, które pauzy wymagają wcześniej podniesienia `numer_wznowienia`. Nagrania i katalog są już kompletne, następne w kolejce są farmy z dekoracją i odbiór bonusu dziennego.
+**Następny krok** — wdrożyć 0.8.0 na VPS z dotychczasową bazą. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -60,7 +60,7 @@
 - [x] **Lokalnie 0.6.0** — odczyt receptur, poziomu, czasu, obsady i plonu bazowego farm domowych i wiejskich z katalogu. Wybór według czasu, wydajności i rezerw. Testowano start bez czynnego wzorca, uzupełnianie, odbiór i zmianę poziomu. Rozpoznano zajętych przy cudzie świata, odbiór Stonehenge i zbiór bransolet.
 - [x] **Zrzut VPS 0.6.0** — odczyt receptur i obsady farm na poziomach 6 i 7. Uzupełnienie czynnej farmy o 60 min przy zerowym dodatkowym przydziale potwierdzone po następnym startup. Zgodnie z konfiguracją 4 wolnych i rezerwa 2 nie pozwoliły przydzielić kolejnych 4 osób.
 - [x] **HAR 2027-01-02** — start pustej farmy wiejskiej poziomu 7. Jedno żądanie zawiera trzy zlecenia po 60 min z tymi samymi 4 pracownikami. Receptura, czas i pola zgadzają się z żądaniem, które układa bot.
-- [ ] **Farmy z dekoracją** — bot je pomija. Nagrana farma miała dekorację, a start przebiegł tak samo jak bez niej. Wpis dekoracji zostaje obok kolejki. Można je dopuścić po testach.
+- [x] **Lokalnie 0.8.0** — farmy z dekoracją. Żądanie bota zgadza się z nagranym startem takiej farmy w recepturze, czasie i obsadzie.
 - [ ] **Farma wiejska** — potwierdzić na osobnym nagraniu start od zera, czasy 2/10/60 min, przydział, zmianę receptury, koszt i zachowanie po odmowie. Start od zera potwierdzono dotychczas tylko dla farmy domowej.
 - [x] **HAR 0.5.0** — trzy osobne anulowania pierwszej pozycji na farmie prowadzące do pustej kolejki. Potwierdzono sumę przyrostów salda monet z czterech odbiorów.
 - [ ] Ustalić zasady zwrotu kosztów i ochrony gotowych wpisów przed ewentualnym anulowaniem. Brak automatycznego kasowania. `ProductionCancelRequest` nie zawiera kwoty, więc potrzebne jest nagranie anulowania płatnej produkcji.
@@ -77,7 +77,8 @@
 - [x] Odczyt indeksu i czasu bonusu dziennego oraz liczby incydentów własnego miasta i pracowników po rezerwie.
 - [x] **Lokalnie 0.6.0** — odbiór ulepszenia farmy wiejskiej 6→7 i planowanie odczytu po 24 h od czasu z DailyBonusPush. Termin jest prognozą.
 - [x] **Lokalnie 0.7.0** — termin bonusu wynika z godziny resetu, a nie z 24 h od odbioru. Zimą to 13:00 w Polsce, latem 14:00.
-- [ ] **Bonus dzienny** — potwierdzić dostępność, żądanie `/game/daily-bonus/collect`, przyrost i stan po ponownym odczycie. Sprawdzić postęp zadań. Żądanie z `pelne1.har` potwierdza, że odbiór podaje tylko numer bonusu i czas, a odpowiedź to DailyBonusPush. Jej treść jest uszkodzona, ale kolejny startup w `pelne2.har` pokazuje ten sam numer bonusu, licznik 11 i czas ostatniego odbioru równy czasowi z żądania. Przyrost nagrody nie jest zmierzony, a płatne jest osobne `/game/daily-bonus/purchase-progress`.
+- [x] **Lokalnie 0.8.0** — odbiór darmowego bonusu dziennego po osobnym zezwoleniu. Żądanie jest identyczne z nagranym.
+- [ ] **Bonus dzienny na VPS** — potwierdzić dostępność, żądanie `/game/daily-bonus/collect`, przyrost i stan po ponownym odczycie. Sprawdzić postęp zadań. Żądanie z `pelne1.har` potwierdza, że odbiór podaje tylko numer bonusu i czas, a odpowiedź to DailyBonusPush. Jej treść jest uszkodzona, ale kolejny startup w `pelne2.har` pokazuje ten sam numer bonusu, licznik 11 i czas ostatniego odbioru równy czasowi z żądania. Przyrost nagrody nie jest zmierzony, a płatne jest osobne `/game/daily-bonus/purchase-progress`.
 - [x] **Incydenty 0.5.0** — powiązano solve, sync i collect dla skrzyni. Rozpoznano cztery osoby na incydencie i ich zwolnienie po 120 s. Saldo wzrosło o 3 punkty badań. Nagrodą był 1 punkt, a 2 odnowiły się w tym czasie.
 - [ ] Ustalić wymagania i termin wygaśnięcia konkretnego incydentu przed wysłaniem załogi. Porównać startup przed rozwiązaniem, w trakcie oraz po odbiorze. Nie przenosić wymagań skrzyni na mamuta. Wymagania i czas trwania są w katalogu, którego dotąd nie nagrano w całości.
 - [ ] **Kody bonusowe — wyszukiwanie** — dla każdego aktywnego świata z ACC.ini automatycznie wyszukiwać w internecie opublikowane kody, sprawdzać źródło, region i termin ważności oraz usuwać duplikaty.
@@ -133,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.8.0 | Dodano odbiór bonusu dziennego i obsługę farm z dekoracją. Oba żądania porównano z nagraniami. Przeszło 388 testów w Dockerze, Ruff, testy Compose i init.d. Prywatny ACC.ini sprawdzono w obrazie bez sieci. Scalono `feature/rea-claude` do `main`. Otwarte: wdrożenie i potwierdzenie na VPS. |
 | 2027-01-02 | 0.7.0 | Odczytano `pelne2.har` z całymi odpowiedziami i, za zgodą właściciela, jednorazowo pobrano pełny katalog przez konto testowe. Tylko odczyty, bez zmian w grze. Katalog ma 695 budynków i mieści się w schemacie bez nieznanych pól. Czasy, obsada i ceny farm, koszar oraz dwóch warsztatów zgadzają się z nagraniami. Nagrano start pustej farmy wiejskiej, rozpoczęcie ulepszenia i sześć anulowań. Kod bota bez zmian. |
 | 2027-01-02 | 0.7.0 | Odczytano `pelne1.har` z Edge 149. Żądania są całe: odbiór bonusu dziennego, sześć uzupełnień farm wiejskich po awansie epoki, wystawienie dwóch ofert, wkład w cud i zestawy do wyboru. Potwierdzono dekodowanie ramek STOMP. Przeglądarka uszkodziła 34 odpowiedzi i nie zachowała katalogu, więc skutków operacji i cen nie da się z tego pliku potwierdzić. Dekoder zgłasza takie wpisy, a instrukcja nagrywania jest poprawiona. Brak startu pustej farmy wiejskiej i startu ulepszenia. |
 | 2026-12-31 | 0.7.0 | Odzyskano schemat protokołu z klienta 1.153.0 i dodano dekoder HAR. Poprawiono znaczenie odmów, sesji, obsady, sald, gotowości i terminu bonusu. Utracone odpowiedzi rozlicza stan miasta, bez ponownego wysłania. Po samej zamianie numerów na nazwy raporty z trzech nagrań były identyczne z wersją 0.6.1. Trzy rundy niezależnego przeglądu dały 32 uwagi, potwierdzono 30 i wszystkie poprawiono. Przeszły 373 testy w Dockerze, 339 na Windows, Ruff, testy Compose i init.d na czystej kopii z wyłączonymi kontami. Praca jest na gałęzi `feature/rea-claude`, bez publikacji, logowania do gry i wdrożenia. Otwarte: `pelne.har`, test na VPS i uwagi z przeglądu. |

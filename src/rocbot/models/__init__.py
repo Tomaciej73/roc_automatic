@@ -167,6 +167,7 @@ class Snapshot(Model):
     trade_accepted: Amount | None = None
     worker_releases: dict[ID, Moment] | None = None
     era: ID | None = None
+    daily_id: Amount | None = None
     daily_index: Amount | None = None
     daily_time: Moment | None = None
     daily_next: Moment | None = None

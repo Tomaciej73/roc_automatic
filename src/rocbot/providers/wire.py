@@ -378,7 +378,8 @@ def city_state(data, expected, design=None, *, complete=False):
             d = design[name]
             if d.recipe_issue or (d.level is not None and d.level != building["level"]):
                 building["recipe_issue"] = True
-            elif d.recipes and not building["skin"]:
+            elif d.recipes and (not building["skin"] or FARM.fullmatch(name)):
+                # Dekoracja farmy ma osobną produkcję i nie zmienia kolejki farmy.
                 building["recipes"] = list(d.recipes)
             w, h = (d.height, d.width) if turn else (d.width, d.height)
             building.update(
@@ -703,6 +704,9 @@ def wonder_production(raw):
     )
 
 
+DAILY_BONUS = "daily_bonus.DailyBonus"
+
+
 def daily_bonus(raw):
     """Stan codziennego bonusu. Gdy bonusów jest kilka, liczy się tylko podstawowy."""
     bonuses = [Fields(row) for row in Fields(raw).many(DailyBonusPush.BONUSES)]
@@ -713,18 +717,19 @@ def daily_bonus(raw):
             if Fields(row.one(DailyBonusDTO.DEFINITION, default=b"")).text(
                 DailyBonusDefinitionDTO.DEFINITION_ID, b""
             )
-            == "daily_bonus.DailyBonus"
+            == DAILY_BONUS
         ]
     if not bonuses:
         return {}
     daily = bonuses[-1]
+    definition = Fields(daily.one(DailyBonusDTO.DEFINITION, default=b""))
     last = timestamp(daily.one(DailyBonusDTO.LAST_COLLECT, default=b""))
     result = {"daily_index": daily.number(DailyBonusDTO.COLLECTED), "daily_time": last}
+    if definition.text(DailyBonusDefinitionDTO.DEFINITION_ID, b"") == DAILY_BONUS:
+        result["daily_id"] = daily.number(DailyBonusDTO.ENTITY_ID) or None
     if last and last < 253402300800 - 86400 and DailyBonusDTO.DEFINITION in daily.items:
         # Klient odblokowuje bonus o pierwszej godzinie resetu (UTC) po ostatnim odbiorze.
-        reset = Fields(daily.one(DailyBonusDTO.DEFINITION)).number(
-            DailyBonusDefinitionDTO.RESET_TIME_IN_SECONDS
-        )
+        reset = definition.number(DailyBonusDefinitionDTO.RESET_TIME_IN_SECONDS)
         result["daily_next"] = last + 86400 - (last - reset) % 86400
     return result
 

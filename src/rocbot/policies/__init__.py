@@ -211,10 +211,14 @@ def refusal(a, s: Snapshot, o: Offer, now):
     return None
 
 
+# Zapas na różnicę zegarów. Zbyt wczesny odbiór bonusu skończyłby się odmową.
+DAILY_MARGIN = 60
+
+
 def next_sync(a, state, now, ends=()):
     candidates = [now + a.sync_interval, *ends, *state.deadlines, state.worker_available_at]
     if "RewardManager" in a.modules:
-        candidates.append(state.daily_next)
+        candidates.append(state.daily_next and state.daily_next + DAILY_MARGIN)
     candidates.extend(p.end for p in state.production or ())
     candidates.extend((state.worker_releases or {}).values())
     candidates.extend(o.available_at for o in state.offers)

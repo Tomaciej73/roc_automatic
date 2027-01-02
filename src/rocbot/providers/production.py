@@ -66,7 +66,6 @@ UNITS = {
 def food_variants(building):
     if (
         not FARM.fullmatch(building.name)
-        or building.skin
         or building.upgrading
         or not building.level
         or not building.slots
@@ -213,7 +212,7 @@ def request_key(operation, target, jobs):
 
 
 def start_recipe(building):
-    if building.level and building.slots and not building.skin and not building.upgrading:
+    if building.level and building.slots and not building.upgrading:
         return next((r for r in STARTS if r.partition("_")[2] == building.name), None)
     return None
 
@@ -226,7 +225,6 @@ def active_farm(building, jobs, assigned, now):
         or not building.level
         or not building.slots
         or len(jobs) > building.slots
-        or building.skin
         or building.upgrading
     ):
         return None

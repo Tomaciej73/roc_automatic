@@ -166,7 +166,7 @@ def describe(payload, zone):
         if d.get("daily_next"):
             eta = datetime.fromtimestamp(d["daily_next"], zone).strftime("%d.%m %H:%M:%S")
             status = "do odebrania od" if d["due"] else "następny"
-            return f"Bonus dzienny · indeks {index}, {status} {eta}, tylko odczyt"
+            return f"Bonus dzienny · indeks {index}, {status} {eta}"
         return f"Bonus dzienny: indeks {index}, dostępność odbioru niepotwierdzona"
     if op == "incidents" or (module == "IncidentManager" and result == "observed"):
         count = value("incident_count", d["incident_count"], zone)

@@ -225,8 +225,9 @@ def test_daily_bonus_returns_at_reset_hour(enabled, last, ready):
     row = f(2, f(5, 43200)) + f(3, 8) + f(4, f(1, last))
     raw = packet() + wrap(b"DailyBonusPush", f(1, row))
     state, _ = production.prepare(raw, None, enabled, ready - 5000)
-    assert state.daily_next == next_sync(enabled, state, ready - 100) == ready
-    assert next_sync(enabled, state, ready + 1) == ready + 1 + enabled.sync_interval
+    assert state.daily_next == ready
+    assert next_sync(enabled, state, ready - 100) == ready + 60
+    assert next_sync(enabled, state, ready + 61) == ready + 61 + enabled.sync_interval
 
 
 def test_daily_bonus_without_definition_has_no_date(enabled):

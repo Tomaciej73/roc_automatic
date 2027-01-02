@@ -111,6 +111,7 @@ def options(section):
             "finish_upgrades",
             "collect_units",
             "collect_sales",
+            "collect_daily",
         }:
             value = {"tak": True, "nie": False}.get(value.casefold(), value)
         elif key == "modules":
@@ -197,6 +198,7 @@ class Account(Settings):
     collect_wonders: bool = False
     collect_sales: bool = False
     collect_units: bool = False
+    collect_daily: bool = False
     finish_upgrades: bool = False
     production_minutes: tuple[Annotated[int, Field(ge=1, le=525600)], ...] = ()
     # Poziom gospodarstwa wiejskiego -> minuty -> orientacyjny plon z ustawień.

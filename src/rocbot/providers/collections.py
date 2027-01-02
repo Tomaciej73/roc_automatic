@@ -6,12 +6,14 @@ from collections import Counter
 from dataclasses import dataclass
 
 from rocbot.models import Offer, Receipt
+from rocbot.policies import DAILY_MARGIN
 from rocbot.protocol.names import (
     UUID,
     Any,
     BuildingDTO,
     BuildingIdDTO,
     CollectAcceptedTradeOfferRequest,
+    DailyBonusCollectRequest,
     FinishUpgradeRequest,
     InventoryUpdateDTO,
     ProductionCollectRequest,
@@ -38,11 +40,13 @@ from rocbot.providers.wire import (
     SIDE_MESSAGES,
     STONEHENGE,
     Fields,
+    daily_bonus,
     field,
     inventory,
     messages,
     productions,
     squad_mark,
+    timestamp,
     trade_slots,
     unpack,
     wonder_production,
@@ -60,6 +64,7 @@ UPGRADES = {
 OPERATIONS = {
     "collect_wonder": ("ResourceCollector", "production/collect-any-production"),
     "finish_upgrade": ("ConstructionManager", "building/finish-upgrade"),
+    "reward": ("RewardManager", "daily-bonus/collect"),
     "collect_sale": ("TradeManager", "trading/collect-accepted-offer"),
     "collect_units": ("ArmyManager", "production/collect-any-production"),
 }
@@ -149,6 +154,24 @@ def offers(state, account, book, now):
         or not {"food", "coins", "premium"} <= (state.resources or {}).keys()
     ):
         return
+    if (
+        account.collect_daily
+        and state.daily_id
+        and state.daily_next
+        and now >= state.daily_next + DAILY_MARGIN
+    ):
+        # Nieudany odbiór można powtórzyć dopiero w następnym dniu bonusu.
+        day = int(now - state.daily_next) // 86400
+        key = f"daily:{state.daily_id}:{state.daily_time}:{day}".encode()
+        yield Offer(
+            operation="reward",
+            target="daily_bonus",
+            request_id=hashlib.sha256(key).hexdigest(),
+            cost={},
+            workers=0,
+            premium=False,
+            purchase=False,
+        )
     job = state.wonder
     if (
         account.collect_wonders
@@ -257,7 +280,11 @@ def offers(state, account, book, now):
         )
 
 
-def body(offer, ts, book):
+def body(offer, ts, book, state=None):
+    if offer.operation == "reward" and offer.target == "daily_bonus" and state and state.daily_id:
+        return field(DailyBonusCollectRequest.DAILY_BONUS_ENTITY_ID, state.daily_id) + field(
+            DailyBonusCollectRequest.ACTION_AT, ts
+        )
     if offer.operation == "collect_wonder" and offer.target == "research_points":
         location = field(Any.TYPE_URL, b"type.googleapis.com/WonderProductionLocationDTO") + field(
             Any.VALUE, field(WonderProductionLocationDTO.DEFINITION_ID, STONEHENGE.encode())
@@ -435,6 +462,21 @@ def evidence(raw, offer, state, book, people=None, ts=None):
     parts = [(name, payload) for name, payload in messages(raw) if name not in SIDE_MESSAGES]
     kinds = Counter(name for name, _ in parts)
     proof = {"previous": state.resources}
+    if offer.operation == "reward":
+        pushes = [payload for name, payload in parts if name == "DailyBonusPush"]
+        daily = daily_bonus(pushes[0]) if len(pushes) == 1 else {}
+        balances = {}
+        for name, payload in parts:
+            if name in ("InventoryDTO", "InventoryUpdateDTO"):
+                balances.update(inventory(payload))
+        if (
+            not daily
+            or daily.get("daily_id") != state.daily_id
+            or daily["daily_time"] != timestamp(ts)
+            or any(v < state.resources.get(k, 0) for k, v in balances.items())
+        ):
+            raise ProtocolError("uncertain")
+        return dict(**proof, daily_id=state.daily_id, daily_time=daily["daily_time"])
     if offer.operation == "collect_wonder":
         if kinds != Counter(["VoidResponse", "ReworkedWonderDTO", "InventoryUpdateDTO"]):
             raise ProtocolError("uncertain")
@@ -536,6 +578,17 @@ def verify(offer, proof, state, book):
     if offer.operation == "collect_units" and proof.get("unit_check"):
         return verify_unit_change(offer, proof, state)
     previous = proof["previous"]
+    if offer.operation == "reward":
+        if (
+            state.daily_id != proof["daily_id"]
+            or state.daily_time != proof["daily_time"]
+            or (state.resources or {}).get("premium", 0) < previous["premium"]
+        ):
+            return None
+        # Skład nagrody zmienia się co dzień, więc nie doliczamy jej do statystyk.
+        return Receipt(
+            operation="reward", request_id=offer.request_id, outcome="confirmed", gained={}
+        )
     if (
         state.stale
         or not state.resources

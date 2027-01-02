@@ -1,10 +1,10 @@
-# RoCBot 0.7.0
+# RoCBot 0.8.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
 **Domyślnie wszystkie konta są wyłączone.** Po włączeniu konto loguje się również w trybie obserwacji i symulacji. Może to zakończyć sesję telefonu. Używaj usługi wyłącznie w zakresie posiadanej zgody. Nie kopiuj tokenów z HAR.
 
-W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS zaobserwowano w 0.6.0 potwierdzenie uzupełnienia farmy i problem przy odbiorze oddziałów. Poprawki 0.6.1 i 0.7.0 sprawdzono tylko lokalnie. Szczegóły zawierają [kontrakt EU](docs/contract.md), [opis protokołu gry](docs/protocol.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
+W stolicy na kliencie 1.153.0 bot odczytuje stan miasta, rozpoznaje warianty farm z bieżącego katalogu i może wykonywać wybrane operacje po ich włączeniu. Na VPS zaobserwowano w 0.6.0 potwierdzenie uzupełnienia farmy i problem przy odbiorze oddziałów. Poprawki od 0.6.1 sprawdzono tylko lokalnie. Szczegóły zawierają [kontrakt EU](docs/contract.md), [opis protokołu gry](docs/protocol.md), [historia zmian](CHANGELOG.md) i [lista dalszych prac](.ai/todo.md).
 
 ### Powrót po utracie sesji
 
@@ -159,7 +159,7 @@ odbieraj_cud_świata = TAK
 
 Wykonanie wymaga pustej kolejki bez przydziałów i oddziałów w tych koszarach, znanej obsady, cen z katalogu oraz odpowiednich rezerw i limitów. Obsługiwane są pełne oddziały piechoty z brązu i minojskiej oraz kawalerii z brązu. Niepełny skład i łucznicy pozostają w symulacji. Brak danych o oddziałach lub kosztach blokuje start. Sprawdź najpierw liczby i cenę z grą, ponieważ ceny w zapisanym wyciągu z katalogu były ukryte. Nowe zezwolenia domyślnie mają wartość NIE.
 
-Termin nagrody dziennej wynika z godziny resetu podanej przez grę. W nagraniach to 12:00 UTC, czyli 13:00 w Polsce zimą. Moduł nagród uwzględnia go przy planowaniu odczytu. Do automatycznego odbioru nadal brakuje potwierdzenia darmowej opcji.
+Termin nagrody dziennej wynika z godziny resetu podanej przez grę. W nagraniach to 12:00 UTC, czyli 13:00 w Polsce zimą. Moduł nagród uwzględnia go przy planowaniu odczytu. Z `odbieraj_bonus_dzienny = TAK` bot odbiera darmowy bonus w trybie wykonania, najwyżej raz na dobę. Nagroda nie trafia do statystyk, bo jej skład codziennie się zmienia.
 
 ### Pozostałe odbiory
 
@@ -202,6 +202,7 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | priorytety_produkcji, priorytety_budowy, priorytety_badań, priorytety_szkolenia, priorytety_bitew | Listy dozwolonych celów. Pusta lista wyłącza wybór. W produkcji kolejność rozstrzyga remis, a wagi nie narzucają procentowego podziału czasu |
 | limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
 | kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |
+| odbieraj_bonus_dzienny | Domyślnie NIE. Darmowy bonus dzienny, bez płatnych kroków |
 | odbieraj_nagrody, kody_bonusowe | Przełącznik oraz lista własnych kodów. Brak automatycznego wyszukiwania |
 | zarezerwowane_pola | Lista współrzędnych zajętych na potrzeby rozbudowy |
 | zezwól_na_klejnoty, zezwól_na_zakupy | Tylko przy symulacji można dopuścić analizę płatnej propozycji. Brak obsługi płatnych operacji EU |
