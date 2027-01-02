@@ -2,7 +2,7 @@
 
 **Aktualizacja 2026-12-31** · Lokalnie **0.7.0** na gałęzi `feature/rea-claude` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — powtórzyć nagranie `pelne.har` w Chrome (`pelne1.har` z Edge ma uszkodzone odpowiedzi) według [instrukcji](../docs/protocol.md#jak-nagrać-har). Powinien zawierać pełny katalog, odbiór darmowej nagrody dziennej, start pustej farmy wiejskiej i rozpoczęcie ulepszenia. Stan po zmianach zapisać w osobnym `pelne2.har`, bo odświeżenie strony przed eksportem usuwa treść odpowiedzi. Potem uruchomić 0.7.0 na VPS w symulacji z dotychczasową bazą i kontem. Sprawdzić `nierozliczone`, wynik `collect_units`, zgodność `roster` z grą i ceny z katalogu. README opisuje, które pauzy wymagają wcześniej podniesienia `numer_wznowienia`.
+**Następny krok** — uruchomić 0.7.0 na VPS w symulacji z dotychczasową bazą i kontem. Sprawdzić `nierozliczone`, wynik `collect_units`, zgodność `roster` z grą i ceny z katalogu. README opisuje, które pauzy wymagają wcześniej podniesienia `numer_wznowienia`. Nagrania i katalog są już kompletne, następne w kolejce są farmy z dekoracją i odbiór bonusu dziennego.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -59,6 +59,8 @@
 - [ ] **VPS** — sprawdzić zmiany poziomu, pracowników, pojemności, czasu i sald po ulepszeniu. Potrzebny odczyt parametrów pustej farmy, gdy w mieście nie ma żadnej czynnej farmy tego samego typu i poziomu.
 - [x] **Lokalnie 0.6.0** — odczyt receptur, poziomu, czasu, obsady i plonu bazowego farm domowych i wiejskich z katalogu. Wybór według czasu, wydajności i rezerw. Testowano start bez czynnego wzorca, uzupełnianie, odbiór i zmianę poziomu. Rozpoznano zajętych przy cudzie świata, odbiór Stonehenge i zbiór bransolet.
 - [x] **Zrzut VPS 0.6.0** — odczyt receptur i obsady farm na poziomach 6 i 7. Uzupełnienie czynnej farmy o 60 min przy zerowym dodatkowym przydziale potwierdzone po następnym startup. Zgodnie z konfiguracją 4 wolnych i rezerwa 2 nie pozwoliły przydzielić kolejnych 4 osób.
+- [x] **HAR 2027-01-02** — start pustej farmy wiejskiej poziomu 7. Jedno żądanie zawiera trzy zlecenia po 60 min z tymi samymi 4 pracownikami. Receptura, czas i pola zgadzają się z żądaniem, które układa bot.
+- [ ] **Farmy z dekoracją** — bot je pomija. Nagrana farma miała dekorację, a start przebiegł tak samo jak bez niej. Wpis dekoracji zostaje obok kolejki. Można je dopuścić po testach.
 - [ ] **Farma wiejska** — potwierdzić na osobnym nagraniu start od zera, czasy 2/10/60 min, przydział, zmianę receptury, koszt i zachowanie po odmowie. Start od zera potwierdzono dotychczas tylko dla farmy domowej.
 - [x] **HAR 0.5.0** — trzy osobne anulowania pierwszej pozycji na farmie prowadzące do pustej kolejki. Potwierdzono sumę przyrostów salda monet z czterech odbiorów.
 - [ ] Ustalić zasady zwrotu kosztów i ochrony gotowych wpisów przed ewentualnym anulowaniem. Brak automatycznego kasowania. `ProductionCancelRequest` nie zawiera kwoty, więc potrzebne jest nagranie anulowania płatnej produkcji.
@@ -70,7 +72,7 @@
 
 - [x] Odczyt budynków, technologii, wkładów, stanów zadań i indeksu nagrody dziennej. Lokalne reguły priorytetów i rezerw zasobów.
 - [x] **HAR i testy 0.5.0** — zakończenie ulepszenia koszar piechoty z brązu do epoki minojskiej po terminie i zwolnieniu pracowników. Osobny przełącznik odbioru.
-- [ ] Zweryfikować miejsce, koszty, wymagania, odmowę i rozpoczęcie budowy oraz ulepszenia. Pola `StartConstructionRequest` i `StartUpgradeRequest` są znane ze schematu. Brakuje nagrania startu i kosztów z katalogu.
+- [ ] Zweryfikować miejsce, koszty, wymagania, odmowę i rozpoczęcie budowy oraz ulepszenia. Pola `StartConstructionRequest` i `StartUpgradeRequest` są znane ze schematu. Nagrano start ulepszenia domu: żądanie podaje budynek, czas i pracowników, a koszt schodzi od razu. Żywność, towary, obsada i czas 2100 s zgadzają się z katalogiem. Monet ubyło 5579 przy cenie 5600, przyczyna różnicy nie jest znana. Towary w katalogu mają nazwy zależne od epoki (`DYN|MinoanEra_Good1`), trzeba je powiązać z zasobami konta.
 - [ ] Potwierdzić zmianę stanu badań i koszt bez klejnotów. W nagraniu odblokowanie technologii zmniejszyło saldo premium o 5. Klejnoty mają w żądaniach osobne pole `invested_premium`, więc zlecenie bez nich powinno mieć tam zero.
 - [x] Odczyt indeksu i czasu bonusu dziennego oraz liczby incydentów własnego miasta i pracowników po rezerwie.
 - [x] **Lokalnie 0.6.0** — odbiór ulepszenia farmy wiejskiej 6→7 i planowanie odczytu po 24 h od czasu z DailyBonusPush. Termin jest prognozą.
@@ -131,6 +133,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.7.0 | Odczytano `pelne2.har` z całymi odpowiedziami i, za zgodą właściciela, jednorazowo pobrano pełny katalog przez konto testowe. Tylko odczyty, bez zmian w grze. Katalog ma 695 budynków i mieści się w schemacie bez nieznanych pól. Czasy, obsada i ceny farm, koszar oraz dwóch warsztatów zgadzają się z nagraniami. Nagrano start pustej farmy wiejskiej, rozpoczęcie ulepszenia i sześć anulowań. Kod bota bez zmian. |
 | 2027-01-02 | 0.7.0 | Odczytano `pelne1.har` z Edge 149. Żądania są całe: odbiór bonusu dziennego, sześć uzupełnień farm wiejskich po awansie epoki, wystawienie dwóch ofert, wkład w cud i zestawy do wyboru. Potwierdzono dekodowanie ramek STOMP. Przeglądarka uszkodziła 34 odpowiedzi i nie zachowała katalogu, więc skutków operacji i cen nie da się z tego pliku potwierdzić. Dekoder zgłasza takie wpisy, a instrukcja nagrywania jest poprawiona. Brak startu pustej farmy wiejskiej i startu ulepszenia. |
 | 2026-12-31 | 0.7.0 | Odzyskano schemat protokołu z klienta 1.153.0 i dodano dekoder HAR. Poprawiono znaczenie odmów, sesji, obsady, sald, gotowości i terminu bonusu. Utracone odpowiedzi rozlicza stan miasta, bez ponownego wysłania. Po samej zamianie numerów na nazwy raporty z trzech nagrań były identyczne z wersją 0.6.1. Trzy rundy niezależnego przeglądu dały 32 uwagi, potwierdzono 30 i wszystkie poprawiono. Przeszły 373 testy w Dockerze, 339 na Windows, Ruff, testy Compose i init.d na czystej kopii z wyłączonymi kontami. Praca jest na gałęzi `feature/rea-claude`, bez publikacji, logowania do gry i wdrożenia. Otwarte: `pelne.har`, test na VPS i uwagi z przeglądu. |
 | 2026-12-31 | 0.6.1 | Zrzut z VPS ujawnił pauzę po odbiorze wojska i wielokrotne komunikaty o braku obsady. Dodano sprawdzenie poprzednich zleceń i rzeczywistego przyrostu po nowym odczycie, automatyczny powrót ze wskazanej pauzy i grupowanie pominięć. Sprawdzono dwa lokalne obrazy, 240 testów Docker, Compose i init.d. Stan oddziałów na VPS wymaga potwierdzenia. |
