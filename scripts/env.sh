@@ -43,7 +43,8 @@ project_version() {
     local version
     version=$(cat VERSION) || return 6
     [[ $version =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || { echo "Niepoprawny plik VERSION." >&2; return 6; }
-    if [[ $ROC_VERSION != "$version" ]]; then
+    # latest wskazuje zawsze bieżący kod. Stary obraz rozpoznaje odcisk źródeł.
+    if [[ $ROC_VERSION != latest && $ROC_VERSION != "$version" ]]; then
         echo "W .env jest ROC_VERSION=$ROC_VERSION. Dla tej usługi używam VERSION=$version. Uzgodnij .env przed ręcznym docker compose up." >&2
         export ROC_VERSION="$version"
     fi

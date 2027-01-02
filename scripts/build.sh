@@ -12,6 +12,7 @@ case "${1-}" in
 esac
 [[ $version =~ $pattern ]] || { echo "Niepoprawna wersja $version" >&2; exit 2; }
 export ROC_VERSION="$version"
+grep -qx "#ROC_VERSION=$(cat VERSION)" .env.example || { echo "Popraw numer w komentarzu .env.example." >&2; exit 2; }
 echo "Sprawdzam konfigurację usługi i składnię skryptów."
 docker compose config -q
 for script in scripts/*.sh scripts/roc; do bash -n "$script"; done

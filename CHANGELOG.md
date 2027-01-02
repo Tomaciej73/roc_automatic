@@ -1,5 +1,10 @@
 # Historia zmian
 
+## 0.14.1 – 2027-01-02
+
+- `ROC_VERSION=latest` w .env. Aktualizacja to `git pull` i restart, bez zmiany numeru. Numer wydania jest w komentarzu w .env.example, w pliku VERSION i w logu startu.
+- init.d nadal buduje obraz od nowa, gdy kod się zmienił. Numer wpisany w .env działa jak wcześniej.
+
 ## 0.14.0 – 2027-01-02
 
 - Każde konto ma własny plik ustawień `konta/<nazwa>.ini` i hasło w `secrets/<nazwa>.json`. Nazwa pliku jest nazwą konta w logach.

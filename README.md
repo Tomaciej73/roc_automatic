@@ -1,4 +1,4 @@
-# RoCBot 0.14.0
+# RoCBot 0.14.1
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -50,7 +50,7 @@ Reguły lokalne wymagają propozycji z danymi technicznymi. Symulacja na koncie 
 
 ## Uruchamianie bezpośrednio przez Docker Compose
 
-W istniejącym klonie z przygotowanymi katalogami `konta` i `secrets` sprawdź, czy ROC_VERSION w lokalnym .env odpowiada plikowi VERSION. Polecenia uruchom w katalogu projektu.
+W istniejącym klonie z przygotowanymi katalogami `konta` i `secrets` ustaw `ROC_VERSION=latest` w lokalnym .env. Polecenia uruchom w katalogu projektu.
 
 ```bash
 docker compose config -q
@@ -70,13 +70,12 @@ Wersja 0.7.0 sama rozliczy zapisy, które od dawna czekają na potwierdzenie. Ko
 ```bash
 cd /opt/roc_automatic
 git pull --ff-only
-sed -i "s/^ROC_VERSION=.*/ROC_VERSION=$(cat VERSION)/" .env
 /etc/init.d/roc restart
 /etc/init.d/roc status
 docker compose logs --no-log-prefix --tail 100 -f roc
 ```
 
-W instalacji wskazującej ten klon skrypt w /etc/init.d korzysta z aktualnego scripts/roc. Polecenia start i restart używają VERSION. Przy różnicy w .env wyświetlają ostrzeżenie i stosują wersję projektu dla tego wywołania. Ręczne polecenia Compose nadal korzystają z lokalnego .env. Gdy brakuje obrazu albo powstał z innego kodu niż obecny, init.d buduje go od nowa. Budowa przerywa się, jeśli `ROC_VERSION` nie zgadza się z plikiem VERSION.
+W instalacji wskazującej ten klon skrypt w /etc/init.d korzysta z aktualnego scripts/roc. Przy `ROC_VERSION=latest` aktualizacja nie wymaga zmian w .env, a numer wydania jest w komentarzu w .env.example i w logu startu. Gdy .env podaje numer inny niż VERSION, polecenia start i restart wyświetlają ostrzeżenie i stosują wersję projektu dla tego wywołania. Ręczne polecenia Compose nadal korzystają z lokalnego .env. Gdy brakuje obrazu albo powstał z innego kodu niż obecny, init.d buduje go od nowa. Budowa przerywa się, jeśli numer w `ROC_VERSION` nie zgadza się z plikiem VERSION. Każda budowa `latest` zostawia poprzedni obraz bez nazwy. Usuwa je `docker image prune`.
 
 Przed wymianą kontenera init.d sprawdza pliki, Compose i konfigurację kont. Błąd budowy lub brak jakiegokolwiek poprawnego konta przy błędnej konfiguracji przerywa start przed wymianą. Przy częściowym błędzie pozostałe poprawne konta mogą działać. Konfiguracja ze wszystkimi kontami celowo wyłączonymi jest poprawna. Po rozpoczęciu wymiany kontenera nie ma automatycznego powrotu do wcześniejszego obrazu.
 
@@ -251,7 +250,7 @@ Plik .env jest lokalny i ignorowany przez Git. [Wzór](.env.example) zawiera wsz
 
 | Zmienne | Zastosowanie |
 |---|---|
-| COMPOSE_PROJECT_NAME, ROC_VERSION | Nazwa instalacji i lokalny tag obrazu zgodny z VERSION |
+| COMPOSE_PROJECT_NAME, ROC_VERSION | Nazwa instalacji i lokalny tag obrazu. `latest` nie wymaga zmian po aktualizacji. Można też podać numer zgodny z VERSION |
 | ROC_LOG_DIR, ROC_DATA_DIR | Katalogi na hoście. Domyślnie ./var/log i ./var/data. Przed zmianą katalogu danych zatrzymaj usługę i przenieś kompletną bazę |
 | ROC_CONFIG, ROC_SECRETS | Katalog kont i katalog haseł. Domyślnie ./konta i ./secrets. Starszy układ z plikami ./ACC.ini i ./secrets/passwords.json nadal działa |
 | ROC_UID, ROC_GID, ROC_MOUNT | Dedykowane identyfikatory procesu i punkt montowania w kontenerze |
@@ -309,7 +308,7 @@ tail -n 500 var/log/roc.jsonl | jq 'select(.operation=="roster" or .operation=="
 
 Domyślny plik tekstowy to `var/log/roc.log`. Poziomy to DIAGNOSTYKA, INFORMACJA, OSTRZEŻENIE, BŁĄD i BŁĄD KRYTYCZNY. Logi obejmują alias, świat, czynność, wynik, czasy, powody pominięcia i dane dotyczące danej operacji. Debugowanie nie wypisuje treści HTTP, haseł, cookies ani kodów bonusowych. Przed udostępnieniem sprawdź aliasy, identyfikatory i stan konta w logach. Surowy HAR, baza i kopie zapasowe mogą zawierać dane prywatne.
 
-Przed aktualizacją wykonaj chronioną kopię .env, katalogów `konta` i `secrets` oraz całego ROC_DATA_DIR. Na czas kopiowania plików bazy zatrzymaj usługę. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj brakujące ustawienia i ustaw ROC_VERSION zgodnie z VERSION. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
+Przed aktualizacją wykonaj chronioną kopię .env, katalogów `konta` i `secrets` oraz całego ROC_DATA_DIR. Na czas kopiowania plików bazy zatrzymaj usługę. Jeśli aktualizujesz starszy klon, zabezpiecz .env przed zmianą rewizji, ponieważ poprzednio był śledzony. Porównaj plik z .env.example, dodaj brakujące ustawienia i ustaw `ROC_VERSION=latest`. Migracje SQLite są automatyczne. Przy powrocie do starego wydania przywróć bazę z kopii.
 
 ### Jak przygotować wyciąg z katalogu gry
 

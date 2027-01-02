@@ -43,7 +43,7 @@ private_access
 echo "Sprawdzam konfigurację Docker Compose."
 compose config -q || { echo "Błąd konfiguracji Docker Compose." >&2; exit 6; }
 project_version
-scripts/release.sh "$ROC_VERSION"
+scripts/release.sh "$(cat VERSION)"
 target=/etc/init.d/roc
 if [[ ! -d /etc/init.d ]]; then install -d -m 755 /etc/init.d; fi
 temp=$(mktemp "$target.XXXXXX")

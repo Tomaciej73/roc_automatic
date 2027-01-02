@@ -1,4 +1,4 @@
-# Praca nad RoCBot 0.14.0
+# Praca nad RoCBot 0.14.1
 
 ## Schemat protokołu, odmowy i utracone odpowiedzi — 2026-12-31
 
@@ -92,7 +92,7 @@ Repozytorium bazowe roc_automatic 0.1.0-pre.2, projekt referencyjny mfbot 7334ef
 1. Sprawdzić stan Git, wersję, rozmiar i kompletność lokalnego HAR. Uruchomić `rocbot.protocol.extract` na nagraniu ładowania gry i przejrzeć wypisane różnice schematu ([opis](../docs/protocol.md#nowa-wersja-gry)). Potrzebne wymiany czytać przez `rocbot.protocol.har`. Porównać relacje i stan przed oraz po.
 2. Odtworzyć format w syntetycznych testach, porównać bajty żądań offline. Przetestować także obcy budynek, płatną zmianę, utratę odpowiedzi, powtórzenie i restart.
 3. Dopuścić konkretną wersję i operację tylko po wykazaniu zgodności. `VERSION` w protocol/schema.py wybiera schemat, a `VERSION` w providers/production.py dopuszcza zapisy i zmienia się osobno. Uaktualnić docs/contract.md, docs/protocol.md i rejestr braków. Symulacja nie zapisuje zamiaru ani zysku.
-4. Sprawdzić Ruff, Pytest, Compose, cykl init.d na wyłączonych kontach. Podnieść VERSION i ROC_VERSION w przykładzie oraz lokalnym .env. Opisać zmiany i zaproponować commit. Bez automatycznej publikacji.
+4. Sprawdzić Ruff, Pytest, Compose, cykl init.d na wyłączonych kontach. Podnieść VERSION i numer tylko w komentarzu `#ROC_VERSION=` w .env.example i lokalnym .env. Wiersza `ROC_VERSION=latest` nie zmieniać. Opisać zmiany i zaproponować commit. Bez automatycznej publikacji.
 
 ## Weryfikacja 0.2.0
 
