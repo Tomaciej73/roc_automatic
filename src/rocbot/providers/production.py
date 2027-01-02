@@ -24,6 +24,7 @@ from rocbot.protocol.names import (
 )
 from rocbot.providers.wire import (
     AWAY,
+    BARRACKS,
     FARM,
     INCIDENT,
     SIDE_MESSAGES,
@@ -46,7 +47,7 @@ PATHS = {"collect": "production/collect-any-production", "produce": "production/
 # Rozdzielamy potwierdzone rozpoczynanie od uzupełniania czynnej kolejki.
 DOMESTIC = "Production2_Building_BronzeAge_Farm_Domestic_3"
 STARTS = {DOMESTIC}
-# Lista wskazuje obsługiwane operacje. Parametry zlecenia pochodzą z miasta.
+# Nazwy poniżej są zapasem na czas bez katalogu. Zwykle receptury i jednostki podaje katalog gry.
 FARMS = {DOMESTIC, "Production4_Building_BronzeAge_Farm_Rural_3"}
 RECIPES = {
     "Production1_Building_MinoanEra_Home_Small_1": "coins",
@@ -80,9 +81,20 @@ def food_variants(building):
 
 
 def asset_for(building, recipe):
-    if any(v.name == recipe for v in food_variants(building)):
-        return "food"
+    """Zasób z receptury według katalogu bieżącego poziomu budynku."""
+    known = next((r for r in building.recipes if r.name == recipe), None)
+    if known:
+        return None if known.target == "units" else known.target
     return RECIPES.get(recipe)
+
+
+def unit_for(building, recipe):
+    known = next((r for r in building.recipes if r.name == recipe), None)
+    return known.unit if known else UNITS.get(recipe)
+
+
+def trains(recipe):
+    return bool(recipe and BARRACKS.fullmatch(recipe.partition("_")[2]))
 
 
 def catalog_order(offer):
@@ -121,7 +133,7 @@ def crew(offer, people):
         if assigned or (
             offer.recipe not in STARTS
             and not catalog_order(offer)
-            and not (offer.operation == "train" and offer.recipe in UNITS)
+            and not (offer.operation == "train" and trains(offer.recipe))
         ):
             raise ProtocolError("workers")
         assigned = [person for person, building in people.items() if building is None][
@@ -144,11 +156,12 @@ def body(offer, people, ts, *, selected_at=None):
         )
     if offer.operation == "train":
         if (
-            offer.recipe not in UNITS
+            not trains(offer.recipe)
             or not offer.training_sizes
             or not offer.workers
             or sum(offer.training_sizes) != offer.quantity
-            or set(offer.cost) != {"coins", "food"}
+            or not offer.cost
+            or "premium" in offer.cost
         ):
             raise ProtocolError("NOT_SUPPORTED")
     elif offer.operation != "produce" or (offer.recipe not in FARMS and not catalog_order(offer)):
@@ -396,27 +409,24 @@ def training_offer(state, account, b):
     r = b.recipes[0]
     if (
         r.target != "units"
-        or r.name not in UNITS
+        or not r.unit
         or not r.cost
+        or not r.cost.keys() <= state.resources.keys()
         or r.name.partition("_")[2] != b.name
     ):
         return None
     sizes = training_sizes(state, b, r)
     if not sizes or sum(sizes) >= 2**31:
         return None
-    # Przy częściowym uzupełnianiu widoczna cena jest proporcjonalna.
-    # Wykonanie wymaga pełnych oddziałów i dokładnych kosztów z katalogu.
-    partial = any(n != r.quantity for n in sizes)
-    if account.mode == "execute" and (partial or len(sizes) != b.slots or "_Ranged_" in b.name):
-        return None
+    # Uzupełnienie kosztuje proporcjonalnie do brakujących jednostek, z zaokrągleniem w górę.
     cost = {
         asset: sum((amount * n + r.quantity - 1) // r.quantity for n in sizes)
         for asset, amount in r.cost.items()
     }
-    key = (b.uid, r.name, b.level, sizes, state.resources["food"], state.resources["coins"])
+    key = (b.uid, r.name, b.level, sizes, *(state.resources[k] for k in sorted(cost, reverse=True)))
     return Offer(
         operation="train",
-        target=UNITS[r.name],
+        target=r.unit,
         recipe=r.name,
         level=b.level,
         uid=b.uid,
@@ -492,10 +502,11 @@ def prepare(data, design, account, now):
         raise ProtocolError("version")
     people = workers(find_city(data, state.city))
     planned = offers(state, account, now)
+    places = {b.uid: b for b in state.buildings}
     deadlines = state.deadlines + list(
         p.start + account.coin_interval
         for p in state.production or ()
-        if p.start and RECIPES.get(p.recipe) == "coins"
+        if p.start and asset_for(places[p.uid], p.recipe) == "coins"
     )
     return state.model_copy(update={"offers": planned, "deadlines": deadlines}), people
 
@@ -561,7 +572,7 @@ def evidence(raw, offer, state, ts, *, people=None):
         previous = {p.serial: p for p in before[uid]}
         if offer.operation == "collect":
             if offer.target == "coins":
-                coins = [p for p in previous.values() if RECIPES.get(p.recipe) == "coins"]
+                coins = [p for p in previous.values() if asset_for(building, p.recipe) == "coins"]
                 if (
                     len(coins) != 1
                     or set(previous) != set(after)

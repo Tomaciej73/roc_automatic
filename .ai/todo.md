@@ -1,8 +1,8 @@
 # RoCBot — stan projektu i dziennik prac
 
-**Aktualizacja 2027-01-02** · Lokalnie **0.8.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
+**Aktualizacja 2027-01-02** · Lokalnie **0.9.0** na `main` · Ostatnia wersja rozpoznana na zrzucie z VPS **0.6.0**
 
-**Następny krok** — wdrożyć 0.8.0 na VPS z dotychczasową bazą. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
+**Następny krok** — wdrożyć 0.9.0 na VPS z dotychczasową bazą. Sprawdzić pierwsze szkolenie i uzupełnienie oddziału oraz zbiór monet ze wszystkich domów. Sprawdzić `nierozliczone`, pierwszy odbiór bonusu dziennego po 13:00, start farmy z dekoracją i zgodność `roster` z grą. Potem rozpoczynanie ulepszeń, najpierw w symulacji.
 
 ● oznacza bieżący priorytet, ○ pozostałe obszary. Zaznaczenie `[x]` dotyczy dokładnie opisanego zakresu. Otwarte zadania mają `[ ]`. Testy lokalne i potwierdzenie na VPS są osobnymi pozycjami.
 
@@ -94,7 +94,7 @@
 - [x] **Lokalnie 0.6.1** — uwzględniono dodatkowe komunikaty postępu i sumowanie nagród. Przy nieznanej odpowiedzi weryfikacja według stanu koszar. Przejście między obrazami z tą samą testową bazą rozliczyło +23 dokładnie raz po odczycie, bez powtórnego wysyłania odbioru.
 - [ ] **VPS 0.6.1 lub 0.7.0** — sprawdzić odtworzenie i rozliczenie rzeczywistego odbioru z 09:29:47 oraz licznik nierozliczonych operacji.
 - [ ] **VPS** — porównać z grą ilości, obsadę i ceny z katalogu. Eksport z 0.5.0 miał ukryte kwoty, od 0.7.0 `python -m rocbot.catalog` je pokazuje.
-- [ ] **Decyzja** — czy włączyć w trybie wykonania częściowe uzupełnienia i łuczników. Format, cenę i czas potwierdzają nagrania. Nie wiadomo, czy zmienia je premia kultury.
+- [x] **Lokalnie 0.9.0** — częściowe uzupełnienia i wszystkie rodzaje wojsk w trybie wykonania, decyzja właściciela. Wszystkie 6 nagranych szkoleń odtworzono co do składu, ceny i żądania. Wpływ premii kultury na cenę nadal nieznany.
 - [ ] Potwierdzić limity, cenę przed wyborem szkolenia i odbudowę oddziału po stratach.
 - [ ] Ustalić dostępność dowódcy, czas oczekiwania, liczbę prób i sposób potwierdzenia wyniku każdego trybu bitwy. W nagranej bitwie wynik podał klient, a serwer odesłał samo potwierdzenie.
 
@@ -123,7 +123,7 @@ Zauważone przy porównaniu kodu ze schematem. Zachowanie bota w tych miejscach 
 - [ ] **Katalog** — po jednej odmowie `gamedesign` bot do następnego logowania nie ma receptur ani obsady.
 - [ ] **Zapis zamiaru** — zamiar powstaje przed odczekaniem `minimalny_odstęp`. Zatrzymanie bota w tej przerwie zostawia zlecenie, którego nie wysłano. Rozliczy je dopiero późniejszy odczyt.
 - [ ] **HTTP 403** — klient traktuje go jak 401, bot jako blokadę dostępu. Na razie nie wiadomo, kiedy serwer go zwraca.
-- [ ] **Awans epoki** — domy i koszary są rozpoznawane po nazwach. Po ulepszeniu do nazwy spoza listy bot pomija je bez wpisu w logu.
+- [x] **Awans epoki** — od 0.9.0 budynki i jednostki stolicy rozpoznaje katalog gry.
 - [ ] **Przyspieszenia** — bot wymaga czasu produkcji równego katalogowi. Nie wiadomo, czy aktywne przyspieszenie zmienia to pole.
 - [ ] **Incydenty** — serwer tworzy incydent dopiero po zapytaniu klienta, więc zero nie oznacza, że żaden nie czeka. Bot nie pokazuje też etapu incydentu.
 - [ ] **Zadania** — odczyt postępu miesza zadania ukończone z bieżącymi. Żadna decyzja od niego nie zależy.
@@ -134,6 +134,7 @@ Najnowsze wpisy są u góry. Przy kolejnych pracach zapisz datę, wersję, zmian
 
 | Data | Wersja | Zmiana i wynik |
 |---|---|---|
+| 2027-01-02 | 0.9.0 | Zastąpiono listy nazw w kodzie katalogiem gry. Dodano szkolenie od zera i uzupełnianie w trybie wykonania oraz limit wydatków AUTO. Na obecnym mieście z nagrania bot rozpoznaje wszystkie domy, farmy, warsztaty i koszary. Zlecanie pracy warsztatom pozostaje nieobsługiwane. Przeszły 402 testy w Dockerze, Ruff, testy Compose i init.d. Prywatny ACC.ini sprawdzono w obrazie bez sieci. Wdrożenie na VPS otwarte. |
 | 2027-01-02 | 0.8.0 | Dodano odbiór bonusu dziennego i obsługę farm z dekoracją. Oba żądania porównano z nagraniami. Przeszło 388 testów w Dockerze, Ruff, testy Compose i init.d. Prywatny ACC.ini sprawdzono w obrazie bez sieci. Scalono `feature/rea-claude` do `main`. Otwarte: wdrożenie i potwierdzenie na VPS. |
 | 2027-01-02 | 0.7.0 | Odczytano `pelne2.har` z całymi odpowiedziami i, za zgodą właściciela, jednorazowo pobrano pełny katalog przez konto testowe. Tylko odczyty, bez zmian w grze. Katalog ma 695 budynków i mieści się w schemacie bez nieznanych pól. Czasy, obsada i ceny farm, koszar oraz dwóch warsztatów zgadzają się z nagraniami. Nagrano start pustej farmy wiejskiej, rozpoczęcie ulepszenia i sześć anulowań. Kod bota bez zmian. |
 | 2027-01-02 | 0.7.0 | Odczytano `pelne1.har` z Edge 149. Żądania są całe: odbiór bonusu dziennego, sześć uzupełnień farm wiejskich po awansie epoki, wystawienie dwóch ofert, wkład w cud i zestawy do wyboru. Potwierdzono dekodowanie ramek STOMP. Przeglądarka uszkodziła 34 odpowiedzi i nie zachowała katalogu, więc skutków operacji i cen nie da się z tego pliku potwierdzić. Dekoder zgłasza takie wpisy, a instrukcja nagrywania jest poprawiona. Brak startu pustej farmy wiejskiej i startu ulepszenia. |

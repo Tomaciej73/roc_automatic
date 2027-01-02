@@ -1,4 +1,4 @@
-# RoCBot 0.8.0
+# RoCBot 0.9.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -38,7 +38,7 @@ Każdy cykl ponownie pobiera `startup`. Z odpowiedzi odczytuje m.in. aktualne sa
 | incydenty | Zdarzenia własnego miasta, przydzieleni pracownicy i wolna załoga po rezerwie | Brak przydziału i rozwiązywania |
 | budowa i ulepszenia | Odczyt budynków, ekspansji i terminów oraz opcjonalny odbiór ukończonego ulepszenia koszar piechoty i farmy wiejskiej | Sprawdzenie miejsca, wymagań, rezerw i kolejności |
 | badania | Kody stanów i wkłady | Wybór propozycji i rezerwy |
-| szkolenie wojska | Kolejki, obsada, liczebność i opcjonalny odbiór oddziałów. Opcjonalny start pełnych oddziałów piechoty i kawalerii | Częściowe uzupełnienia i łucznicy tylko w symulacji |
+| szkolenie wojska | Kolejki, obsada, liczebność i opcjonalny odbiór oddziałów. Opcjonalne szkolenie od zera i uzupełnianie wszystkich rodzajów wojsk | Jednostki, ceny i czasy z katalogu gry |
 | bitwy | Regiony kampanii, dowódcy i wybrane terminy | Sprawdzanie prób, dowódcy i limitu strat dla czterech rodzajów walk |
 | sojusz | Typ miasta i lista produkcji | Limity wkładu oraz wybór oferty |
 | handel | Wolne miejsca, zakończone sprzedaże i opcjonalny odbiór zapłaty | Wycena nadwyżek i deficytów, limity ofert |
@@ -144,7 +144,7 @@ Na pustej farmie bot sprawdza aktualny poziom, odblokowane miejsca, wariant bez 
 
 ### Szkolenie i odbiory
 
-Poniższy przykład pozwala sprawdzić w **symulacji** koszt szkolenia, wolnych pracowników i planowane ilości. Zmień istniejące pola w sekcji konta. Limity wydatków dotyczą pojedynczej operacji, nie doby. Wartości z przykładu umożliwią wydatki po przejściu na wykonanie.
+Poniższy przykład pozwala sprawdzić w **symulacji** koszt szkolenia, wolnych pracowników i planowane ilości. Zmień istniejące pola w sekcji konta. `AUTO` bierze koszt z katalogu gry i chroni `rezerwy_zasobów`. Stały limit dotyczy pojedynczej operacji, nie doby. Wartości z przykładu umożliwią wydatki po przejściu na wykonanie.
 
 ```ini
 dostawca = eu_potwierdzone
@@ -152,12 +152,12 @@ tryb = symulacja
 moduł_szkolenie_wojska = TAK
 priorytety_szkolenia = AUTO
 start_pustych_koszar = TAK
-limity_wydatków = {"coins":5400,"food":3240}
+limity_wydatków = AUTO
 moduł_zbieranie_zasobów = TAK
 odbieraj_cud_świata = TAK
 ```
 
-Wykonanie wymaga pustej kolejki bez przydziałów i oddziałów w tych koszarach, znanej obsady, cen z katalogu oraz odpowiednich rezerw i limitów. Obsługiwane są pełne oddziały piechoty z brązu i minojskiej oraz kawalerii z brązu. Niepełny skład i łucznicy pozostają w symulacji. Brak danych o oddziałach lub kosztach blokuje start. Sprawdź najpierw liczby i cenę z grą, ponieważ ceny w zapisanym wyciągu z katalogu były ukryte. Nowe zezwolenia domyślnie mają wartość NIE.
+Szkolenie wymaga pustej kolejki, wolnej załogi ponad `rezerwa_pracowników` i ceny z katalogu. Niepełne oddziały są uzupełniane, a koszt jest proporcjonalny do brakujących jednostek. Brak danych o oddziałach lub kosztach blokuje start. Sprawdź najpierw liczby i cenę z grą, ponieważ ceny w zapisanym wyciągu z katalogu były ukryte. Nowe zezwolenia domyślnie mają wartość NIE.
 
 Termin nagrody dziennej wynika z godziny resetu podanej przez grę. W nagraniach to 12:00 UTC, czyli 13:00 w Polsce zimą. Moduł nagród uwzględnia go przy planowaniu odczytu. Z `odbieraj_bonus_dzienny = TAK` bot odbiera darmowy bonus w trybie wykonania, najwyżej raz na dobę. Nagroda nie trafia do statystyk, bo jej skład codziennie się zmienia.
 
@@ -198,7 +198,7 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | numer_wznowienia | Po usunięciu przyczyny trwałej pauzy zwiększ liczbę i zrestartuj usługę. Nie usuwa nierozliczonych operacji |
 | odstęp_odbioru_monet | Domyślnie 7200 sekund od czasu naliczania. Jest to ustawienie użytkownika, bez informacji o minimalnym progu serwera |
 | rezerwa_pracowników, pracownicy_budowy, pracownicy_wojska | Liczby chronione przed przydziałem innym zadaniom. Uzupełnienie czynnej farmy nie zajmuje nowych pracowników |
-| rezerwy_zasobów, cele_zapasów, limity_wydatków | Obiekty JSON z ilościami według identyfikatorów zasobów. Brak limitu wydatków oznacza zero. Planowanie uwzględnia koszt wybranego badania i budowy, jeśli dostawca go przekazał |
+| rezerwy_zasobów, cele_zapasów, limity_wydatków | Obiekty JSON z ilościami według identyfikatorów zasobów. Limit wydatków AUTO korzysta z cen katalogu, a pusty obiekt blokuje wydatki. Planowanie uwzględnia koszt wybranego badania i budowy, jeśli dostawca go przekazał |
 | priorytety_produkcji, priorytety_budowy, priorytety_badań, priorytety_szkolenia, priorytety_bitew | Listy dozwolonych celów. Pusta lista wyłącza wybór. W produkcji kolejność rozstrzyga remis, a wagi nie narzucają procentowego podziału czasu |
 | limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
 | kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |

@@ -107,7 +107,7 @@ def refusal(a, s: Snapshot, o: Offer, now):
         return "not_free"
     if o.workers and (s.workers is None or s.workers < o.workers + reserve_workers(a, o.operation)):
         return "workers"
-    if any(v > a.spending.get(k, 0) for k, v in o.cost.items()):
+    if a.spending != "AUTO" and any(v > a.spending.get(k, 0) for k, v in o.cost.items()):
         return "budget"
     locked = a.reserves if o.operation in ("research", "build", "upgrade") else protected(a, s)
     if any(v and v + locked.get(k, 0) > (s.resources or {}).get(k, 0) for k, v in o.cost.items()):

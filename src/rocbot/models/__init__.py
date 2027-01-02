@@ -33,11 +33,12 @@ class Model(BaseModel):
 
 class Recipe(Model):
     name: ID
-    target: Literal["food", "units"]
+    target: ID
     duration: int = Field(gt=0, le=31536000)
-    workers: int = Field(gt=0, le=1000000)
+    workers: int = Field(ge=0, le=1000000)
     quantity: int = Field(gt=0, le=2**31 - 1)
     cost: Goods | None = None
+    unit: ID | None = None
 
 
 class Building(Model):
@@ -62,6 +63,7 @@ class Building(Model):
     upgrade_start: Moment | None = None
     upgrade_end: Moment | None = None
     upgrade_recipe: ID | None = None
+    upgrade_to: ID | None = None
     upgrade_serial: Amount | None = None
     emission: Amount | None = None
     radius: Amount | None = None

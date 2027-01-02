@@ -1,5 +1,12 @@
 # Historia zmian
 
+## 0.9.0 – 2027-01-02
+
+- Domy, warsztaty, koszary, jednostki, ceny i cele ulepszeń stolicy pochodzą z katalogu gry. Awans epoki nie wymaga już zmian w kodzie. Wcześniej bot po cichu pomijał budynki o nowych nazwach, na przykład `Home_Small_2` i minojskich łuczników.
+- Szkolenie od zera i uzupełnianie niepełnych oddziałów wszystkich rodzajów wojsk, także w trybie wykonania (`start_pustych_koszar = TAK`).
+- `limity_wydatków = AUTO`: koszt z katalogu ograniczają saldo i `rezerwy_zasobów`. Stałe limity nadal działają, puste pole blokuje wydatki. Klejnotów bot nie wydaje.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.9.0.
+
 ## 0.8.0 – 2027-01-02
 
 - Odbiór darmowego bonusu dziennego: `odbieraj_bonus_dzienny = TAK` przy włączonym module nagród i trybie wykonania. Domyślnie wyłączony. Bot wysyła żądanie najwyżej raz na dobę bonusu, co najmniej minutę po resecie, i potwierdza je następnym odczytem. Płatnych kroków nie używa.

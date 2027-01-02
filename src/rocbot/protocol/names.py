@@ -690,6 +690,16 @@ class UnitStationedBuildingDTO:
     SLOT = 3
 
 
+class UpgradeComponentDTO:
+    ID = 1
+    TARGET = 2
+    AUTO_FINISH = 4
+    DURATION = 5
+    START = 7
+    COMPLETE = 8
+    WORKERS_REQUIRED = 10
+
+
 class UpgradeDTO:
     ID = 1
     DEFINITION_ID = 2

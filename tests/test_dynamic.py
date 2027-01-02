@@ -45,7 +45,7 @@ def component(building, n, seconds, quantity, people, *, cost=b"", other=None):
         + cost
     )
     if "Barracks" in building:
-        data += f(10, f(2, quantity))
+        data += f(10, f(1, b"Unit_MinoanEra_Player_CopisWarriors") + f(2, quantity))
     else:
         data += f(15, f(2, f(1, b"food") + f(2, quantity)))
     return f(5, any_dto(b"ProductionComponentDTO", data))
@@ -307,15 +307,19 @@ def squad(amount, location):
 
 def test_partial_training_estimate_and_budget(enabled):
     data = city(workplace(ARMY, 3, 2)) + squad(2, LOCATION)
-    live, _ = production.prepare(data, training_catalog(), enabled, 5000)
-    assert not live.offers
-    a = enabled.model_copy(update={"mode": "simulate"})
+    a = enabled
     s, _ = production.prepare(data, training_catalog(), a, 5000)
     (o,) = s.offers
     assert o.training_sizes == [12, 10] and o.quantity == 22 and o.workers == 3
     assert o.cost == {"coins": 3484, "food": 2017}
     assert refusal(a, s, o, 5000) is None
     assert refusal(a.model_copy(update={"spending": {}}), s, o, 5000) == "budget"
+    # AUTO bierze koszt z katalogu. Chroni saldo, rezerwy i klejnoty.
+    auto = a.model_copy(update={"spending": "AUTO"})
+    assert refusal(auto, s, o, 5000) is None
+    assert refusal(auto.model_copy(update={"reserves": {"food": 8000}}), s, o, 5000) == "resources"
+    gems = o.model_copy(update={"cost": {"premium": 1}})
+    assert refusal(auto, s, gems, 5000) == "premium_forbidden"
 
 
 def test_full_training_verifies_crew_quantity_and_price(enabled):

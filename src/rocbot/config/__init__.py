@@ -210,7 +210,8 @@ class Account(Settings):
     battle_priority: tuple[ID, ...] = ()
     rewards: bool = False
     bonus_codes: tuple[ID, ...] = ()
-    spending: dict[ID, Amount] = {}
+    # AUTO: koszt z katalogu ograniczają tylko saldo i rezerwy_zasobów.
+    spending: dict[ID, Amount] | Literal["AUTO"] = {}
     allow_gems: bool = False
     allow_purchases: bool = False
     resume_generation: int = Field(0, ge=0, le=2**63 - 1)
@@ -267,7 +268,13 @@ class Account(Settings):
         mode="before",
     )
     @classmethod
-    def budget(cls, value):
+    def budget(cls, value, info):
+        if (
+            info.field_name == "spending"
+            and isinstance(value, str)
+            and value.strip().casefold() == "auto"
+        ):
+            return "AUTO"
         return json.loads(value) if isinstance(value, str) else value
 
     @model_validator(mode="after")

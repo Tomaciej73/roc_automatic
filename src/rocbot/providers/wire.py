@@ -62,6 +62,7 @@ from rocbot.protocol.names import (
     TreasureHuntDTO,
     UnitSquadDTO,
     UnitStationedBuildingDTO,
+    UpgradeComponentDTO,
     UpgradeDTO,
     WorkerBehaviourDTO,
     WorkerDTO,
@@ -102,13 +103,16 @@ class Definition:
     level: int | None = None
     recipes: tuple[Recipe, ...] = ()
     recipe_issue: bool = False
+    upgrade_to: str | None = None
 
 
 LABEL = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_.:|-]{0,127}")
 # Serwer dołącza je do odpowiedzi, gdy operacja przesunęła zadanie. Nie mówią o jej wyniku.
 SIDE_MESSAGES = frozenset({"PoolTaskDTO", "PlayerStatusIndicatorsDTO", "QuestlinesDTO"})
 FARM = re.compile(r"Building_[A-Za-z0-9]+_Farm_(?:Rural|Domestic)_[0-9]+")
-BARRACKS = re.compile(r"Building_[A-Za-z0-9]+_Barracks_(?:Infantry|Cavalry|Ranged)_[0-9]+")
+BARRACKS = re.compile(r"Building_[A-Za-z0-9]+_Barracks_[A-Za-z]+_[0-9]+")
+HOME = re.compile(r"Building_[A-Za-z0-9]+_Home_[A-Za-z]+_[0-9]+")
+WORKSHOP = re.compile(r"Building_[A-Za-z0-9]+_Workshop_[A-Za-z]+_[0-9]+")
 
 
 def other_costs(row):
@@ -128,21 +132,45 @@ def training_cost(row):
     cost = {}
     for asset in map(Fields, row.many(ProductionComponentDTO.RESOURCE_CHANGES_ON_START)):
         name, amount = asset.text(ResourceDTO.DEFINITION_ID), asset.number(ResourceDTO.AMOUNT)
-        if name in cost or name not in {"coins", "food"} or not 2**64 - 2**31 < amount < 2**64:
+        # Klejnotów nie wydajemy. Nazwa z „|” to towar zależny od epoki, którego saldo ma inną nazwę.
+        if name in cost or name == "premium" or "|" in name or not 2**64 - 2**31 < amount < 2**64:
             return None
         cost[name] = 2**64 - amount
-    return cost if cost.keys() == {"coins", "food"} else None
+    return cost or None
+
+
+def home_recipe(name, recipe, row):
+    """Dom nalicza monety sam, bez obsady i kosztu."""
+    output = Fields(row.one(ProductionComponentDTO.PRODUCED_RESOURCES))
+    if (
+        recipe.partition("_")[2] != name
+        or not row.number(ProductionComponentDTO.AUTO)
+        or output.text(ResourceDTO.DEFINITION_ID) != "coins"
+        or ProductionComponentDTO.RESOURCE_CHANGES_ON_START in row.items
+        or other_costs(row)
+    ):
+        raise ProtocolError("incomplete")
+    return Recipe(
+        name=recipe,
+        target="coins",
+        duration=Fields(row.one(ProductionComponentDTO.DURATION)).number(Duration.SECONDS),
+        workers=0,
+        quantity=output.number(ResourceDTO.AMOUNT),
+    )
 
 
 def recipe_for(name, raw):
     row = Fields(raw)
     recipe = row.text(ProductionComponentDTO.ID)
+    if HOME.fullmatch(name):
+        return home_recipe(name, recipe, row)
     kind, worker = unpack(row.one(ProductionComponentDTO.BEHAVIOURS))
     count = Fields(Fields(worker).one(WorkerBehaviourDTO.REQUIRED_WORKERS))
     duration = Fields(row.one(ProductionComponentDTO.DURATION)).number(Duration.SECONDS)
     if (
         not re.fullmatch(r"Production[1-9][0-9]*_" + re.escape(name), recipe)
         or kind != "WorkerBehaviourDTO"
+        or not count.number(RequiredWorkersDTO.AMOUNT)
         or count.number(RequiredWorkersDTO.AMOUNT)
         != Fields(count.one(RequiredWorkersDTO.REQUIRED_WORKERS)).number(RequiredWorkerDTO.AMOUNT)
         or duration
@@ -153,6 +181,7 @@ def recipe_for(name, raw):
         )
     ):
         raise ProtocolError("incomplete")
+    unit = None
     if (
         FARM.fullmatch(name)
         and row.number(ProductionComponentDTO.TYPE) == ProductionType.WORKER
@@ -169,16 +198,25 @@ def recipe_for(name, raw):
             raise ProtocolError("incomplete")
         target, quantity, cost = "food", food.number(ResourceDTO.AMOUNT), {}
     elif (
+        WORKSHOP.fullmatch(name)
+        and row.number(ProductionComponentDTO.TYPE) == ProductionType.WORKER
+    ):
+        # Receptura służy do odbioru gotowych towarów. Bot nie zleca pracy warsztatom.
+        goods = Fields(
+            Fields(row.one(ProductionComponentDTO.FINISH)).one(ActionComponentDTO.RESOURCE_CHANGES)
+        )
+        target, quantity = goods.text(ResourceDTO.DEFINITION_ID), goods.number(ResourceDTO.AMOUNT)
+        cost = None
+    elif (
         BARRACKS.fullmatch(name) and row.number(ProductionComponentDTO.TYPE) == ProductionType.UNIT
     ):
         try:
             cost = training_cost(row)
         except ProtocolError, UnicodeDecodeError:
             cost = None
-        target, quantity = (
-            "units",
-            Fields(row.one(ProductionComponentDTO.PRODUCED_UNITS)).number(MapEntry.VALUE),
-        )
+        produced = Fields(row.one(ProductionComponentDTO.PRODUCED_UNITS))
+        target, quantity = "units", produced.number(MapEntry.VALUE)
+        unit = produced.text(MapEntry.KEY, b"") or None
     else:
         raise ProtocolError("incomplete")
     return Recipe(
@@ -188,11 +226,12 @@ def recipe_for(name, raw):
         workers=count.number(RequiredWorkersDTO.AMOUNT),
         quantity=quantity,
         cost=cost,
+        unit=unit,
     )
 
 
 def building_recipes(name, definition, components):
-    if not (FARM.fullmatch(name) or BARRACKS.fullmatch(name)):
+    if not any(kind.fullmatch(name) for kind in (FARM, BARRACKS, HOME, WORKSHOP)):
         return None, (), False
     raw = [data for kind, data in components if kind == "ProductionComponentDTO"]
     if not raw:
@@ -206,6 +245,11 @@ def building_recipes(name, definition, components):
     except ProtocolError, ValueError:
         # Nie wykorzystuj wzorca z sąsiedniej farmy wbrew definicji tej farmy.
         return None, (), True
+
+
+def upgrade_target(components):
+    rows = [Fields(data) for kind, data in components if kind == "UpgradeComponentDTO"]
+    return rows[0].text(UpgradeComponentDTO.TARGET, b"") or None if len(rows) == 1 else None
 
 
 def definitions(data):
@@ -264,6 +308,7 @@ def definitions(data):
             radius,
             emission,
             *building_recipes(name, d, components),
+            upgrade_target(components),
         )
     if not result:
         raise ProtocolError("missing_building_definitions")
@@ -378,14 +423,15 @@ def city_state(data, expected, design=None, *, complete=False):
             d = design[name]
             if d.recipe_issue or (d.level is not None and d.level != building["level"]):
                 building["recipe_issue"] = True
-            elif d.recipes and (not building["skin"] or FARM.fullmatch(name)):
-                # Dekoracja farmy ma osobną produkcję i nie zmienia kolejki farmy.
+            elif d.recipes and not (building["skin"] and BARRACKS.fullmatch(name)):
+                # Dekoracja ma osobną produkcję i nie zmienia kolejki budynku.
                 building["recipes"] = list(d.recipes)
             w, h = (d.height, d.width) if turn else (d.width, d.height)
             building.update(
                 width=w,
                 height=h,
                 full_at=d.full_at,
+                upgrade_to=d.upgrade_to,
                 swappable=d.swappable and not building["skin"],
                 thresholds=list(d.thresholds),
                 radius=d.radius,

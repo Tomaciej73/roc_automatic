@@ -56,6 +56,7 @@ from rocbot.validation import ProtocolError
 
 INFANTRY = "Building_BronzeAge_Barracks_Infantry_1"
 UPGRADED = "Building_MinoanEra_Barracks_Infantry_1"
+# Zapas na czas bez katalogu. Zwykle nazwę po ulepszeniu podaje katalog gry.
 UPGRADES = {
     INFANTRY: UPGRADED,
     "Building_BronzeAge_Farm_Rural_3": "Building_MinoanEra_Farm_Rural_1",
@@ -215,7 +216,7 @@ def offers(state, account, book, now):
         if b.upgrading:
             if (
                 account.finish_upgrades
-                and b.name in UPGRADES
+                and (after := b.upgrade_to or UPGRADES.get(b.name))
                 and b.upgrade_recipe == "Upgrade_" + b.name
                 and b.upgrade_serial
                 and b.upgrade_end
@@ -234,7 +235,7 @@ def offers(state, account, book, now):
                     operation="finish_upgrade",
                     request_id=key,
                     uid=b.uid,
-                    target=UPGRADES[b.name],
+                    target=after,
                     level=b.level + 1,
                     cost={},
                     workers=0,
@@ -247,7 +248,8 @@ def offers(state, account, book, now):
         if not jobs or not b.level or not b.slots or len(jobs) > b.slots or b.skin:
             continue
         recipe = jobs[0].recipe
-        if recipe not in UNITS or recipe.partition("_")[2] != b.name:
+        target = production.unit_for(b, recipe)
+        if not target or recipe.partition("_")[2] != b.name:
             continue
         # O gotowości mówi serwer. Niepełny oddział kończy się przed czasem z katalogu.
         done = [j for j in jobs if j.ready]
@@ -260,7 +262,6 @@ def offers(state, account, book, now):
             )
         ):
             continue
-        target = UNITS[recipe]
         quantity = sum(j.quantity for j in done) if all(j.quantity for j in done) else None
         if quantity is not None and quantity >= 2**31:
             continue
@@ -295,7 +296,7 @@ def body(offer, ts, book, state=None):
             + field(ProductionCollectRequest.TYPE, ProductionCollectType.BUILDING)
             + field(ProductionCollectRequest.RESOURCE_DEFINITION_IDS, b"research_points")
         )
-    if offer.operation == "finish_upgrade" and offer.target in UPGRADES.values():
+    if offer.operation == "finish_upgrade" and offer.uid:
         return field(
             FinishUpgradeRequest.BUILDING_ID,
             field(BuildingIdDTO.ID, field(UUID.VALUE, offer.uid.encode())),
@@ -304,7 +305,7 @@ def body(offer, ts, book, state=None):
         return field(CollectAcceptedTradeOfferRequest.COLLECTED_AT, ts) + field(
             CollectAcceptedTradeOfferRequest.OFFER_ID, book.sales[offer.request_id].ref
         )
-    if offer.operation == "collect_units" and offer.recipe in UNITS:
+    if offer.operation == "collect_units" and production.trains(offer.recipe):
         return (
             field(ProductionCollectRequest.LOCATIONS, production.location(offer.uid))
             + field(ProductionCollectRequest.COLLECTED_AT, ts)
@@ -364,7 +365,6 @@ def unit_checkpoint(offer, state):
         or "premium" not in (state.resources or {})
         or state.squad_values is None
         or offer.uid not in state.squad_slots
-        or UNITS.get(offer.recipe) != offer.target
     ):
         return missing
     b = next((b for b in state.buildings if b.uid == offer.uid), None)
@@ -372,6 +372,7 @@ def unit_checkpoint(offer, state):
     ready = [j for j in jobs if j.ready]
     if (
         not b
+        or production.unit_for(b, offer.recipe) != offer.target
         or not b.slots
         or b.upgrading
         or b.skin
@@ -409,7 +410,6 @@ def verify_unit_change(offer, proof, state):
         or state.city != "City_Capital"
         or state.production is None
         or state.squad_values is None
-        or UNITS.get(offer.recipe) != offer.target
         or (state.resources or {}).get("premium") != proof["premium"]
         or state.squad_values.get(offer.target, 0) - proof["previous_total"] != expected
     ):
@@ -421,6 +421,7 @@ def verify_unit_change(offer, proof, state):
     types = state.squad_types.get(uid, {})
     if (
         not b
+        or production.unit_for(b, offer.recipe) != offer.target
         or b.upgrading
         or b.skin
         or b.name != offer.recipe.partition("_")[2]
@@ -515,7 +516,11 @@ def evidence(raw, offer, state, book, people=None, ts=None):
             or row.text(BuildingDTO.DEFINITION_ID) != offer.target
             or row.number(BuildingDTO.LEVEL) != offer.level
             or BuildingDTO.UPGRADE in row.items
-            or productions(row)
+            # Dom zaczyna naliczać monety od razu po ulepszeniu.
+            or any(
+                p.text(ProductionDTO.DEFINITION_ID).partition("_")[2] != offer.target
+                for p in productions(row)
+            )
             or row.number(BuildingDTO.X) != before.x
             or row.number(BuildingDTO.Y) != before.y
         ):
