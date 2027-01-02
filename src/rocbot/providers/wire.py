@@ -68,6 +68,7 @@ from rocbot.protocol.names import (
     UnitStationedBuildingDTO,
     UpgradeComponentDTO,
     UpgradeDTO,
+    WonderContributionDTO,
     WorkerBehaviourDTO,
     WorkerDTO,
     WorkerLocationDTO,
@@ -293,6 +294,7 @@ class Catalog(dict):
     tasks = {}
     technologies = {}
     incidents = {}
+    wonders = {}
 
 
 def technology(raw):
@@ -311,6 +313,43 @@ def technology(raw):
     ):
         return {}
     return {row["id"]: ([need["id"] for need in needs], cost)}
+
+
+def wonder_plan(raw):
+    """Skrzynia na punkty badań na każdym poziomie cudu: nazwa, cena i liczba."""
+    row = Schema(load()).decode("ReworkedWonderDefinitionDTO", raw)
+    (part,) = (c for c in row["components"] if c["@type"] == "WonderLevelUpComponentDTO")
+    return {
+        row["id"]: {
+            int(level["when"]): (crate["id"], crate["cost"]["amount"], crate["crate_amount"])
+            for level in part["dynamicCosts"]["mapping"]["values"]
+            for crate in level["then"]["crates"]
+            if crate["cost"]["definition_id"] == "research_points"
+        }
+    }
+
+
+def own_wonders(raw, plans):
+    """Skrzynia z prośbą o pomoc jest zajęta, bo opłaci ją ktoś z sojuszu."""
+    result = []
+    for row in map(Fields, Fields(raw).many(ReworkedWondersDTO.WONDERS)):
+        name, level = row.text(ReworkedWonderDTO.DEFINITION), row.number(ReworkedWonderDTO.LEVEL)
+        plan = plans.get(name, {}).get(level)
+        if (
+            not plan
+            or not row.number(ReworkedWonderDTO.IS_ACTIVE)
+            or row.number(ReworkedWonderDTO.IS_UPGRADING)
+            or ReworkedWonderDTO.UPGRADE in row.items
+        ):
+            continue
+        crate, price, count = plan
+        paid = sum(
+            entry.text(WonderContributionDTO.CRATE_ID, b"") == crate
+            for entry in map(Fields, row.many(ReworkedWonderDTO.CONTRIBUTIONS))
+        )
+        row = dict(name=name, level=level, crate=crate, price=price, paid=paid)
+        result.append(row | {"left": max(0, count - paid)})
+    return result
 
 
 def incident_plan(raw):
@@ -351,11 +390,13 @@ def own_goods(buildings, goods):
 def definitions(data):
     _, inner = messages(data)[0]
     result = Catalog()
-    result.tasks, result.technologies, result.incidents = {}, {}, {}
+    result.tasks, result.technologies = {}, {}
+    result.incidents, result.wonders = {}, {}
     extra = {
         "TaskPoolDefinitionDTO": (result.tasks, task_goals),
         "TechnologyDefinitionDTO": (result.technologies, technology),
         "IncidentDefinitionDTO": (result.incidents, incident_plan),
+        "ReworkedWonderDefinitionDTO": (result.wonders, wonder_plan),
     }
     for key, wire, value in decode(inner):
         if key != GameDesignResponse.CONTENT:
@@ -1013,6 +1054,7 @@ def startup(data, expected, design=None, *, fallback_city=None):
     goods = {}
     if by_name["PlayerDTO"]:
         player = Fields(by_name["PlayerDTO"][-1])
+        result["player"] = player.number(PlayerDTO.ID) or None
         result["era"] = player.text(PlayerDTO.CURRENT_AGE, b"") or None
         try:
             own = Fields(player.one(PlayerDTO.PLAYER_SPECIFIC, default=b""))
@@ -1100,6 +1142,12 @@ def startup(data, expected, design=None, *, fallback_city=None):
     result["deadlines"] = list(events.values()) + [
         b["upgrade_end"] for b in result["buildings"] if b.get("upgrade_end")
     ]
+    if by_name["ReworkedWondersDTO"]:
+        try:
+            plans = getattr(design, "wonders", {})
+            result["wonders"] = own_wonders(by_name["ReworkedWondersDTO"][-1], plans)
+        except ProtocolError, UnicodeDecodeError:
+            pass
     if expected == "City_Capital" and len(by_name["ReworkedWondersDTO"]) == 1:
         try:
             wonders = [

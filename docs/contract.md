@@ -1,4 +1,4 @@
-# Kontrakt EU w RoCBot 0.11.0
+# Kontrakt EU w RoCBot 0.12.0
 
 ## Co zostało sprawdzone
 
@@ -88,6 +88,7 @@ Wymagany jest dostawca eu_potwierdzone, tryb wykonanie, właściwy moduł, stoli
 | POST `/game/production/queue` — warsztaty | `praca_warsztatów = TAK` i moduł produkcji. Format farmy, koszt z katalogu za każde zlecenie, także przy uzupełnianiu. Wymagamy dokładnego spadku sald |
 | POST `/game/taskpool/collect` | `odbieraj_zadania = TAK` i moduł nagród. Nazwa w 1, czas w 2, cel z katalogu w 3. Tylko zadania z osiągniętym celem w każdej cząstce. Po odczycie zadanie musi zniknąć z listy. Żądanie zgadza się z nagraniem, treść nagranej odpowiedzi była uszkodzona |
 | POST `/game/technology/invest-on-technology`, `unlock-technology` | `prowadź_badania = TAK` i moduł badań. Technologia w 1, czas w 3 lub 2, punkty w 5. Pole klejnotów pozostaje puste. Następny startup musi pokazać wpłacone punkty lub stan 2. Wpłatę potwierdzono na żywo 2 stycznia 2027, odblokowania jeszcze nie |
+| POST `/game/wonder/contribute` | `punkty_badań` z cudem świata i moduł badań. Tylko własny cud: gracz w 1, cud w 2, skrzynia w 3, czas w 4, liczba skrzyń w 5. Cena i liczba skrzyń z katalogu dla obecnego poziomu. Następny startup musi pokazać nowe wpłaty lub wyższy poziom. Żądanie jest identyczne z nagranym |
 | POST `/game/incident/spawn`, `solve`, `collect` | `rozwiązuj_incydenty = TAK` i moduł incydentów. Załoga i czas z SolveComponentDTO. Sprawdzenie nowych najwyżej raz na 5400 s od początku odliczania, jak klient w nagraniach. Wynik potwierdza stan incydentu w następnym startup |
 | POST `/game/building/finish-upgrade` | `odbieraj_ulepszenia = TAK` i moduł budowy. Nazwę po ulepszeniu podaje UpgradeComponentDTO z katalogu. Nagrania potwierdzają koszary piechoty i farmę wiejską. W polu 10 budynku sprawdzamy identyfikator 1, nazwę ulepszenia 2, początek 4 i koniec 6. Pola 3 i 5 to znaczniki rozpoczęcia i ukończenia. Dopiero po terminie i zwolnieniu pracowników wysyłamy lokalizację w 1 i czas w 2. Wymagamy tego samego budynku, nowej nazwy i poziomu, zgodnego położenia i obsady oraz kolejnego odczytu |
 

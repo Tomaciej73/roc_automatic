@@ -161,6 +161,14 @@ class CompleteBattleWaveRequest:
     PLAYER_SQUADS = 7
 
 
+class ContributeRequest:
+    OWNER_ID = 1
+    WONDER_DEFINITION_ID = 2
+    CRATE_ID = 3
+    REQUESTED_AT = 4
+    AMOUNT = 5
+
+
 class CreateOfferRequest:
     SLOT = 1
     RESERVED_WORKER_IDS = 2
@@ -773,6 +781,18 @@ class ValidateBattleLogRequest:
     BATTLE_ID = 1
     LOG = 2
     VALIDATE_AT = 3
+
+
+class WonderContributionDTO:
+    ID = 1
+    OWNER = 2
+    CONTRIBUTOR = 3
+    WONDER_DEFINITION_ID = 4
+    CRATE_ID = 5
+    STATE = 6
+    RESOURCE_DEFINITION_ID = 7
+    WONDER_LEVEL = 8
+    IS_FAVORITE = 9
 
 
 class WonderProductionLocationDTO:

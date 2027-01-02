@@ -23,6 +23,7 @@ type Action = Literal[
     "reward",
     "collect_task",
     "invest",
+    "contribute",
     "unlock",
     "spawn_incident",
     "solve_incident",
@@ -64,6 +65,17 @@ class Research(Model):
     name: ID
     cost: Goods
     points: Amount = 0
+
+
+class Wonder(Model):
+    """Własny cud świata: skrzynie na punkty badań na obecnym poziomie."""
+
+    name: ID
+    level: Amount
+    crate: ID
+    price: int = Field(gt=0)
+    paid: Amount
+    left: Amount
 
 
 class Incident(Model):
@@ -220,6 +232,9 @@ class Snapshot(Model):
     spawn_timer: Moment | None = None
     city_serial: Amount | None = None
     research: list[Research] = []
+    wonders: list[Wonder] = []
+    # Numer gracza jest potrzebny tylko do wpłaty w cud. Nie trafia do bazy ani dziennika.
+    player: Amount | None = Field(None, exclude=True, repr=False)
     squad_values: dict[ID, Amount] | None = None
     squad_slots: dict[ID, dict[str, Amount]] = {}
     squad_types: dict[ID, dict[str, ID]] = {}

@@ -108,7 +108,9 @@ def refusal(a, s: Snapshot, o: Offer, now):
         return "not_free"
     if o.workers and (s.workers is None or s.workers < o.workers + reserve_workers(a, o.operation)):
         return "workers"
-    if a.spending != "AUTO" and any(v > a.spending.get(k, 0) for k, v in o.cost.items()):
+    # O punktach badań decyduje kolejka punkty_badań, więc nie potrzebują osobnego limitu.
+    limited = {k: v for k, v in o.cost.items() if k != "research_points"}
+    if a.spending != "AUTO" and any(v > a.spending.get(k, 0) for k, v in limited.items()):
         return "budget"
     # Szkolenie i produkcja z katalogu nie czekają, aż uzbiera się na ulepszenie.
     own = (
@@ -116,6 +118,7 @@ def refusal(a, s: Snapshot, o: Offer, now):
         in (
             "research",
             "invest",
+            "contribute",
             "unlock",
             "build",
             "upgrade",

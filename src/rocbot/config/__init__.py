@@ -83,6 +83,25 @@ def module_list(raw):
     return tuple(result)
 
 
+POINTS = {"badania": "research", "cud świata": "wonder", "cuda świata": "wonder"}
+
+
+def points_queue(raw):
+    """Kolejka celów dla punktów badań. Puste pole oznacza, że bot ich nie wydaje."""
+    result = []
+    for entry in raw.split(",") if raw.strip() else ():
+        label = " ".join(entry.split())
+        name = POINTS.get(label.casefold(), label)
+        if name not in POINTS.values() and not re.fullmatch(
+            r"(Technology|Wonder)_[a-zA-Z0-9_|]{1,100}", name
+        ):
+            raise OptionIssue(
+                "points_to", "wpisz badania, cud świata albo nazwę Technology_… lub Wonder_…"
+            )
+        result.append(name)
+    return tuple(result)
+
+
 def options(section):
     values = {}
     switches = {}
@@ -131,6 +150,8 @@ def options(section):
             value = {"obserwacja": "observe", "symulacja": "simulate", "wykonanie": "execute"}.get(
                 value.casefold(), value
             )
+        elif key == "points_to":
+            value = points_queue(value)
         values[key] = value
     if switches:
         modules = list(values.get("modules", ()))
@@ -212,6 +233,8 @@ class Account(Settings):
     workshops: bool = False
     start_upgrades: bool = False
     do_research: bool = False
+    # Kolejność wydawania punktów badań: research, wonder, Technology_… albo Wonder_…
+    points_to: tuple[ID, ...] = ("research",)
     solve_incidents: bool = False
     finish_upgrades: bool = False
     production_minutes: tuple[Annotated[int, Field(ge=1, le=525600)], ...] = ()
@@ -239,6 +262,7 @@ class Account(Settings):
         "production_priority",
         "production_minutes",
         "cycle_pause",
+        "points_to",
         "construction_priority",
         "research_priority",
         "army_priority",

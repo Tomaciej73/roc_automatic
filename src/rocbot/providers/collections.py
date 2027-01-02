@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from rocbot.models import Offer, Receipt
-from rocbot.policies import DAILY_MARGIN
+from rocbot.policies import DAILY_MARGIN, priority_rank
 from rocbot.protocol.names import (
     UUID,
     Any,
@@ -15,6 +15,7 @@ from rocbot.protocol.names import (
     CollectAcceptedTradeOfferRequest,
     CollectIncidentRequest,
     CollectTaskRequest,
+    ContributeRequest,
     DailyBonusCollectRequest,
     ExpectedTaskProgressionDTO,
     FinishUpgradeRequest,
@@ -83,6 +84,7 @@ OPERATIONS = {
     "collect_task": ("RewardManager", "taskpool/collect"),
     "upgrade": ("ConstructionManager", "building/start-upgrade"),
     "invest": ("ResearchManager", "technology/invest-on-technology"),
+    "contribute": ("ResearchManager", "wonder/contribute"),
     "unlock": ("ResearchManager", "technology/unlock-technology"),
     "spawn_incident": ("IncidentManager", "incident/spawn"),
     "solve_incident": ("IncidentManager", "incident/solve"),
@@ -93,7 +95,7 @@ OPERATIONS = {
 UNITS = production.UNITS
 # Operacje, których wynik widać wprost w stanie konta.
 STATE_PROVES = frozenset(
-    {"invest", "unlock", "spawn_incident", "solve_incident", "collect_incident"}
+    {"invest", "contribute", "unlock", "spawn_incident", "solve_incident", "collect_incident"}
 )
 
 
@@ -180,21 +182,54 @@ def plain(operation, target, key, **extra):
     return Offer(operation=operation, target=target, request_id=digest, **values)
 
 
-def studies(state):
-    """Wpłata punktów badań, a po zebraniu kompletu odblokowanie za resztę kosztu."""
-    for study in state.research:
-        missing = study.cost["research_points"] - study.points
-        have = state.resources.get("research_points", 0)
-        if missing > 0:
-            if have:
-                points = min(have, missing)
+def points(state, account):
+    """Punkty badań idą do pierwszego celu z kolejki, który jeszcze ich potrzebuje.
+
+    Gdy na skrzynię cudu brakuje punktów, bot na nie czeka zamiast oddawać je dalszym celom.
+    """
+    have = state.resources.get("research_points", 0)
+    have = max(0, have - account.reserves.get("research_points", 0))
+    for target in account.points_to:
+        wonders = [w for w in state.wonders if w.left and target in ("wonder", w.name)]
+        if wonders and state.player:
+            # Najpierw cud, któremu brakuje najmniej.
+            row = min(wonders, key=lambda w: (w.left * w.price, w.name))
+            if count := min(row.left, have // row.price):
+                yield plain(
+                    "contribute",
+                    row.name,
+                    (row.level, row.paid),
+                    cost={"research_points": count * row.price},
+                    quantity=count,
+                )
+            return
+        open_studies = [
+            s
+            for s in state.research
+            if s.points < s.cost["research_points"]
+            and (
+                target == s.name
+                or target == "research"
+                and priority_rank(account.research_priority, s.name) is not None
+            )
+        ]
+        if open_studies and account.do_research:
+            for study in open_studies if have else ():
+                amount = min(have, study.cost["research_points"] - study.points)
                 yield plain(
                     "invest",
                     study.name,
                     (study.points,),
-                    cost={"research_points": points},
-                    quantity=points,
+                    cost={"research_points": amount},
+                    quantity=amount,
                 )
+            return
+
+
+def unlocks(state):
+    """Odblokowanie badania, które ma już komplet punktów, za resztę kosztu."""
+    for study in state.research:
+        if study.points < study.cost["research_points"]:
             continue
         cost = {k: v for k, v in study.cost.items() if k != "research_points"}
         if cost.keys() <= state.resources.keys():
@@ -313,8 +348,9 @@ def offers(state, account, book, now):
             )
     if account.start_upgrades:
         yield from upgrades(state, now)
+    yield from points(state, account)
     if account.do_research:
-        yield from studies(state)
+        yield from unlocks(state)
     if account.solve_incidents:
         yield from incidents(state, now)
     job = state.wonder
@@ -432,6 +468,15 @@ def body(offer, ts, book, state=None, people=None):
             field(InvestOnTechnologyRequest.TECHNOLOGY_DEFINITION_ID, offer.target.encode())
             + field(InvestOnTechnologyRequest.INVEST_AT, ts)
             + field(InvestOnTechnologyRequest.INVESTED_RESEARCH_POINTS, offer.quantity)
+        )
+    if offer.operation == "contribute":
+        (row,) = (w for w in state.wonders if w.name == offer.target)
+        return (
+            field(ContributeRequest.OWNER_ID, state.player)
+            + field(ContributeRequest.WONDER_DEFINITION_ID, row.name.encode())
+            + field(ContributeRequest.CRATE_ID, row.crate.encode())
+            + field(ContributeRequest.REQUESTED_AT, ts)
+            + field(ContributeRequest.AMOUNT, offer.quantity)
         )
     if offer.operation == "unlock":
         return field(
@@ -668,7 +713,8 @@ def evidence(raw, offer, state, book, people=None, ts=None):
         if not parts or "premium" not in state.resources or production.overspent(raw, offer, state):
             raise ProtocolError("uncertain")
         points = next((s.points for s in state.research if s.name == offer.target), 0)
-        return dict(**proof, points=points)
+        wonder = next(((w.level, w.paid) for w in state.wonders if w.name == offer.target), None)
+        return dict(**proof, points=points, wonder=wonder)
     if offer.operation == "collect_task":
         balances = {}
         for name, payload in parts:
@@ -836,7 +882,18 @@ def verify(offer, proof, state, book):
         points = next((s.points for s in state.research if s.name == offer.target), 0)
         rows = {row.serial: row for row in state.incident_rows}
         row = rows.get(offer.quantity)
+        wonder = next(((w.level, w.paid) for w in state.wonders if w.name == offer.target), None)
         proven = {
+            "contribute": bool(
+                wonder
+                and proof["wonder"]
+                and (
+                    wonder[0] > proof["wonder"][0]
+                    or wonder[1] >= proof["wonder"][1] + offer.quantity
+                )
+            )
+            if offer.operation == "contribute"
+            else False,
             "invest": known or points >= proof["points"] + (offer.quantity or 0),
             "unlock": known,
             "spawn_incident": state.spawn_timer is not None,

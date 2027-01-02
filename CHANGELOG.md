@@ -1,5 +1,11 @@
 # Historia zmian
 
+## 0.12.0 – 2027-01-02
+
+- `punkty_badań` ustala kolejność wydawania punktów badań: badania, cud świata, jedno z nich albo nazwa konkretnej technologii lub cudu. Domyślnie tylko badania, puste pole wstrzymuje wydawanie.
+- Wpłata punktów badań we własny cud świata, do liczby skrzyń z katalogu. Skrzynie z prośbą o pomoc bot zostawia sojuszowi.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.12.0.
+
 ## 0.11.0 – 2027-01-02
 
 - Badania (`prowadź_badania`): wpłata punktów, a po zebraniu kompletu odblokowanie. Incydenty miasta (`rozwiązuj_incydenty`): sprawdzanie, wysłanie ludzi i odbiór nagrody. Domyślnie wyłączone, bez klejnotów.

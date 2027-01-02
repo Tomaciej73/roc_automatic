@@ -145,14 +145,21 @@ class ConstructionManager(Manager):
 
 
 class ResearchManager(Manager):
-    operations = ("research", "invest", "unlock")
+    operations = ("research", "invest", "contribute", "unlock")
     priority = "research_priority"
 
     def select(self, a, state):
         """Najpierw odblokowanie, potem badanie już zaczęte, a na końcu najtańsze."""
+        # Cel punktów wybrała już kolejka punkty_badań.
+        points_first = [o for o in state.offers if o.operation in ("contribute", "invest")]
         points = {s.name: (not s.points, s.cost["research_points"]) for s in state.research}
+        chosen = [
+            o
+            for o in super().select(a, state)
+            if o.operation != "invest" and o.operation != "contribute"
+        ]
         return sorted(
-            super().select(a, state),
+            points_first + chosen,
             key=lambda o: (o.operation != "unlock", points.get(o.target, (True, 0))),
         )
 

@@ -9,10 +9,12 @@ from test_dynamic import TS, any_dto, city, roster, workplace
 from test_eu import wrap
 from test_verified import wallet
 
+from rocbot.config import Issue, options
 from rocbot.models import Recipe, Snapshot, Upgrade
-from rocbot.policies import staffing
+from rocbot.policies import refusal, staffing
 from rocbot.providers import collections, production, wire
 from rocbot.providers.wire import field as f
+from rocbot.tasks import ResearchManager
 from rocbot.validation import ProtocolError
 
 AGE = "Building_NewEra_"
@@ -167,12 +169,16 @@ def study(state, points, stock, **change):
     return Snapshot.model_validate(values)
 
 
-def test_research_is_paid_in_parts_then_unlocked(town):
+def test_research_is_paid_in_parts_then_unlocked(auto, town):
+    a = auto.model_copy(update={"do_research": True, "research_priority": ("AUTO",)})
     state, _ = town
     now = START
 
+    def found(s):
+        return [*collections.points(s, a), *collections.unlocks(s)]
+
     def only(s):
-        return [(o.operation, o.cost) for o in collections.studies(s)]
+        return [(o.operation, o.cost) for o in found(s)]
 
     assert only(study(state, 3, 10)) == [("invest", {"research_points": 10})]
     assert only(study(state, 10, 10)) == [("invest", {"research_points": 5})]
@@ -181,7 +187,7 @@ def test_research_is_paid_in_parts_then_unlocked(town):
     ]
     assert only(study(state, 15, 1, silk=5)) == []
     before = study(state, 3, 10)
-    (offer,) = collections.studies(before)
+    (offer,) = found(before)
     proof = collections.evidence(wrap(b"VoidResponse", b""), offer, before, None)
     for after, good in ((study(state, 13, 0), True), (study(state, 12, 0), False)):
         assert bool(collections.verify(offer, proof, after, None)) is good
@@ -353,3 +359,83 @@ def test_finished_daily_task_is_collected(auto):
     assert not collections.verify(offer, proof, before, None)
     unknown = before.model_copy(update={"tasks_ready": None})
     assert not collections.verify(offer, proof, unknown, None)
+
+
+def with_wonders(state, have, *wonders, player=99):
+    """Badanie z 3 z 15 punktów i cuda podane jako (nazwa, zapłacone, wolne skrzynie po 3)."""
+    values = study(state, 3, have).model_dump() | {"player": player}
+    values["wonders"] = [
+        dict(name=name, level=4, crate="Crate_4_1", price=3, paid=paid, left=left)
+        for name, paid, left in wonders
+    ]
+    return Snapshot.model_validate(values)
+
+
+@pytest.mark.parametrize(
+    "queue, have, left, expected",
+    [
+        ("badania", 7, 5, [("invest", 7)]),
+        ("cud świata", 7, 5, [("contribute", 6)]),
+        ("cud świata, badania", 7, 5, [("contribute", 6)]),
+        ("badania, cud świata", 7, 5, [("invest", 7)]),
+        # Za mało na skrzynię: bot zbiera dalej, bo cud jest pierwszy.
+        ("cud świata, badania", 2, 5, []),
+        # Cud ma komplet skrzyń, więc punkty dostaje następny cel.
+        ("cud świata, badania", 7, 0, [("invest", 7)]),
+        ("cud świata", 7, 0, []),
+        ("Wonder_A, badania", 7, 1, [("contribute", 3)]),
+        ("Wonder_Inny, Technology_A", 7, 5, [("invest", 7)]),
+        ("Technology_Inna, cud świata", 7, 5, [("contribute", 6)]),
+        ("", 7, 5, []),
+    ],
+)
+def test_points_follow_the_configured_queue(auto, town, queue, have, left, expected):
+    chosen = options({"punkty_badań": queue, "prowadź_badania": "TAK"})
+    chosen["research_priority"] = "AUTO"
+    a = type(auto).model_validate(auto.model_dump() | chosen)
+    state = with_wonders(town[0], have, ("Wonder_A", 20, left))
+    found = list(collections.points(state, a))
+    assert [(o.operation, o.cost["research_points"]) for o in found] == expected
+    assert all(
+        refusal(a.model_copy(update={"spending": {}}), state, o, START) is None for o in found
+    )
+    picked = ResearchManager().select(a, state.model_copy(update={"offers": found}))
+    assert [o.operation for o in picked] == [name for name, _ in expected]
+
+
+def test_research_outside_priorities_does_not_hold_points(auto, town):
+    state = with_wonders(town[0], 7, ("Wonder_A", 20, 5))
+    change = {"do_research": True, "research_priority": ("Technology_B",)}
+    a = auto.model_copy(update=change | {"points_to": ("research", "wonder")})
+    assert [o.operation for o in collections.points(state, a)] == ["contribute"]
+    named = a.model_copy(update={"points_to": ("Technology_A", "wonder")})
+    assert [o.operation for o in collections.points(state, named)] == ["invest"]
+
+
+@pytest.mark.parametrize("queue", ["cud", "badania, badania", "premium", "Technology_A; x"])
+def test_wrong_queue_is_explained(auto, queue):
+    with pytest.raises((Issue, ValueError)):
+        type(auto).model_validate(auto.model_dump() | options({"punkty_badań": queue}))
+
+
+def test_reserved_points_stay(auto, town):
+    a = auto.model_copy(update={"points_to": ("wonder",), "reserves": {"research_points": 4}})
+    (offer,) = collections.points(with_wonders(town[0], 8, ("Wonder_A", 0, 9)), a)
+    assert offer.quantity == 1
+
+
+def test_wonder_contribution_request_and_proof(auto, town):
+    a = auto.model_copy(update={"points_to": ("wonder",)})
+    before = with_wonders(town[0], 7, ("Wonder_B", 0, 9), ("Wonder_A", 20, 3))
+    # Najpierw cud, któremu brakuje najmniej.
+    (offer,) = collections.points(before, a)
+    assert (offer.target, offer.quantity) == ("Wonder_A", 2)
+    ts = f(1, START)
+    expected = f(1, 99) + f(2, b"Wonder_A") + f(3, b"Crate_4_1") + f(4, ts) + f(5, 2)
+    assert collections.body(offer, ts, None, before) == expected
+    proof = collections.evidence(wrap(b"VoidResponse", b""), offer, before, None)
+    for paid, good in ((22, True), (21, False)):
+        after = with_wonders(town[0], 1, ("Wonder_A", paid, 23 - paid))
+        assert bool(collections.verify(offer, proof, after, None)) is good
+    assert not collections.verify(offer, proof, with_wonders(town[0], 1), None)
+    assert "player" not in before.model_dump() and "player=" not in repr(before)

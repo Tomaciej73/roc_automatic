@@ -1,4 +1,4 @@
-# RoCBot 0.11.0
+# RoCBot 0.12.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -207,6 +207,7 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
 | kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |
 | przerwa_między_odczytami | Dwie liczby sekund, domyślnie 300, 600. Po wysłanym zleceniu bot czyta miasto od razu, żeby je potwierdzić |
+| punkty_badań | Kolejka celów, np. `badania, cud świata`. Punkty dostaje pierwszy cel, który ich potrzebuje. Gdy pierwszy jest cud, a brakuje punktów na całą skrzynię, bot na nie czeka. Można podać nazwę `Technology_…` lub `Wonder_…`. Wymaga modułu badań. `rezerwy_zasobów` z `research_points` zostawia zapas |
 | prowadź_badania, rozwiązuj_incydenty | Domyślnie NIE. Badania wydają punkty badań i surowce, incydenty zajmują ludzi na czas z katalogu |
 | praca_warsztatów, rozpoczynaj_ulepszenia, odbieraj_zadania | Domyślnie NIE. Warsztaty i ulepszenia wydają zasoby według cen z katalogu, w granicach `limity_wydatków` i `rezerwy_zasobów` |
 | odbieraj_bonus_dzienny | Domyślnie NIE. Darmowy bonus dzienny, bez płatnych kroków |
