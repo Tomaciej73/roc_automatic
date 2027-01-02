@@ -41,8 +41,8 @@ Klient rozpoznaje odmowę gry po niezerowym `errorType`, a statusu HTTP przy tym
 | 1890651362 | REQUEST_CONCURRENCY_TIMEOUT | Tekst serwera albo ogólny komunikat | Odroczenie. Zapis nie został wykonany, bot może zaplanować go od nowa |
 | 1344618096 | PRODUCTION_NO_FREE_PRODUCTION_SLOT | Tekst serwera albo ogólny komunikat | Zlecenie odrzucone, konto pracuje dalej |
 | 52884052 | GENERAL_UNKNOWN | Tekst serwera albo ogólny komunikat | Odroczenie. Zapis rozliczany jak po [utracie odpowiedzi](contract.md#utrata-odpowiedzi) |
-| pozostałe | | Tekst serwera, ogólny komunikat lub obsługa wydarzenia | Zapis odrzucony i pauza z nazwą kodu |
-| 0 lub brak | NONE | | Odczyt odroczony. Przy zapisie pauza, zlecenie czeka na rozliczenie |
+| pozostałe | | Tekst serwera, ogólny komunikat lub obsługa wydarzenia | Zapis odrzucony, zlecenie wraca po 6 godzinach. Pauza dopiero po 10 odmowach na dobę |
+| 0 lub brak | NONE | | Odroczenie. Zapis rozliczany jak po utracie odpowiedzi |
 
 Odmowa `startup` z kodem spoza tabeli zatrzymuje konto. Odmowa `gamedesign` lub `trading/slots` nie zatrzymuje go, bot pracuje wtedy bez katalogu albo bez listy ofert.
 
@@ -51,8 +51,8 @@ Odmowa `startup` z kodem spoza tabeli zatrzymuje konto. Odmowa `gamedesign` lub 
 | 401 | Brak uwierzytelnienia, przeładowanie | Jak REQUEST_SESSION_EXPIRED. Przy logowaniu w portalu pauza |
 | 403 | Brak uwierzytelnienia, przeładowanie | Pauza z powodu blokady dostępu |
 | 417 | Okno wygasłej sesji | Jak REQUEST_SESSION_EXPIRED |
-| 400 | Pomija błąd | Pauza |
-| 404 | Ogólny komunikat błędu | Pauza |
+| 400 | Pomija błąd | Zapis jak przy odmowie, odczyt: pauza |
+| 404 | Ogólny komunikat błędu | Zapis jak przy odmowie, odczyt: pauza |
 | 429 | Ogólny komunikat błędu | Odroczenie z Retry-After. Zapis nie został wykonany, bot może zaplanować go od nowa |
 | 502, 503 | Przerwa techniczna | Odroczenie z Retry-After, zapis jak po utracie odpowiedzi |
 | 500, 504 | Ogólny komunikat błędu | Odroczenie, zapis jak po utracie odpowiedzi |

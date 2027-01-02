@@ -140,7 +140,8 @@ def test_rural_catalog_priorities_bonus_reserve_and_diagnostics(enabled, monkeyp
     assert refusal(enabled, s, offer, 5000) is None
     assert refusal(enabled.model_copy(update={"worker_reserve": 4}), s, offer, 5000) == "workers"
     assert refusal(choice, s, s.offers[0], 5000) == "requirements"
-    assert len(list(Fields(Fields(production.body(offer, people, TS)).one(2)).many(4))) == 3
+    (first, *_) = Fields(production.body(offer, people, TS)).many(2)
+    assert len(list(Fields(first).many(4))) == 3
     lines = []
 
     def capture(a, module, operation, result, **details):
@@ -161,6 +162,8 @@ def test_rural_start_refill_and_confirmation(enabled):
     catalog = farm_design()
     before, people = production.prepare(city(workplace()), catalog, enabled, 5000)
     offer = before.offers[0]
+    assert offer.copies == 3
+    offer = offer.model_copy(update={"copies": 1})
     unit = workplace(jobs=job(offer.recipe, 0, 120))
     response = (
         wrap(b"VoidResponse", b"")
@@ -172,7 +175,14 @@ def test_rural_start_refill_and_confirmation(enabled):
     assert production.verify(offer, proof, after).end == 5120
     (extra,) = after.offers
     assert extra.recipe == offer.recipe and extra.workers == 0 and extra.quantity == 300
-    assert len(list(Fields(Fields(production.body(extra, crew, TS)).one(2)).many(4))) == 3
+    # Dwa wolne miejsca zapełnia jedno żądanie.
+    entries = [Fields(x) for x in Fields(production.body(extra, crew, TS)).many(2)]
+    assert extra.copies == 2 and [len(list(x.many(4))) for x in entries] == [3, 3]
+    full = workplace(jobs=b"".join(job(offer.recipe, i, 120) for i in range(3)))
+    reply = wrap(b"VoidResponse", b"") + wrap(b"BuildingDTO", full)
+    assert production.evidence(reply, extra, after, TS, people=crew)
+    with pytest.raises(ProtocolError):
+        production.evidence(response, extra, after, TS, people=crew)
     assert not production.prepare(city(unit, 2), catalog, enabled, 5001)[0].offers
     assert not production.prepare(city(unit, 3), catalog, enabled, 5120)[0].offers
     finished = workplace(

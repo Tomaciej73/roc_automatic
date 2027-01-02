@@ -573,20 +573,45 @@ async def test_outdated_order_is_dropped(live, store):
 
 
 @pytest.mark.parametrize(
-    "raw,reason,unsettled",
-    [
-        (f(5, SoftErrorType.VOUCHER_NOT_FOUND), "declined_VOUCHER_NOT_FOUND", 0),
-        (f(5, 123), "declined_123", 0),
-        # Bez kodu odmowy nie wiadomo, czy serwer wykonał zlecenie.
-        (b"", "collect_http_202", 1),
-    ],
+    "answer",
+    [(202, f(5, SoftErrorType.VOUCHER_NOT_FOUND)), (202, f(5, 123)), (400, b""), (404, b"")],
 )
-async def test_unexplained_refusal_stops_account(live, store, raw, reason, unsettled):
-    a, provider, writes = refusing(live, (202, raw))
+async def test_unexplained_refusal_skips_only_that_order(live, store, answer):
+    now = int(time.time())
+    a = live.model_copy(update={"modules": ("ResourceCollector",)})
+    writes = []
+
+    def handler(req):
+        if req.url.path == "/game/startup":
+            # Saldo zmienia się co odczyt, więc klucz zlecenia nie chroni przed powtórką.
+            return httpx.Response(200, content=packet(now, amount=2 + len(writes)))
+        writes.append(1)
+        return reply(answer)
+
+    provider = client(a, handler)
     runner = Runner(a, provider, store)
-    assert await runner.cycle() is None
-    assert store.restore(a) == (None, reason) and pl.reason(reason) != "nieznana przyczyna"
-    assert len(store.unsettled(runner.key)) == unsettled and len(writes) == 1
+    for _ in range(4):
+        assert await runner.cycle()
+    assert writes == [1] and not store.unsettled(runner.key) and not store.failures(runner.key)
+    (order,) = [o for o in provider.parse(packet(now)).offers if o.operation == "collect"]
+    assert store.refused_before(runner.key, order, 3600)
+    with store.db:
+        store.db.execute("UPDATE history SET at=at-30000 WHERE result='declined'")
+    assert not store.refused_before(runner.key, order, 6 * 3600)
+    # Seria odmów oznacza zmianę po stronie gry, więc konto czeka na właściciela.
+    for _ in range(9):
+        count = store.declined(runner.key, order)
+    assert count == 10
+    await provider.close()
+
+
+async def test_refusal_without_code_is_settled_by_state(live, store):
+    a, provider, writes = refusing(live, (202, b""))
+    runner = Runner(a, provider, store)
+    assert await runner.cycle() and store.unsettled(runner.key)
+    pass_time(store, 400)
+    assert await runner.cycle() and not store.unsettled(runner.key)
+    assert len(writes) == 1
     await provider.close()
 
 
@@ -690,14 +715,14 @@ async def test_login_limit_and_retry_after(live, store):
     def limited(req):
         return httpx.Response(503, headers={"Retry-After": "900"})
 
-    for _ in range(live.login_limit):
+    # Długa przerwa serwera nie kończy pracy. Liczbę logowań ogranicza okno godzinowe.
+    for attempt in range(live.login_limit + 2):
         provider = client(live, limited)
-        assert await Runner(live, provider, store).cycle() >= time.time() + 899
+        due = await Runner(live, provider, store).cycle()
+        assert due >= time.time() + (899 if attempt < live.login_limit else 3500)
         await provider.close()
-    provider = client(live, limited)
-    assert await Runner(live, provider, store).cycle() is None
-    assert store.restore(live) == (None, "login_limit")
-    await provider.close()
+    assert store.restore(live)[0]
+    assert store.db.execute("SELECT COUNT(*) FROM logins").fetchone()[0] == live.login_limit
 
 
 def test_partial_history(live, store):

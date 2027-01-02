@@ -173,6 +173,7 @@ def test_decoration_entry_is_not_part_of_the_queue(enabled):
     assert [p.recipe for p in state.production] == [recipe]
     assert state.worker_releases == {"unit": 8600}
     (offer,) = state.offers
+    offer = offer.model_copy(update={"copies": 1})
     queued = job(recipe, 0, 3600) + job(recipe, 1, 3600)
     reply = wrap(b"VoidResponse", b"") + wrap(b"BuildingDTO", workplace(jobs=queued + decoration()))
     proof = production.evidence(reply, offer, state, TS, people=people)

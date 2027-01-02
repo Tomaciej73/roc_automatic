@@ -291,6 +291,36 @@ class Catalog(dict):
     """Definicje budynków oraz cele zadań z puli, w postaci zadanie -> cząstka -> ilość."""
 
     tasks = {}
+    technologies = {}
+    incidents = {}
+
+
+def technology(raw):
+    """Nazwa, wymagane badania i koszt. Inne wymagania niż badania wykluczają technologię."""
+    row = Schema(load()).decode("TechnologyDefinitionDTO", raw)
+    (part,) = (c for c in row["components"] if c["@type"] == "ResearchComponentDTO")
+    start = part.get("start", {})
+    needs = start.get("requirements", [])
+    cost = {c["definition_id"]: -c["amount"] for c in start.get("resource_changes", [])}
+    if (
+        start.keys() - {"requirements", "resource_changes"}
+        or any(need["@type"] != "ResearchRequirementDTO" for need in needs)
+        or "premium" in cost
+        or not cost.get("research_points")
+        or min(cost.values()) <= 0
+    ):
+        return {}
+    return {row["id"]: ([need["id"] for need in needs], cost)}
+
+
+def incident_plan(raw):
+    """Załoga, czas rozwiązania i czas dostępności incydentu bez opłat."""
+    row = Schema(load()).decode("IncidentDefinitionDTO", raw)
+    (part,) = (c for c in row["components"] if c["@type"] == "SolveComponentDTO")
+    if part.get("start") or not part.get("required_workers"):
+        return {}
+    plan = (part["required_workers"], int(part["duration"]), int(row["available_duration"]))
+    return {row["id"]: plan}
 
 
 def task_goals(raw):
@@ -321,17 +351,24 @@ def own_goods(buildings, goods):
 def definitions(data):
     _, inner = messages(data)[0]
     result = Catalog()
-    result.tasks = {}
+    result.tasks, result.technologies, result.incidents = {}, {}, {}
+    extra = {
+        "TaskPoolDefinitionDTO": (result.tasks, task_goals),
+        "TechnologyDefinitionDTO": (result.technologies, technology),
+        "IncidentDefinitionDTO": (result.incidents, incident_plan),
+    }
     for key, wire, value in decode(inner):
         if key != GameDesignResponse.CONTENT:
             continue
         if wire != 2:
             raise ProtocolError("definition_wire")
         kind, body = unpack(value)
-        if kind == "TaskPoolDefinitionDTO":
+        if kind in extra:
+            store, read = extra[kind]
             try:
-                result.tasks |= task_goals(body)
+                store.update(read(body))
             except ProtocolError, ValueError, KeyError:
+                # Nieznana budowa wyklucza tylko tę jedną pozycję.
                 pass
         if kind != "BuildingDefinitionDTO":
             continue
@@ -511,7 +548,11 @@ def city_state(data, expected, design=None, *, complete=False):
                 bonus=bonus(culture, d.thresholds) if d.thresholds else None,
             )
         buildings.append(building)
-    state = {"city": expected, "buildings": buildings}
+    state = {
+        "city": expected,
+        "buildings": buildings,
+        "city_serial": city.number(CityDTO.ID) or None,
+    }
     if complete:
         state.update(city_details(city, buildings))
     return state
@@ -736,6 +777,48 @@ def city_incidents(rows, expected):
     return result
 
 
+def incident_rows(rows, expected, plans):
+    """Incydenty miasta ze stanem i załogą z katalogu oraz początek odliczania do następnego."""
+    result, timer = [], None
+    for city in map(Fields, rows):
+        if city.text(CityIncidentsDTO.CITY_DEFINITION_ID, b"") != expected:
+            continue
+        timer = timestamp(city.one(CityIncidentsDTO.SPAWN_TIMER_STARTED_AT, default=b""))
+        for row in map(Fields, city.many(CityIncidentsDTO.INCIDENTS)):
+            name = row.text(IncidentDTO.DEFINITION_ID)
+            workers, duration, available = plans.get(name, (0, None, None))
+            spawned = timestamp(row.one(IncidentDTO.SPAWNED_AT, default=b""))
+            gone = timestamp(row.one(IncidentDTO.DESPAWN_AT_OVERRIDE, default=b""))
+            result.append(
+                dict(
+                    serial=row.number(IncidentDTO.ID),
+                    name=name,
+                    state=row.number(IncidentDTO.STATE),
+                    spawned=spawned,
+                    started=timestamp(
+                        row.one(IncidentDTO.SOLVING_STARTED_AT, default=b""), ceil=True
+                    ),
+                    gone=gone or (spawned + available if spawned and available else None),
+                    duration=duration,
+                    workers=workers,
+                )
+            )
+    return {"incident_rows": result, "spawn_timer": timer}
+
+
+def open_research(technologies, investments, plans, goods):
+    """Badania, na które pozwala drzewko, z towarami nazwanymi jak w magazynie gracza."""
+    return [
+        dict(
+            name=name,
+            cost={goods.get(k, k): v for k, v in cost.items()},
+            points=investments.get(name, {}).get("research_points", 0),
+        )
+        for name, (needs, cost) in plans.items()
+        if technologies.get(name) != 2 and all(technologies.get(need) == 2 for need in needs)
+    ]
+
+
 def squad_mark(row):
     # W historii wystarcza odcisk wpisu oddziału, bez identyfikatora gracza.
     return hashlib.sha256(
@@ -927,6 +1010,7 @@ def startup(data, expected, design=None, *, fallback_city=None):
             result["resources"] = inventory(payload)
         elif name == "InventoryUpdateDTO" and "resources" in result:
             result["resources"].update(inventory(payload))
+    goods = {}
     if by_name["PlayerDTO"]:
         player = Fields(by_name["PlayerDTO"][-1])
         result["era"] = player.text(PlayerDTO.CURRENT_AGE, b"") or None
@@ -977,6 +1061,11 @@ def startup(data, expected, design=None, *, fallback_city=None):
                 for key, row in rows.items()
                 if TechnologyDTO.RESOURCES in row.items
             }
+    if result.get("technologies") and design is not None:
+        plans = getattr(design, "technologies", {})
+        result["research"] = open_research(
+            result["technologies"], result["investments"], plans, goods
+        )
     if fallback_city is None or by_name["UnitSquadDTO"]:
         result.update(squads(by_name["UnitSquadDTO"], result["buildings"]))
     if by_name["CommandersDTO"]:
@@ -1002,6 +1091,7 @@ def startup(data, expected, design=None, *, fallback_city=None):
             for row in Fields(player).many(PlayerIncidentsDTO.CITY_INCIDENTS)
         ]
         result["incidents"] = city_incidents(rows, expected)
+        result.update(incident_rows(rows, expected, getattr(design, "incidents", {})))
     except ProtocolError, UnicodeDecodeError:
         result["incidents"] = None
     events = event_ends(by_name)

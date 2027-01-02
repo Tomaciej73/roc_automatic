@@ -1,4 +1,4 @@
-# RoCBot 0.10.0
+# RoCBot 0.11.0
 
 Usługa dla Debiana prowadzi osobne sesje kont Rise of Cultures, synchronizuje stan przez HTTPX, planuje pracę w APScheduler i zapisuje wyniki w SQLite WAL. Działa bez przeglądarki, panelu WWW i konsoli interaktywnej.
 
@@ -138,7 +138,7 @@ Puste `czasy_produkcji` dopuszcza wszystkie obsługiwane czasy, w tym zmienione 
 
 ### Praca bez ręcznych wyborów
 
-Z `priorytety_produkcji = AUTO` i `limity_wydatków = AUTO` bot sam układa kolejność. Najpierw uzupełnia wojsko, potem rozpoczyna ulepszenia, a reszta ludzi produkuje żywność i towary. Gdy na wojsko lub ulepszenie brakuje ludzi, kilka najwcześniej kończących się kolejek nie jest uzupełnianych, aż zwolni się dość osób. Wybiera towar, którego najbardziej brakuje według kosztów z katalogu, i kolejkę, która wystarczy do następnego odczytu. Badań ani bitew bot nie prowadzi.
+Z `priorytety_produkcji = AUTO` i `limity_wydatków = AUTO` bot sam układa kolejność. Najpierw uzupełnia wojsko, potem rozpoczyna ulepszenia, a reszta ludzi produkuje żywność i towary. Gdy na wojsko lub ulepszenie brakuje ludzi, kilka najwcześniej kończących się kolejek nie jest uzupełnianych, aż zwolni się dość osób. Wybiera towar, którego najbardziej brakuje według kosztów z katalogu, i kolejkę, która wystarczy do następnego odczytu. Gdy nie ma nic do zrobienia, kolejny odczyt następuje po losowej przerwie 5–10 minut. Gdy surowców brakuje, drogie zlecenia czekają, a darmowe farmy pracują dalej. Bitew bot nie prowadzi.
 
 Przy pustej liście czasów bot porównuje plon na godzinę i pracownika, uwzględniając premię kultury, wagi i zapasy. Na farmie wiejskiej poziomu 6 katalog zawierał 200, 810 i 3200 żywności za 2, 10 i 60 minut. Przy premii 50% daje to około 300, 1215 i 4800. W tym przykładzie w trybie automatycznym wygrywają 2 minuty. Wpis `czasy_produkcji = 10, 2, 60, 120` preferuje 10 minut. Inne czasy pomija.
 
@@ -198,7 +198,7 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | diagnostyka | tak włącza DEBUG dla danego konta. Wielkość liter nie ma znaczenia. Ustawienie konta ma pierwszeństwo przed ogólnym |
 | alias_logów | Opcjonalna publiczna nazwa wyświetlana w obu dziennikach, konsoli i statusie. Domyślna nazwa pochodzi z nagłówka sekcji. Każde włączone konto musi mieć odrębną nazwę |
 | minimalny_odstęp, odstęp_synchronizacji, limit_czasu, maksymalne_opóźnienie | W sekundach. Odpowiednio 10, 1800, 30 i 21600. Zdarzenie lub potrzeba potwierdzenia może przyspieszyć odczyt. Retry-After może wydłużyć przerwę |
-| limit_logowań, wznowienie_sesji_po | Domyślnie 3 logowania na godzinę i do 3 kolejnych awarii. Po utracie lub konflikcie sesji domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. Ponowne logowanie może wylogować telefon |
+| limit_logowań, wznowienie_sesji_po | Domyślnie 3 logowania na godzinę. Po utracie lub konflikcie sesji domyślnie 1800 sekund przerwy. Wartość 0 wstrzymuje konto. Ponowne logowanie może wylogować telefon |
 | numer_wznowienia | Po usunięciu przyczyny trwałej pauzy zwiększ liczbę i zrestartuj usługę. Nie usuwa nierozliczonych operacji |
 | odstęp_odbioru_monet | Domyślnie 7200 sekund od czasu naliczania. Jest to ustawienie użytkownika, bez informacji o minimalnym progu serwera |
 | rezerwa_pracowników, pracownicy_budowy, pracownicy_wojska | Liczby chronione przed przydziałem innym zadaniom. Uzupełnienie czynnej farmy nie zajmuje nowych pracowników |
@@ -206,6 +206,8 @@ docker compose run --rm --no-deps --pull never -T roc python -m rocbot.check_con
 | priorytety_produkcji, priorytety_budowy, priorytety_badań, priorytety_szkolenia, priorytety_bitew | Listy dozwolonych celów. Pusta lista wyłącza wybór. W produkcji kolejność rozstrzyga remis, a wagi nie narzucają procentowego podziału czasu |
 | limity_strat | Osobne klucze pve, encounters, treasure, event. Brak klucza wyłącza tryb |
 | kursy_handlu, limity_handlu, limity_sojuszu | Wartość względna jednostki, osobne limity create i accept na 24 h, maksymalne kwoty wkładu na propozycję |
+| przerwa_między_odczytami | Dwie liczby sekund, domyślnie 300, 600. Po wysłanym zleceniu bot czyta miasto od razu, żeby je potwierdzić |
+| prowadź_badania, rozwiązuj_incydenty | Domyślnie NIE. Badania wydają punkty badań i surowce, incydenty zajmują ludzi na czas z katalogu |
 | praca_warsztatów, rozpoczynaj_ulepszenia, odbieraj_zadania | Domyślnie NIE. Warsztaty i ulepszenia wydają zasoby według cen z katalogu, w granicach `limity_wydatków` i `rezerwy_zasobów` |
 | odbieraj_bonus_dzienny | Domyślnie NIE. Darmowy bonus dzienny, bez płatnych kroków |
 | odbieraj_nagrody, kody_bonusowe | Przełącznik oraz lista własnych kodów. Brak automatycznego wyszukiwania |

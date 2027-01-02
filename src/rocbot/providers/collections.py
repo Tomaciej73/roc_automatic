@@ -13,11 +13,13 @@ from rocbot.protocol.names import (
     BuildingDTO,
     BuildingIdDTO,
     CollectAcceptedTradeOfferRequest,
+    CollectIncidentRequest,
     CollectTaskRequest,
     DailyBonusCollectRequest,
     ExpectedTaskProgressionDTO,
     FinishUpgradeRequest,
     InventoryUpdateDTO,
+    InvestOnTechnologyRequest,
     MapEntry,
     ProductionCollectRequest,
     ProductionCollectType,
@@ -26,6 +28,8 @@ from rocbot.protocol.names import (
     ResourceDTO,
     RewardsReceivedResponse,
     ReworkedWonderDTO,
+    SolveIncidentRequest,
+    SpawnIncidentInCityRequest,
     StartUpgradeRequest,
     TradeOfferCollectedDTO,
     TradeOfferDTO,
@@ -35,6 +39,7 @@ from rocbot.protocol.names import (
     UnitRewardDTO,
     UnitSquadDTO,
     UnitStationedBuildingDTO,
+    UnlockTechnologyRequest,
     UpgradeDTO,
     WonderProductionLocationDTO,
     WorkersPush,
@@ -77,10 +82,19 @@ OPERATIONS = {
     "reward": ("RewardManager", "daily-bonus/collect"),
     "collect_task": ("RewardManager", "taskpool/collect"),
     "upgrade": ("ConstructionManager", "building/start-upgrade"),
+    "invest": ("ResearchManager", "technology/invest-on-technology"),
+    "unlock": ("ResearchManager", "technology/unlock-technology"),
+    "spawn_incident": ("IncidentManager", "incident/spawn"),
+    "solve_incident": ("IncidentManager", "incident/solve"),
+    "collect_incident": ("IncidentManager", "incident/collect"),
     "collect_sale": ("TradeManager", "trading/collect-accepted-offer"),
     "collect_units": ("ArmyManager", "production/collect-any-production"),
 }
 UNITS = production.UNITS
+# Operacje, których wynik widać wprost w stanie konta.
+STATE_PROVES = frozenset(
+    {"invest", "unlock", "spawn_incident", "solve_incident", "collect_incident"}
+)
 
 
 @dataclass(frozen=True)
@@ -157,6 +171,62 @@ def slots(raw):
             raise ProtocolError("duplicate")
         sales[sale.key] = sale
     return Slots(total, free, sales)
+
+
+def plain(operation, target, key, **extra):
+    """Propozycja bez budynku. Klucz opisuje stan, w którym wolno ją wysłać raz."""
+    digest = hashlib.sha256(":".join(map(str, (operation, target, *key))).encode()).hexdigest()
+    values = dict(cost={}, workers=0, premium=False, purchase=False) | extra
+    return Offer(operation=operation, target=target, request_id=digest, **values)
+
+
+def studies(state):
+    """Wpłata punktów badań, a po zebraniu kompletu odblokowanie za resztę kosztu."""
+    for study in state.research:
+        missing = study.cost["research_points"] - study.points
+        have = state.resources.get("research_points", 0)
+        if missing > 0:
+            if have:
+                points = min(have, missing)
+                yield plain(
+                    "invest",
+                    study.name,
+                    (study.points,),
+                    cost={"research_points": points},
+                    quantity=points,
+                )
+            continue
+        cost = {k: v for k, v in study.cost.items() if k != "research_points"}
+        if cost.keys() <= state.resources.keys():
+            balances = [state.resources[k] for k in sorted(cost)]
+            yield plain("unlock", study.name, balances, cost=cost)
+
+
+# Tyle trwa odliczanie do kolejnego incydentu w nagraniach. Katalog tej liczby nie podaje.
+SPAWN_PERIOD = 5400
+
+
+def incidents(state, now):
+    waiting = False
+    for row in state.incident_rows:
+        done = row.started and row.duration and row.started + row.duration <= now
+        if row.state == 2 or row.state == 1 and done:
+            yield plain("collect_incident", row.name, (row.serial,), quantity=row.serial)
+        elif row.state == 0 and (not row.gone or row.gone > now + 30):
+            waiting = True
+            if row.workers and row.duration:
+                yield plain(
+                    "solve_incident",
+                    row.name,
+                    (row.serial,),
+                    quantity=row.serial,
+                    workers=row.workers,
+                    duration=row.duration,
+                )
+    if state.spawn_timer and state.city_serial and not waiting:
+        periods = int(now - state.spawn_timer) // SPAWN_PERIOD
+        if periods > 0:
+            yield plain("spawn_incident", "incident", (state.spawn_timer, periods))
 
 
 def upgrades(state, now):
@@ -243,6 +313,10 @@ def offers(state, account, book, now):
             )
     if account.start_upgrades:
         yield from upgrades(state, now)
+    if account.do_research:
+        yield from studies(state)
+    if account.solve_incidents:
+        yield from incidents(state, now)
     job = state.wonder
     if (
         account.collect_wonders
@@ -352,6 +426,36 @@ def offers(state, account, book, now):
 
 
 def body(offer, ts, book, state=None, people=None):
+    if offer.operation == "invest":
+        # Pominięte invested_premium to zero klejnotów.
+        return (
+            field(InvestOnTechnologyRequest.TECHNOLOGY_DEFINITION_ID, offer.target.encode())
+            + field(InvestOnTechnologyRequest.INVEST_AT, ts)
+            + field(InvestOnTechnologyRequest.INVESTED_RESEARCH_POINTS, offer.quantity)
+        )
+    if offer.operation == "unlock":
+        return field(
+            UnlockTechnologyRequest.TECHNOLOGY_DEFINITION_ID, offer.target.encode()
+        ) + field(UnlockTechnologyRequest.UNLOCK_AT, ts)
+    if offer.operation == "spawn_incident":
+        return (
+            field(SpawnIncidentInCityRequest.CITY_ID, state.city_serial)
+            + field(SpawnIncidentInCityRequest.AMOUNT, 1)
+            + field(SpawnIncidentInCityRequest.GET_AT, ts)
+        )
+    if offer.operation == "solve_incident":
+        return (
+            field(SolveIncidentRequest.ID, offer.quantity)
+            + field(SolveIncidentRequest.STARTED_AT, ts)
+            + b"".join(
+                field(SolveIncidentRequest.RESERVED_WORKER_IDS, field(UUID.VALUE, w.encode()))
+                for w in production.idle(offer, people)
+            )
+        )
+    if offer.operation == "collect_incident":
+        return field(CollectIncidentRequest.ID, offer.quantity) + field(
+            CollectIncidentRequest.COLLECTED_AT, ts
+        )
     if offer.operation == "collect_task":
         goal = b"".join(
             field(
@@ -558,6 +662,13 @@ def evidence(raw, offer, state, book, people=None, ts=None):
     parts = [(name, payload) for name, payload in messages(raw) if name not in SIDE_MESSAGES]
     kinds = Counter(name for name, _ in parts)
     proof = {"previous": state.resources}
+    if offer.operation in STATE_PROVES:
+        # Skład tych odpowiedzi bywa różny. Nie może ubyć więcej niż koszt, a resztę
+        # rozstrzyga następny pełny odczyt.
+        if not parts or "premium" not in state.resources or production.overspent(raw, offer, state):
+            raise ProtocolError("uncertain")
+        points = next((s.points for s in state.research if s.name == offer.target), 0)
+        return dict(**proof, points=points)
     if offer.operation == "collect_task":
         balances = {}
         for name, payload in parts:
@@ -718,6 +829,28 @@ def verify(offer, proof, state, book):
     if offer.operation == "collect_units" and proof.get("unit_check"):
         return verify_unit_change(offer, proof, state)
     previous = proof["previous"]
+    if offer.operation in STATE_PROVES:
+        if (state.resources or {}).get("premium", -1) < previous["premium"]:
+            return None
+        known = (state.technologies or {}).get(offer.target) == 2
+        points = next((s.points for s in state.research if s.name == offer.target), 0)
+        rows = {row.serial: row for row in state.incident_rows}
+        row = rows.get(offer.quantity)
+        proven = {
+            "invest": known or points >= proof["points"] + (offer.quantity or 0),
+            "unlock": known,
+            "spawn_incident": state.spawn_timer is not None,
+            "solve_incident": bool(row and row.state),
+            "collect_incident": state.incidents is not None and row is None,
+        }[offer.operation]
+        if not proven:
+            return None
+        return Receipt(
+            operation=offer.operation,
+            request_id=offer.request_id,
+            outcome="confirmed",
+            gained={},
+        )
     if offer.operation == "collect_task":
         if (
             state.tasks_ready is None

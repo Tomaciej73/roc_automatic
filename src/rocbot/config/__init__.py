@@ -115,6 +115,8 @@ def options(section):
             "collect_tasks",
             "workshops",
             "start_upgrades",
+            "do_research",
+            "solve_incidents",
         }:
             value = {"tak": True, "nie": False}.get(value.casefold(), value)
         elif key == "modules":
@@ -177,6 +179,10 @@ class Account(Settings):
     provider: Literal["eu_readonly", "eu_verified"] = "eu_readonly"
     mode: Literal["observe", "simulate", "execute"] = "observe"
     login_limit: int = Field(3, ge=1, le=10)
+    # Losowa przerwa między odczytami, gdy nie ma nic do zrobienia, w sekundach.
+    cycle_pause: tuple[Annotated[int, Field(ge=0, le=86400)], ...] = Field(
+        (300, 600), min_length=2, max_length=2
+    )
     renewal_delay: int = Field(1800, ge=0, le=86400)
     coin_interval: int = Field(7200, ge=600, le=86400)
     weights: dict[Literal["food", "coins", "goods"], Amount] = {
@@ -205,6 +211,8 @@ class Account(Settings):
     collect_tasks: bool = False
     workshops: bool = False
     start_upgrades: bool = False
+    do_research: bool = False
+    solve_incidents: bool = False
     finish_upgrades: bool = False
     production_minutes: tuple[Annotated[int, Field(ge=1, le=525600)], ...] = ()
     # Poziom gospodarstwa wiejskiego -> minuty -> orientacyjny plon z ustawień.
@@ -230,6 +238,7 @@ class Account(Settings):
         "modules",
         "production_priority",
         "production_minutes",
+        "cycle_pause",
         "construction_priority",
         "research_priority",
         "army_priority",
@@ -250,7 +259,7 @@ class Account(Settings):
             if isinstance(value, str) and value
             else tuple(value)
         )
-        if len(set(items)) != len(items):
+        if info.field_name != "cycle_pause" and len(set(items)) != len(items):
             raise Issue("powtórzona pozycja na liście")
         if (
             info.field_name in PRIORITIES.values()
@@ -290,6 +299,8 @@ class Account(Settings):
                 "allow_gems" if self.allow_gems else "allow_purchases",
                 "zakupy i wydawanie klejnotów są zabronione poza symulacją",
             )
+        if self.cycle_pause[0] > self.cycle_pause[1]:
+            raise OptionIssue("cycle_pause", "podaj najpierw krótszą przerwę, np. 300, 600")
         if not sum(self.weights.values()):
             raise OptionIssue("weights", "co najmniej jedna waga musi być dodatnia")
         if self.mode == "execute" and self.provider != "eu_verified":

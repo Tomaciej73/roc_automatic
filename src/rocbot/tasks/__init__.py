@@ -23,6 +23,9 @@ from rocbot.validation import Declined, SessionExpired, Temporary, receipt
 REPLY_LIMIT = 300
 # Tyle zapisów z rzędu może wrócić do planu po odmowie sesji. Każdy oznacza nowe logowanie.
 SESSION_REFUSALS = 2
+# Odmówione zlecenie wraca do planu po tym czasie. Seria odmów oznacza zmianę w grze i pauzę.
+REFUSED_FOR = 6 * 3600
+REFUSALS = 10
 
 
 class Manager:
@@ -142,8 +145,16 @@ class ConstructionManager(Manager):
 
 
 class ResearchManager(Manager):
-    operations = ("research",)
+    operations = ("research", "invest", "unlock")
     priority = "research_priority"
+
+    def select(self, a, state):
+        """Najpierw odblokowanie, potem badanie już zaczęte, a na końcu najtańsze."""
+        points = {s.name: (not s.points, s.cost["research_points"]) for s in state.research}
+        return sorted(
+            super().select(a, state),
+            key=lambda o: (o.operation != "unlock", points.get(o.target, (True, 0))),
+        )
 
 
 class ArmyManager(Manager):
@@ -183,18 +194,7 @@ class BonusCodeManager(Manager):
 
 
 class IncidentManager(Manager):
-    def analyze(self, a, state, store, key):
-        usable = (
-            None
-            if state.workers is None
-            else max(0, state.workers - reserve_workers(a, "incident"))
-        )
-        return "observed", dict(
-            incident_count=len(state.incidents) if state.incidents is not None else None,
-            usable=usable,
-            incident_workers=state.incident_workers if state.workers is not None else None,
-            reason="incident_read_only",
-        )
+    operations = ("collect_incident", "solve_incident", "spawn_incident")
 
 
 class AllianceManager(Manager):
@@ -560,6 +560,9 @@ async def run_modules(a, key, provider, state, store, read_at):
                 )
                 reason = None
                 break
+            if store.refused_before(key, o, REFUSED_FOR):
+                reason = "refused_before"
+                continue
             if not store.reserve(key, o):
                 reason = "duplicate"
                 continue
@@ -589,9 +592,13 @@ async def run_modules(a, key, provider, state, store, read_at):
                 else:
                     settle(a, key, store, o, refused, started, buildings.get(o.uid), state.workers)
                 raise
-            except Declined:
+            except Declined as exc:
                 settle(a, key, store, o, refused, started, buildings.get(o.uid), state.workers)
-                raise
+                # Odmowa dotyczy jednego zlecenia. Konto pracuje dalej, chyba że odmów jest seria.
+                if store.declined(key, o) >= REFUSALS:
+                    raise
+                event(a, name, o.operation, "declined", level="WARNING", reason=str(exc))
+                return [time() + a.min_interval]
             except (TimeoutError, Temporary) as exc:
                 if getattr(exc, "refused", False):
                     store.release(key, o)

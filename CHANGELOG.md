@@ -1,5 +1,13 @@
 # Historia zmian
 
+## 0.11.0 – 2027-01-02
+
+- Badania (`prowadź_badania`): wpłata punktów, a po zebraniu kompletu odblokowanie. Incydenty miasta (`rozwiązuj_incydenty`): sprawdzanie, wysłanie ludzi i odbiór nagrody. Domyślnie wyłączone, bez klejnotów.
+- Bez pracy do wykonania miasto jest odczytywane co `przerwa_między_odczytami`, domyślnie losowo co 5–10 minut. Jedno żądanie zapełnia całą wolną kolejkę, na ile pozwala saldo.
+- Brak surowców, odmowa pojedynczego zlecenia, nieczytelna odpowiedź i błąd programu nie zatrzymują konta. Odmówione zlecenie wraca po 6 godzinach. Konto staje dopiero po 10 odmowach na dobę, przy blokadzie, złym haśle, nowej wersji gry albo nieoczekiwanym wydatku.
+- Długa przerwa serwera nie zatrzymuje konta. Liczbę logowań nadal ogranicza `limit_logowań` na godzinę.
+- Przy ręcznej obsłudze Compose ustaw ROC_VERSION=0.11.0.
+
 ## 0.10.0 – 2027-01-02
 
 - Automatyczny podział pracowników: wojsko, potem ulepszenia, potem produkcja. Gdy brakuje ludzi, bot przestaje uzupełniać tylko tyle kolejek, ile trzeba, zaczynając od kończących się najwcześniej. Nie czeka na zadanie, na które go nie stać.

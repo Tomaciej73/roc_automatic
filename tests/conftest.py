@@ -28,6 +28,7 @@ def account():
         battle_limits={"pve": 2},
         rewards=True,
         bonus_codes=("TEST",),
+        cycle_pause=(0, 0),
     )
 
 

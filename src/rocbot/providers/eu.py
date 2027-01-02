@@ -146,6 +146,9 @@ class ReadOnly:
                     raise SessionExpired("session_expired")
                 if status in (301, 302, 303, 307, 308) and label == "page":
                     return httpx.Response(status, headers=r.headers)
+                if status in (400, 404, 409, 422) and label in OPERATIONS:
+                    # Błąd żądania: serwer go nie wykonał. Reszta pracy konta toczy się dalej.
+                    raise Declined(f"{label}_http_{status}")
                 if status != 200 and not (status == 202 and label in CALLS):
                     raise Pause(f"{label}_http_{status}")
                 data = bytearray()
@@ -199,9 +202,7 @@ class ReadOnly:
             raise Pause("read_declined")
         if busy:
             raise Temporary(refused=True)
-        if not code:
-            raise Pause(f"{label}_http_202")
-        if code == SoftErrorType.GENERAL_UNKNOWN:
+        if not code or code == SoftErrorType.GENERAL_UNKNOWN:
             # Nie wiadomo, czy zapis wszedł. Rozstrzygnie to późniejszy odczyt.
             raise Temporary()
         if code != SoftErrorType.PRODUCTION_NO_FREE_PRODUCTION_SLOT:
@@ -594,8 +595,9 @@ class Verified(ReadOnly):
             or refusal(self.account, state, offer, now)
         ):
             return rejected
-        if offer.operation == "train":
-            selected_at = [production.stamp() for _ in offer.training_sizes]
+        if offer.operation in ("train", "produce"):
+            count = len(offer.training_sizes) or offer.copies
+            selected_at = [production.stamp() for _ in range(count)]
         else:
             selected_at = production.stamp() if offer.workers else None
         ts = production.stamp()

@@ -122,6 +122,98 @@ async def test_busy_people_are_released_for_the_army(auto, town, store, monkeypa
     assert any(op == "produce" and t > when for t, op, *_ in later.log)
 
 
+@pytest.mark.parametrize("coins, food", [(0, 0), (5, 10), (60, 25), (110, 45)])
+async def test_shortage_never_stops_the_account(auto, town, store, monkeypatch, coins, food):
+    """Gdy surowców brakuje, drogie zlecenia czekają, a darmowe farmy pracują dalej."""
+    state, design = town
+    poor = state.model_copy(update={"resources": state.resources | {"coins": coins, "food": food}})
+    done = await run(auto, poor, design, store, monkeypatch, START, 6)
+    names = [op for _, op, *_ in done.log]
+    assert "produce" in names and "collect" in names and "train" in names
+    assert min(done.state.resources.values()) >= 0
+    assert store.db.execute("SELECT COUNT(*) FROM errors").fetchone()[0] == 0
+
+
+def test_queue_is_filled_as_far_as_money_allows(auto, town):
+    state, _ = town
+
+    def sizes(coins, **change):
+        money = state.resources | {"coins": coins}
+        a = auto.model_copy(update=change)
+        found = production.offers(state.model_copy(update={"resources": money}), a, START)
+        return [(o.copies, o.cost["coins"]) for o in found if o.target == "wool"]
+
+    assert sizes(3000) == [(3, 150)] and sizes(149) == [(2, 100)] and sizes(10) == [(1, 50)]
+    assert sizes(3000, reserves={"coins": 2940}) == [(1, 50)]
+    assert sizes(3000, spending={"coins": 100, "food": 900}) == [(2, 100)]
+
+
+async def test_quiet_city_is_read_every_few_minutes(auto, town, store, monkeypatch):
+    state, design = town
+    calm = auto.model_copy(update={"cycle_pause": (300, 600)})
+    done = await run(calm, state, design, store, monkeypatch, START, 8)
+    assert done.state.squad_slots["b"] == {"0": 8, "1": 8}
+    writes = sum(op != "ulepszono" for _, op, *_ in done.log)
+    # Poza odczytami po zapisach najwyżej jeden na 5 minut.
+    assert done.cycles <= 2 * writes + 8 * 12 + 1
+
+
+def study(state, points, stock, **change):
+    cost = {"research_points": 15, "coins": 100} | change
+    row = dict(name="Technology_A", cost=cost, points=points)
+    values = state.model_dump()
+    values["research"] = [row]
+    values["resources"] |= {"research_points": stock}
+    return Snapshot.model_validate(values)
+
+
+def test_research_is_paid_in_parts_then_unlocked(town):
+    state, _ = town
+    now = START
+
+    def only(s):
+        return [(o.operation, o.cost) for o in collections.studies(s)]
+
+    assert only(study(state, 3, 10)) == [("invest", {"research_points": 10})]
+    assert only(study(state, 10, 10)) == [("invest", {"research_points": 5})]
+    assert only(study(state, 3, 0)) == [] and only(study(state, 15, 1)) == [
+        ("unlock", {"coins": 100})
+    ]
+    assert only(study(state, 15, 1, silk=5)) == []
+    before = study(state, 3, 10)
+    (offer,) = collections.studies(before)
+    proof = collections.evidence(wrap(b"VoidResponse", b""), offer, before, None)
+    for after, good in ((study(state, 13, 0), True), (study(state, 12, 0), False)):
+        assert bool(collections.verify(offer, proof, after, None)) is good
+    gems = wrap(b"InventoryUpdateDTO", wallet(4, b"premium"))
+    with pytest.raises(ProtocolError):
+        collections.evidence(wrap(b"VoidResponse", b"") + gems, offer, before, None)
+    assert collections.body(offer, f(1, now), None) == f(1, b"Technology_A") + f(3, f(1, now)) + f(
+        5, 10
+    )
+
+
+def test_incident_goes_from_people_to_reward(auto, town):
+    state, _ = town
+    row = dict(serial=7, name="Incident_X", state=0, spawned=START, gone=START + 3600)
+    row |= dict(duration=120, workers=4)
+
+    def only(now, timer=START, **change):
+        values = state.model_dump() | {"city_serial": 9, "spawn_timer": timer}
+        values["incident_rows"] = [row | change]
+        return [
+            (o.operation, o.workers)
+            for o in collections.incidents(Snapshot.model_validate(values), now)
+        ]
+
+    assert only(START + 10) == [("solve_incident", 4)]
+    assert only(START + 10, workers=0) == [] and only(START + 3590) == []
+    assert only(START + 60, state=1, started=START) == []
+    assert only(START + 120, state=1, started=START) == [("collect_incident", 0)]
+    assert only(START + 60, state=2, started=START) == [("collect_incident", 0)]
+    assert only(START + 5500, state=1, started=START + 5490) == [("spawn_incident", 0)]
+
+
 def crowded(state, offers, workers=1, assignments=None, releases=None):
     people = assignments or {"f1": 4, "f2": 4}
     return state.model_copy(

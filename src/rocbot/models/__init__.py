@@ -22,6 +22,11 @@ type Action = Literal[
     "battle",
     "reward",
     "collect_task",
+    "invest",
+    "unlock",
+    "spawn_incident",
+    "solve_incident",
+    "collect_incident",
     "bonus",
     "trade",
     "alliance",
@@ -51,6 +56,25 @@ class Upgrade(Model):
     cost: Goods | None = None
     research: list[ID] = []
     goods: list[ID] = []
+
+
+class Research(Model):
+    """Badanie, którego wymagania są spełnione. Koszt z katalogu, points to wpłacone punkty."""
+
+    name: ID
+    cost: Goods
+    points: Amount = 0
+
+
+class Incident(Model):
+    serial: Amount
+    name: ID
+    state: Literal[0, 1, 2]
+    spawned: Moment | None = None
+    started: Moment | None = None
+    gone: Moment | None = None
+    duration: Amount | None = None
+    workers: Amount = 0
 
 
 class Building(Model):
@@ -120,6 +144,8 @@ class Offer(Model):
     recipe: ID | None = None
     output: Goods = {}
     training_sizes: list[Amount] = []
+    # Ile takich samych zleceń wstawić do kolejki jednym żądaniem.
+    copies: Annotated[int, Field(ge=1, le=100)] = 1
     available_at: Moment | None = None
     expires_at: Moment | None = None
     technology: ID | None = None
@@ -190,6 +216,10 @@ class Snapshot(Model):
     daily_next: Moment | None = None
     wonder: Production | None = None
     incidents: list[ID] | None = None
+    incident_rows: list[Incident] = []
+    spawn_timer: Moment | None = None
+    city_serial: Amount | None = None
+    research: list[Research] = []
     squad_values: dict[ID, Amount] | None = None
     squad_slots: dict[ID, dict[str, Amount]] = {}
     squad_types: dict[ID, dict[str, ID]] = {}
@@ -255,6 +285,7 @@ class Receipt(Model):
                     "collect_wonder",
                     "reward",
                     "collect_task",
+                    "collect_incident",
                     "battle",
                     "bonus",
                 )

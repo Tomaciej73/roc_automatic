@@ -27,10 +27,11 @@ from rocbot.validation import Pause, SessionExpired, Temporary
 async def test_invalid_state(account, provider, store, change):
     provider.data.update(change)
     runner = Runner(account, provider, store)
-    assert await runner.cycle() is None
-    assert not provider.executed
-    assert store.restore(account)[0] is None
-    assert store.restore(account.model_copy(update={"resume_generation": 1}))[0]
+    # Nieczytelny stan nie kończy pracy. Bot próbuje coraz rzadziej i niczego nie wysyła.
+    first = await runner.cycle() - time.time()
+    second = await runner.cycle() - time.time()
+    assert 290 < first <= 300 and 590 < second <= 600
+    assert not provider.executed and store.restore(account)[0]
 
 
 @pytest.mark.parametrize(
@@ -113,7 +114,7 @@ async def test_ambiguous_restart_and_reconcile(account, provider, tmp_path):
 )
 async def test_no_fake_success(account, provider, store, answer):
     provider.answer = answer
-    assert await Runner(account, provider, store).cycle() is None
+    assert await Runner(account, provider, store).cycle() > time.time() + 290
     assert store.unsettled(identity(account))
     assert not store.db.execute("SELECT 1 FROM history WHERE result='confirmed'").fetchall()
 
@@ -127,7 +128,7 @@ async def test_rejection(account, provider, store):
     assert store.db.execute("SELECT reason FROM errors").fetchone()[0] == "produce_rejected"
 
 
-@pytest.mark.parametrize("problem", [SessionExpired("expired"), Pause("blocked"), RuntimeError()])
+@pytest.mark.parametrize("problem", [SessionExpired("expired"), Pause("blocked")])
 async def test_account_isolation(account, provider, store, problem):
     second = account.model_copy(update={"id": "b", "username": "different"})
     store.restore(second)
@@ -136,6 +137,13 @@ async def test_account_isolation(account, provider, store, problem):
     paused, scheduled = await asyncio.gather(bad.cycle(), good.cycle())
     assert paused is None and scheduled and len(provider.executed) == 1
     assert store.restore(account)[0] is None
+
+
+async def test_program_error_does_not_end_work(account, provider, store):
+    bad = Runner(account, type(provider)(RuntimeError()), store)
+    assert await bad.cycle() > time.time() + 290 and store.restore(account)[0]
+    assert await Runner(account, provider, store).cycle() and len(provider.executed) == 1
+    assert store.failures(bad.key) == 0
 
 
 async def test_backoff(account, provider, store):

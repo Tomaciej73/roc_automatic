@@ -111,7 +111,18 @@ def refusal(a, s: Snapshot, o: Offer, now):
     if a.spending != "AUTO" and any(v > a.spending.get(k, 0) for k, v in o.cost.items()):
         return "budget"
     # Szkolenie i produkcja z katalogu nie czekają, aż uzbiera się na ulepszenie.
-    own = o.operation in ("research", "build", "upgrade", "train") or o.output
+    own = (
+        o.operation
+        in (
+            "research",
+            "invest",
+            "unlock",
+            "build",
+            "upgrade",
+            "train",
+        )
+        or o.output
+    )
     locked = a.reserves if own else protected(a, s)
     if any(v and v + locked.get(k, 0) > (s.resources or {}).get(k, 0) for k, v in o.cost.items()):
         return "resources"
@@ -223,17 +234,24 @@ def staffing(a, state, now):
     waiting = None
     # Sprawdź wszystko poza ludźmi. Zadanie, na które nas nie stać, nie może wstrzymywać produkcji.
     staffed = state.model_copy(update={"workers": 10**6})
-    for module, operation in (("ArmyManager", "train"), ("ConstructionManager", "upgrade")):
+    for module, operation in (
+        ("ArmyManager", "train"),
+        ("IncidentManager", "solve_incident"),
+        ("ConstructionManager", "upgrade"),
+    ):
         if module not in a.modules:
             continue
         offers = [
             o
             for o in state.offers
             if o.operation == operation
-            and priority_rank(
-                a.army_priority if operation == "train" else a.construction_priority, o.target
+            and (
+                operation == "solve_incident"
+                or priority_rank(
+                    a.army_priority if operation == "train" else a.construction_priority, o.target
+                )
+                is not None
             )
-            is not None
         ]
         ready = [o for o in offers if refusal(a, staffed, o, now) is None]
         if ready:
@@ -287,4 +305,9 @@ def next_sync(a, state, now, ends=()):
     candidates.extend(p.end for p in state.production or ())
     candidates.extend((state.worker_releases or {}).values())
     candidates.extend(o.available_at for o in state.offers)
+    candidates.extend(
+        r.started + r.duration
+        for r in state.incident_rows
+        if r.state == 1 and r.started and r.duration
+    )
     return max(now + a.min_interval, min(t for t in candidates if t is not None and t > now))

@@ -193,7 +193,7 @@ def body(offer, people, ts, *, selected_at=None):
     elif offer.operation != "produce" or (offer.recipe not in FARMS and not catalog_order(offer)):
         raise ProtocolError("NOT_SUPPORTED")
     assigned = crew(offer, people)
-    count = len(offer.training_sizes) if offer.operation == "train" else 1
+    count = len(offer.training_sizes) if offer.operation == "train" else offer.copies
     stamps = selected_at if isinstance(selected_at, list) else [selected_at or ts] * count
     if len(stamps) != count:
         raise ProtocolError("incomplete")
@@ -321,6 +321,16 @@ def farm_profiles(state, by_building, now):
     return active, templates
 
 
+def copies(state, account, cost, free):
+    """Ile wolnych miejsc kolejki zapełnić. Ograniczają to saldo, rezerwy i limity wydatków."""
+    for name, amount in cost.items():
+        money = state.resources[name] - account.reserves.get(name, 0)
+        if account.spending != "AUTO":
+            money = min(money, account.spending.get(name, 0))
+        free = min(free, money // amount)
+    return max(1, free)
+
+
 def catalog_offers(state, account, building, jobs, active):
     uid = building.uid
     workshop = bool(WORKSHOP.fullmatch(building.name))
@@ -349,6 +359,7 @@ def catalog_offers(state, account, building, jobs, active):
         cost = recipe.cost or {}
         if not cost.keys() <= state.resources.keys():
             continue
+        count = copies(state, account, cost, building.slots - len(jobs))
         target = recipe.target if jobs else (uid, recipe.name, state.resources["food"])
         yield Offer(
             operation="produce",
@@ -356,7 +367,8 @@ def catalog_offers(state, account, building, jobs, active):
             uid=uid,
             recipe=recipe.name,
             request_id=request_key("produce", target, jobs),
-            cost=cost,
+            cost={name: amount * count for name, amount in cost.items()},
+            copies=count,
             workers=0 if jobs else recipe.workers,
             duration=recipe.duration,
             level=building.level,
@@ -651,10 +663,10 @@ def evidence(raw, offer, state, ts, *, people=None):
         else:
             added = set(after) - set(previous)
             if (
-                len(added) != 1
+                len(added) != offer.copies
                 or row.number(BuildingDTO.SLOTS) != building.slots
                 or row.number(BuildingDTO.LEVEL) != building.level
-                or len(after) != len(previous) + 1
+                or len(after) != len(previous) + offer.copies
                 or not building.slots
                 or len(after) > building.slots
                 or starting != (not previous)
@@ -673,19 +685,17 @@ def evidence(raw, offer, state, ts, *, people=None):
                     != job.start
                 ):
                     raise ProtocolError("uncertain")
-            last = after[added.pop()]
-            if (
-                last.text(ProductionDTO.DEFINITION_ID) != offer.recipe
-                or last.number(ProductionDTO.SLOT) != len(previous)
-                or last.number(ProductionDTO.IS_COMPLETE) != 0
-                or (starting and bytes(last.one(ProductionDTO.STARTED_AT)) != ts)
-                or (
-                    not starting
-                    and timestamp(last.one(ProductionDTO.STARTED_AT, default=b"")) is not None
-                )
-                or last.number(ProductionDTO.DURATION) != offer.duration
-            ):
-                raise ProtocolError("uncertain")
+            fresh = sorted((after[i] for i in added), key=lambda p: p.number(ProductionDTO.SLOT))
+            for place, job in enumerate(fresh, len(previous)):
+                begin = job.one(ProductionDTO.STARTED_AT, default=b"")
+                if (
+                    job.text(ProductionDTO.DEFINITION_ID) != offer.recipe
+                    or job.number(ProductionDTO.SLOT) != place
+                    or job.number(ProductionDTO.IS_COMPLETE) != 0
+                    or (bytes(begin) != ts if not place else timestamp(begin) is not None)
+                    or job.number(ProductionDTO.DURATION) != offer.duration
+                ):
+                    raise ProtocolError("uncertain")
         proof[uid] = [
             [
                 p.one(ProductionDTO.ID, 0),
@@ -770,7 +780,7 @@ def verify(offer, proof, state):
         if (
             state.total_workers is None
             or state.total_workers != proof["total_workers"]
-            or len(ordered) != (len(offer.training_sizes) or 1)
+            or len(ordered) != (len(offer.training_sizes) or offer.copies)
             or ordered[0].start != proof["end"]
         ):
             return None

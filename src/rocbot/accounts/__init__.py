@@ -1,4 +1,5 @@
 import asyncio
+import random
 import time
 
 from pydantic import ValidationError
@@ -9,7 +10,7 @@ from rocbot.logging.diagnostics import snapshot_events
 from rocbot.policies import next_sync
 from rocbot.providers import GameProvider, collections
 from rocbot.tasks import run_modules
-from rocbot.validation import Pause, SessionExpired, Temporary, snapshot
+from rocbot.validation import Pause, ProtocolError, SessionExpired, Temporary, snapshot
 
 
 class LoginWindowFull(Exception):
@@ -24,6 +25,11 @@ class Runner:
         self.store = store
         self.lock = asyncio.Lock()
 
+    def _retry(self):
+        """Nieczytelna odpowiedź albo błąd programu. Próbuj coraz rzadziej, ale nie kończ pracy."""
+        count = self.store.failures(self.key)
+        return time.time() + min(self.a.max_backoff, 300 * 2 ** min(15, count))
+
     async def cycle(self):
         if self.lock.locked():
             event(self.a, "scheduler", "cycle", "duplicate", level="WARNING")
@@ -37,8 +43,6 @@ class Runner:
             due = None
             try:
                 if getattr(self.provider, "needs_login", False):
-                    if self.store.failures(self.key) >= a.login_limit:
-                        raise Pause("login_limit")
                     if not self.store.login(self.key, a.login_limit):
                         raise LoginWindowFull
                 read_at = time.time()
@@ -68,7 +72,11 @@ class Runner:
                     elapsed=time.monotonic() - start,
                 )
                 ends = await run_modules(a, self.key, self.provider, state, self.store, read_at)
-                due = next_sync(a, state, time.time(), ends)
+                now = time.time()
+                due = next_sync(a, state, now, ends)
+                if not any(end <= now + a.min_interval + 1 for end in ends):
+                    # Nic nie wysłano, więc następny odczyt może poczekać.
+                    due = max(due, now + random.uniform(*a.cycle_pause))
             except Temporary as exc:
                 count = self.store.failures(self.key)
                 delay = max(exc.delay, a.min_interval, min(a.max_backoff, 60 * 2 ** min(15, count)))
@@ -94,15 +102,21 @@ class Runner:
                     due = time.time() + max(a.renewal_delay, a.min_interval)
                 else:
                     failure(a, "accounts", "pause", exc, reason=reason)
+            except ProtocolError as exc:
+                reason = str(exc)
+                due = self._retry()
+                failure(a, "accounts", "retry", exc, level="WARNING", reason=reason)
             except Pause as exc:
                 reason = str(exc)
                 failure(a, "accounts", "pause", exc, reason=reason)
             except ValidationError as exc:
                 reason = "validation"
-                failure(a, "validation", "pause", exc, fields=validation_details(exc))
+                due = self._retry()
+                failure(a, "validation", "retry", exc, fields=validation_details(exc))
             except Exception as exc:
                 reason = "internal_error"
-                failure(a, "accounts", "pause", exc)
+                due = self._retry()
+                failure(a, "accounts", "retry", exc)
             self.store.finish(self.key, due, reason)
             event(
                 a,

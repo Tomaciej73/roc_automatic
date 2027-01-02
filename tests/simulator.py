@@ -103,7 +103,7 @@ class City:
             crew[offer.uid] = offer.workers
         if offer.operation in ("produce", "train"):
             have = [p for p in queue if p.uid == offer.uid]
-            for i, size in enumerate(offer.training_sizes or [None]):
+            for i, size in enumerate(offer.training_sizes or [None] * offer.copies):
                 self.serial += 1
                 first = not have and not i
                 queue.append(

@@ -131,6 +131,11 @@ class CollectAcceptedTradeOfferRequest:
     OFFER_ID = 2
 
 
+class CollectIncidentRequest:
+    ID = 1
+    COLLECTED_AT = 2
+
+
 class CollectTaskRequest:
     ID = 1
     COMPLETED_AT = 2
@@ -289,6 +294,13 @@ class InventoryEntryDTO:
 
 class InventoryUpdateDTO:
     ENTRIES = 1
+
+
+class InvestOnTechnologyRequest:
+    TECHNOLOGY_DEFINITION_ID = 1
+    INVEST_AT = 3
+    INVESTED_PREMIUM = 4
+    INVESTED_RESEARCH_POINTS = 5
 
 
 class MapEntry:
@@ -609,6 +621,12 @@ class SolveIncidentRequest:
     RESERVED_WORKER_IDS = 3
 
 
+class SpawnIncidentInCityRequest:
+    CITY_ID = 1
+    AMOUNT = 2
+    GET_AT = 3
+
+
 class StartBattleRequest:
     STARTED_AT = 1
     BATTLE_ID = 2
@@ -724,6 +742,12 @@ class UnitStationedBuildingDTO:
     CITY_ID = 1
     BUILDING_ID = 2
     SLOT = 3
+
+
+class UnlockTechnologyRequest:
+    TECHNOLOGY_DEFINITION_ID = 1
+    UNLOCK_AT = 2
+    INVESTED_PREMIUM = 3
 
 
 class UpgradeComponentDTO:

@@ -154,6 +154,7 @@ def test_decorated_farm_starts_like_a_plain_one(account):
     plain, _ = production.prepare(city(workplace()), farm_design(), a, 5000)
     assert [o.recipe for o in state.offers] == [o.recipe for o in plain.offers] != []
     offer = next(o for o in state.offers if o.recipe == recipe)
+    offer = offer.model_copy(update={"copies": 1})
     started = workplace(jobs=skin + job(recipe, 0, 3600))
     reply = wrap(b"VoidResponse", b"") + wrap(b"WorkersPush", roster(2, assigned=3))
     reply += wrap(b"BuildingDTO", started)

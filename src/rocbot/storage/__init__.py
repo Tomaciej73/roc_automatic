@@ -376,6 +376,23 @@ class Store:
                 raise RuntimeError("brak oczekującej operacji")
             self._history(key, offer.operation, result, offer.request_id)
 
+    def declined(self, key, offer):
+        """Zapisz jawną odmowę serwera. Zwraca liczbę odmów z ostatniej doby."""
+        with self.db:
+            self._history(key, offer.operation, "declined", f"{offer.uid}|{offer.target}")
+        return self.db.execute(
+            "SELECT COUNT(*) FROM history WHERE account=? AND result='declined' AND at>=?",
+            (key, time.time() - 86400),
+        ).fetchone()[0]
+
+    def refused_before(self, key, offer, seconds):
+        row = self.db.execute(
+            """SELECT 1 FROM history WHERE account=? AND operation=? AND result='declined'
+               AND detail=? AND at>=?""",
+            (key, offer.operation, f"{offer.uid}|{offer.target}", time.time() - seconds),
+        ).fetchone()
+        return bool(row)
+
     def session_refusals(self, key):
         """Ile ostatnich zapisów z rzędu serwer odrzucił razem z sesją."""
         return self.db.execute(
